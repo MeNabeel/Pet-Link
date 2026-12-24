@@ -1042,33 +1042,38 @@ export default function Dashboard({ onLogout }) {
             <span className="dash-side-tooltip" role="tooltip">Shop Products</span>
           </span>
 
-          <div className="dash-side-section-header">Services</div>
+          {/* Hidden for now - kept for future use */}
+          {false && (
+            <>
+              <div className="dash-side-section-header">Services</div>
 
-          <span
-            className={`dash-side-link`}
-            onClick={() => {
-              setActiveTab('pets');
-              setPetSubView('list');
-              setIsMobileOpen(false);
-            }}
-            tabIndex={0}
-            title="Health Vault"
-          >
-            <Syringe size={18} />
-            <span className="dash-side-link-text">Health Vault</span>
-            <span className="dash-side-tooltip" role="tooltip">Health Vault</span>
-          </span>
+              <span
+                className={`dash-side-link`}
+                onClick={() => {
+                  setActiveTab('pets');
+                  setPetSubView('list');
+                  setIsMobileOpen(false);
+                }}
+                tabIndex={0}
+                title="Health Vault"
+              >
+                <Syringe size={18} />
+                <span className="dash-side-link-text">Health Vault</span>
+                <span className="dash-side-tooltip" role="tooltip">Health Vault</span>
+              </span>
 
-          <span
-            className={`dash-side-link`}
-            onClick={() => { setActiveTab('clinics'); setIsMobileOpen(false); }}
-            tabIndex={0}
-            title="Appointments"
-          >
-            <Calendar size={18} />
-            <span className="dash-side-link-text">Appointments</span>
-            <span className="dash-side-tooltip" role="tooltip">Appointments</span>
-          </span>
+              <span
+                className={`dash-side-link`}
+                onClick={() => { setActiveTab('clinics'); setIsMobileOpen(false); }}
+                tabIndex={0}
+                title="Appointments"
+              >
+                <Calendar size={18} />
+                <span className="dash-side-link-text">Appointments</span>
+                <span className="dash-side-tooltip" role="tooltip">Appointments</span>
+              </span>
+            </>
+          )}
 
           <span
             className={`dash-side-link`}
@@ -1094,7 +1099,7 @@ export default function Dashboard({ onLogout }) {
         </aside>
 
         {/* Content Area */}
-        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''}`}>
+        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''} ${activeTab === 'overview' ? 'overview-mode' : ''}`}>
           {activeTab === 'overview' && (
             <>
               {/* ROW 1: REDESIGNED SOFT LIGHT-BLUE WELCOME HERO CARD WITH ACETERNITY BEAMS & ENCRYPTED TEXT */}

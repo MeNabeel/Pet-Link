@@ -671,6 +671,10 @@
   flex-direction: column;
 }
 
+.dash-content.overview-mode {
+  overflow: hidden;
+}
+
 /* Welcome Hero Card (Soft Light Blue Theme #EEF5FF with Visible Pet SVG Pattern & Aceternity Collision Beams) */
 .dash-welcome-card {
   background-color: var(--color-bg-soft-blue);
@@ -738,41 +742,48 @@
 .dash-main-3col-grid {
   display: grid;
   grid-template-columns: 46fr 25fr 29fr;
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 10px;
   align-items: stretch;
-  flex: 1 1 250px;
-  min-height: 215px;
-  max-height: 310px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .dash-col-left {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
 }
 
 .dash-col-center {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
 }
 
 .dash-col-right {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
 }
 
 .dash-col-right > .dash-widget-card {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
-  padding: 10px 14px;
-  border-radius: 16px;
+  padding: 8px 14px;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -952,6 +963,8 @@
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   flex-shrink: 0;
+  position: relative;
+  z-index: 2;
 }
 
 .dash-bottom-2col-grid > .dash-widget-card {
@@ -1688,16 +1701,36 @@
   .dash-main-3col-grid {
     gap: 8px;
     margin-bottom: 8px;
-    min-height: 195px;
-    max-height: 255px;
+    min-height: 0;
+  }
+
+  .dash-col-right .dash-empty-widget {
+    padding: 4px 8px;
+    gap: 2px;
+  }
+
+  .dash-col-right .dash-empty-widget > div {
+    width: 30px !important;
+    height: 30px !important;
+    margin-bottom: 2px !important;
+  }
+
+  .dash-col-right .dash-widget-header {
+    margin-bottom: 4px;
   }
 
   .dash-bento-card {
-    padding: 10px 12px;
+    padding: 8px 12px;
+  }
+
+  .dash-bento-icon-box {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 4px;
   }
 
   .dash-bento-value {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   .dash-bottom-2col-grid {
@@ -1705,11 +1738,14 @@
   }
 
   .dash-bottom-2col-grid > .dash-widget-card {
-    padding: 10px 14px;
+    padding: 8px 14px;
   }
 
   .quick-action-card {
-    padding: 6px 8px;
+    padding: 5px 8px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
   }
 
   .dash-side-link {
@@ -1759,7 +1795,8 @@
     overflow: hidden;
   }
 
-  .dash-content {
+  .dash-content,
+  .dash-content.overview-mode {
     height: 100%;
     min-height: 0;
     overflow-y: auto;
@@ -1769,8 +1806,10 @@
 
   .dash-main-3col-grid {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
     height: auto;
-    max-height: none;
+    flex: 0 0 auto;
+    overflow: visible;
   }
 
   .dash-col-left,

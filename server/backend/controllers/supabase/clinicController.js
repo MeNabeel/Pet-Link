@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const { URLSearchParams } = require('url');
 const dotenv = require('dotenv');
 const fetch = require('node-fetch');
 
@@ -22,8 +23,9 @@ if (!pool) {
   });
 }
 
-// In-Memory Search Caching Strategy (6-hour expiration)
+// In-Memory Search & Detail Caching Strategy (6-hour expiration)
 const searchCache = new Map();
+const clinicByIdCache = new Map();
 const CACHE_EXPIRY_MS = 6 * 60 * 60 * 1000; // 6 Hours
 
 const DEFAULT_CLINIC_PHOTO = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=600';
@@ -31,6 +33,73 @@ const DEFAULT_CLINIC_HERO = 'https://images.unsplash.com/photo-1584132967334-10e
 
 // TomTom official numeric category ID for Veterinarian
 const TOMTOM_VET_CATEGORY_ID = '9375';
+
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+];
+
+// Built-in coordinates for major cities (used alongside TomTom Geocoding)
+const CITY_COORDINATES = {
+  lahore: { lat: 31.5204, lng: 74.3587, label: 'Lahore, Pakistan' },
+  karachi: { lat: 24.8607, lng: 67.0011, label: 'Karachi, Pakistan' },
+  islamabad: { lat: 33.6844, lng: 73.0479, label: 'Islamabad, Pakistan' },
+  rawalpindi: { lat: 33.5651, lng: 73.0169, label: 'Rawalpindi, Pakistan' },
+  faisalabad: { lat: 31.4504, lng: 73.1350, label: 'Faisalabad, Pakistan' },
+  multan: { lat: 30.1575, lng: 71.5249, label: 'Multan, Pakistan' },
+  peshawar: { lat: 34.0151, lng: 71.5249, label: 'Peshawar, Pakistan' },
+  quetta: { lat: 30.1798, lng: 66.9750, label: 'Quetta, Pakistan' },
+  gujranwala: { lat: 32.1877, lng: 74.1945, label: 'Gujranwala, Pakistan' },
+  sialkot: { lat: 32.4945, lng: 74.5229, label: 'Sialkot, Pakistan' }
+};
+
+// Pure-JS Haversine distance (km) to avoid N+1 database calls
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+  if (
+    lat1 === null || lat1 === undefined || lon1 === null || lon1 === undefined ||
+    lat2 === null || lat2 === undefined || lon2 === null || lon2 === undefined
+  ) {
+    return null;
+  }
+  const a1 = parseFloat(lat1);
+  const o1 = parseFloat(lon1);
+  const a2 = parseFloat(lat2);
+  const o2 = parseFloat(lon2);
+  if (isNaN(a1) || isNaN(o1) || isNaN(a2) || isNaN(o2)) return null;
+
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(a2 - a1);
+  const dLon = toRad(o2 - o1);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * (2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
+};
+
+const normalizeNameKey = (name) =>
+  String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ')
+    .trim();
+
+const cacheClinicDetails = (clinic) => {
+  if (!clinic || !clinic.googlePlaceId) return;
+  clinicByIdCache.set(clinic.googlePlaceId, {
+    timestamp: Date.now(),
+    data: clinic
+  });
+};
+
+const getCachedClinicById = (id) => {
+  const entry = clinicByIdCache.get(id);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_EXPIRY_MS) {
+    clinicByIdCache.delete(id);
+    return null;
+  }
+  return entry.data;
+};
 
 const getCacheKey = (provider, lat, lng, radius, query = '', emergency = '', rating = '') => {
   const roundedLat = lat ? parseFloat(lat).toFixed(3) : '0';
@@ -124,158 +193,6 @@ const createNotification = async (userId, title, message, type = 'General') => {
     `, [userId, title, message, type]);
   } catch (err) {
     console.error('Error creating notification:', err.message);
-  }
-};
-
-// Helper: Map TomTom Search API v2 results and link with Supabase connected clinics
-const mapTomTomPlacesAndCheckConnections = async (tomtomResults, userLat, userLng) => {
-  const mapped = [];
-
-  for (const item of tomtomResults) {
-    const placeId = item.id;
-    if (!placeId) continue;
-
-    const name = item.poi?.name || item.address?.freeformAddress || 'Veterinary Clinic';
-    const formattedAddress = item.address?.freeformAddress || 'Address not available';
-    const lat = item.position?.lat ?? null;
-    const lng = item.position?.lon ?? null;
-
-    let isConnected = false;
-    let connectedClinicId = null;
-    let startingFee = null;
-    let providesEmergency = /24\/7|emergency/i.test(name);
-    let rating = null;
-    let reviewCount = 0;
-    let photoUrl = DEFAULT_CLINIC_PHOTO;
-
-    try {
-      const { rows: connectedClinics } = await pool.query(
-        `SELECT id, logo, "coverImage", rating, "reviewCount", "startingFee", "providesEmergency"
-         FROM clinics
-         WHERE ("googlePlaceId" = $1 OR LOWER(name) = LOWER($2)) AND status = 'Active'
-         LIMIT 1`,
-        [placeId, name]
-      );
-      if (connectedClinics && connectedClinics.length > 0) {
-        const conn = connectedClinics[0];
-        isConnected = true;
-        connectedClinicId = conn.id;
-        startingFee = conn.startingFee;
-        providesEmergency = conn.providesEmergency || providesEmergency;
-        rating = conn.rating || null;
-        reviewCount = conn.reviewCount || 0;
-        if (conn.coverImage || conn.logo) {
-          photoUrl = conn.coverImage || conn.logo;
-        }
-      }
-    } catch (err) {
-      console.warn('Clinics query warning in mapTomTomPlacesAndCheckConnections:', err.message);
-    }
-
-    // Distance in KM (TomTom returns item.dist in meters when lat/lon supplied)
-    let calculatedDistance = null;
-    if (typeof item.dist === 'number' && !isNaN(item.dist)) {
-      calculatedDistance = item.dist / 1000;
-    } else if (userLat && userLng && lat !== null && lng !== null) {
-      try {
-        const { rows: distRows } = await pool.query(
-          'SELECT calculate_distance($1, $2, $3, $4) AS distance',
-          [parseFloat(userLat), parseFloat(userLng), parseFloat(lat), parseFloat(lng)]
-        );
-        calculatedDistance = distRows[0]?.distance ?? null;
-      } catch (err) {
-        console.warn('Distance calculation warning:', err.message);
-      }
-    }
-
-    const hours = formatTomTomOpeningHours(item.poi?.openingHours);
-
-    mapped.push({
-      googlePlaceId: placeId, // Kept for backward compatibility across web & mobile clients
-      placeId,
-      provider: 'tomtom',
-      name,
-      formattedAddress,
-      latitude: lat,
-      longitude: lng,
-      rating,
-      reviewCount,
-      phone: item.poi?.phone || null,
-      website: normalizeWebsiteUrl(item.poi?.url),
-      photo: photoUrl,
-      openNow: hours.openNow,
-      weekdayDescriptions: hours.weekdayDescriptions,
-      connected: isConnected,
-      clinicId: connectedClinicId,
-      startingFee,
-      providesEmergency,
-      distance: calculatedDistance
-    });
-  }
-
-  return mapped;
-};
-
-// Helper: Fetch connected Supabase clinics matching city/radius to ensure partner clinics are always discoverable
-const getConnectedSupabaseClinics = async (userLat, userLng, city, maxDistanceKm) => {
-  try {
-    let queryText = `
-      SELECT id, name, logo, "coverImage", description, phone, email, address, city, province,
-             latitude, longitude, rating, "reviewCount", "startingFee", "providesEmergency",
-             "isAlwaysOpen", "googlePlaceId"
-      FROM clinics
-      WHERE status = 'Active' AND name NOT LIKE 'GooglePlace_%'
-    `;
-    const params = [];
-
-    if (city) {
-      params.push(`%${city}%`);
-      queryText += ` AND (city ILIKE $${params.length} OR address ILIKE $${params.length})`;
-    }
-
-    const { rows } = await pool.query(queryText, params);
-    const results = [];
-
-    for (const c of rows) {
-      let distance = null;
-      if (userLat && userLng && c.latitude !== null && c.longitude !== null) {
-        const { rows: distRows } = await pool.query(
-          'SELECT calculate_distance($1, $2, $3, $4) AS distance',
-          [parseFloat(userLat), parseFloat(userLng), parseFloat(c.latitude), parseFloat(c.longitude)]
-        );
-        distance = distRows[0]?.distance ?? null;
-        if (maxDistanceKm && distance !== null && distance > maxDistanceKm && !city) {
-          continue;
-        }
-      }
-
-      results.push({
-        googlePlaceId: c.googlePlaceId || c.id,
-        placeId: c.googlePlaceId || c.id,
-        provider: 'petlink',
-        name: c.name,
-        formattedAddress: `${c.address}${c.city ? `, ${c.city}` : ''}${c.province ? `, ${c.province}` : ''}`,
-        latitude: c.latitude,
-        longitude: c.longitude,
-        rating: c.rating || 4.8,
-        reviewCount: c.reviewCount || 0,
-        phone: c.phone || null,
-        website: null,
-        photo: c.coverImage || c.logo || DEFAULT_CLINIC_PHOTO,
-        openNow: c.isAlwaysOpen ? true : null,
-        weekdayDescriptions: c.isAlwaysOpen ? ['Open 24 Hours (Mon - Sun)'] : [],
-        connected: true,
-        clinicId: c.id,
-        startingFee: c.startingFee || 0,
-        providesEmergency: Boolean(c.providesEmergency),
-        distance
-      });
-    }
-
-    return results;
-  } catch (err) {
-    console.warn('Error fetching connected Supabase clinics:', err.message);
-    return [];
   }
 };
 
@@ -415,30 +332,197 @@ const getSimulatedPlaces = () => {
 
 // Helper: Call TomTom Search API v2 safely (retries without openingHours if a region rejects it)
 const fetchTomTomJson = async (url, label = 'TomTom Search API') => {
-  const res = await fetch(url);
-  if (res.ok) {
-    return { ok: true, data: await res.json() };
-  }
-
-  const errText = await res.text();
-  console.error(`${label} error (${res.status}):`, errText);
-
-  // If openingHours caused a 400 Bad Request, retry without openingHours
-  if (res.status === 400 && url.includes('openingHours=')) {
-    const fallbackUrl = url.replace(/[&?]openingHours=[^&]*/g, '').replace(/\?&/, '?');
-    const retryRes = await fetch(fallbackUrl);
-    if (retryRes.ok) {
-      return { ok: true, data: await retryRes.json() };
+  try {
+    const res = await fetch(url, { timeout: 10000 });
+    if (res.ok) {
+      return { ok: true, data: await res.json() };
     }
-    const retryErr = await retryRes.text();
-    console.error(`${label} retry error (${retryRes.status}):`, retryErr);
-    return { ok: false, status: retryRes.status, error: retryErr };
-  }
 
-  return { ok: false, status: res.status, error: errText };
+    const errText = await res.text();
+    console.error(`${label} error (${res.status}):`, errText);
+
+    if (res.status === 400 && url.includes('openingHours=')) {
+      const fallbackUrl = url.replace(/[&?]openingHours=[^&]*/g, '').replace(/\?&/, '?');
+      const retryRes = await fetch(fallbackUrl, { timeout: 10000 });
+      if (retryRes.ok) {
+        return { ok: true, data: await retryRes.json() };
+      }
+      const retryErr = await retryRes.text();
+      console.error(`${label} retry error (${retryRes.status}):`, retryErr);
+      return { ok: false, status: retryRes.status, error: retryErr };
+    }
+
+    return { ok: false, status: res.status, error: errText };
+  } catch (err) {
+    console.error(`${label} network error:`, err.message);
+    return { ok: false, status: 0, error: err.message };
+  }
 };
 
-// @desc    Geospatial nearby clinic search using TomTom Search API (primary) or Google Places API (fallback)
+// Helper: Resolve city name to { lat, lng, label } via built-in map or TomTom Geocoding
+const resolveCityCoordinates = async (city, tomtomKey) => {
+  if (!city) return null;
+  const key = city.trim().toLowerCase();
+  if (CITY_COORDINATES[key]) {
+    return CITY_COORDINATES[key];
+  }
+  if (tomtomKey) {
+    const geoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(city)}.json?key=${encodeURIComponent(tomtomKey)}&limit=1`;
+    const geoRes = await fetchTomTomJson(geoUrl, 'TomTom Geocode API');
+    if (geoRes.ok && Array.isArray(geoRes.data.results) && geoRes.data.results.length > 0) {
+      const pos = geoRes.data.results[0].position;
+      if (pos && typeof pos.lat === 'number' && typeof pos.lon === 'number') {
+        return { lat: pos.lat, lng: pos.lon, label: geoRes.data.results[0].address?.freeformAddress || city };
+      }
+    }
+  }
+  return null;
+};
+
+// Helper: Build readable address from OpenStreetMap tags
+const formatOsmAddress = (tags = {}, fallbackCity = '') => {
+  if (tags['addr:full']) return tags['addr:full'];
+  const parts = [
+    tags['addr:housenumber'],
+    tags['addr:street'],
+    tags['addr:neighbourhood'] || tags['addr:suburb'] || tags['addr:district'],
+    tags['addr:city'] || fallbackCity,
+    tags['addr:country'] || (fallbackCity ? 'Pakistan' : '')
+  ].filter(Boolean);
+  if (parts.length > 0) {
+    return Array.from(new Set(parts)).join(', ');
+  }
+  return fallbackCity ? `${fallbackCity}, Pakistan` : 'Address available on map';
+};
+
+// Helper: Fetch real-world nearby veterinary clinics from OpenStreetMap Overpass API
+const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCity = '') => {
+  if (centerLat === null || centerLat === undefined || centerLng === null || centerLng === undefined) {
+    return [];
+  }
+  const safeRadius = Math.min(Math.max(Number(radiusMeters) || 25000, 3000), 35000);
+  const query = `[out:json][timeout:12];(node["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});way["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});node["name"~"veterinary|pet clinic|pets clinic|animal hospital|pet hospital|pets hospital|vet clinic",i](around:${safeRadius},${centerLat},${centerLng});way["name"~"veterinary|pet clinic|pets clinic|animal hospital|pet hospital|pets hospital|vet clinic",i](around:${safeRadius},${centerLat},${centerLng}););out center 40;`;
+
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        timeout: 12000,
+        headers: {
+          'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)',
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({ data: query }).toString()
+      });
+
+      if (!res.ok) {
+        console.warn(`Overpass (${endpoint}) status ${res.status}`);
+        continue;
+      }
+
+      const body = await res.json();
+      const elements = Array.isArray(body.elements) ? body.elements : [];
+      return elements
+        .map((el) => {
+          const tags = el.tags || {};
+          const name = (tags.name || tags['name:en'] || '').trim();
+          const lat = el.lat ?? el.center?.lat ?? null;
+          const lng = el.lon ?? el.center?.lon ?? null;
+          if (!name || lat === null || lng === null) return null;
+
+          const placeId = `osm_${el.type}_${el.id}`;
+          const openingHoursRaw = tags.opening_hours || '';
+          const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
+
+          return {
+            googlePlaceId: placeId,
+            placeId,
+            provider: 'osm',
+            name,
+            formattedAddress: formatOsmAddress(tags, fallbackCity),
+            latitude: lat,
+            longitude: lng,
+            rating: null,
+            reviewCount: 0,
+            phone: tags.phone || tags['contact:phone'] || tags['phone:mobile'] || null,
+            website: normalizeWebsiteUrl(tags.website || tags['contact:website'] || tags['contact:facebook']),
+            photo: DEFAULT_CLINIC_PHOTO,
+            openNow: is24h ? true : null,
+            weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
+            connected: false,
+            clinicId: null,
+            startingFee: null,
+            providesEmergency: is24h,
+            distance: null
+          };
+        })
+        .filter(Boolean);
+    } catch (err) {
+      console.warn(`Overpass (${endpoint}) error:`, err.message);
+    }
+  }
+
+  return [];
+};
+
+// Helper: Fetch a single OpenStreetMap element by osm_node_<id> or osm_way_<id>
+const fetchOsmClinicById = async (placeId) => {
+  const match = /^osm_(node|way)_(\d+)$/.exec(placeId);
+  if (!match) return null;
+  const [, elType, elId] = match;
+  const query = `[out:json][timeout:10];${elType}(${elId});out center;`;
+
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        timeout: 10000,
+        headers: {
+          'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)',
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({ data: query }).toString()
+      });
+      if (!res.ok) continue;
+      const body = await res.json();
+      const el = Array.isArray(body.elements) && body.elements.length > 0 ? body.elements[0] : null;
+      if (!el) continue;
+      const tags = el.tags || {};
+      const name = (tags.name || tags['name:en'] || 'Veterinary Clinic').trim();
+      const lat = el.lat ?? el.center?.lat ?? null;
+      const lng = el.lon ?? el.center?.lon ?? null;
+      const openingHoursRaw = tags.opening_hours || '';
+      const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
+
+      return {
+        googlePlaceId: placeId,
+        placeId,
+        provider: 'osm',
+        name,
+        formattedAddress: formatOsmAddress(tags),
+        latitude: lat,
+        longitude: lng,
+        rating: null,
+        reviewCount: 0,
+        phone: tags.phone || tags['contact:phone'] || tags['phone:mobile'] || null,
+        website: normalizeWebsiteUrl(tags.website || tags['contact:website'] || tags['contact:facebook']),
+        photo: DEFAULT_CLINIC_HERO,
+        openNow: is24h ? true : null,
+        weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
+        connected: false,
+        clinicId: null,
+        services: [],
+        doctors: [],
+        reviews: []
+      };
+    } catch (err) {
+      console.warn(`Overpass detail (${endpoint}) error:`, err.message);
+    }
+  }
+  return null;
+};
+
+// @desc    Geospatial nearby clinic search using TomTom Search API + OpenStreetMap Overpass + PetLink Partners
 // @route   GET /api/clinics/nearby
 // @access  Public
 exports.getNearbyClinics = async (req, res) => {
@@ -449,12 +533,12 @@ exports.getNearbyClinics = async (req, res) => {
 
     const tomtomKey = (process.env.TOMTOM_API_KEY || '').trim();
     const googleKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
-    const activeProvider = tomtomKey ? 'tomtom' : (googleKey ? 'google' : 'simulation');
+    const activeProvider = tomtomKey ? 'hybrid_tomtom_osm' : (googleKey ? 'google' : 'osm_only');
 
     const cacheKey = getCacheKey(
       activeProvider,
-      lat,
-      lng,
+      city ? '0' : lat,
+      city ? '0' : lng,
       radius,
       city || '',
       providesEmergency || '',
@@ -468,81 +552,250 @@ exports.getNearbyClinics = async (req, res) => {
 
     let finalClinics = [];
 
-    if (activeProvider === 'tomtom') {
-      const collectedMap = new Map();
-      let tomtomFailure = null;
+    if (activeProvider === 'hybrid_tomtom_osm' || activeProvider === 'osm_only') {
+      // Determine search center: explicit city takes priority over GPS coordinates
+      let centerLat = null;
+      let centerLng = null;
+      let fallbackCityLabel = city || '';
 
-      if (lat && lng && !city) {
-        // 1. Primary TomTom Nearby Search using Veterinarian category (9375)
-        const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
-        const nearbyResult = await fetchTomTomJson(nearbyUrl, 'TomTom Nearby Search API');
-        if (nearbyResult.ok) {
-          (nearbyResult.data.results || []).forEach((item) => {
-            if (item.id) collectedMap.set(item.id, item);
-          });
-        } else {
-          tomtomFailure = nearbyResult;
+      if (city) {
+        const cityCoords = await resolveCityCoordinates(city, tomtomKey);
+        if (cityCoords) {
+          centerLat = cityCoords.lat;
+          centerLng = cityCoords.lng;
         }
+      } else if (lat && lng) {
+        centerLat = parseFloat(lat);
+        centerLng = parseFloat(lng);
+      } else {
+        // Default to Lahore if neither GPS nor city is supplied
+        centerLat = CITY_COORDINATES.lahore.lat;
+        centerLng = CITY_COORDINATES.lahore.lng;
+        fallbackCityLabel = 'Lahore';
+      }
 
-        // 2. Supplement with POI keyword search if category search returned sparse results
-        if (collectedMap.size < 6) {
-          const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&limit=20&openingHours=nextSevenDays`;
-          const poiResult = await fetchTomTomJson(poiUrl, 'TomTom Supplement POI Search API');
-          if (poiResult.ok) {
-            tomtomFailure = null;
-            (poiResult.data.results || []).forEach((item) => {
-              if (item.id && !collectedMap.has(item.id)) {
-                collectedMap.set(item.id, item);
-              }
+      // Reference coords for distance badge: use user's GPS if nearby, else search center
+      const userLatNum = lat ? parseFloat(lat) : null;
+      const userLngNum = lng ? parseFloat(lng) : null;
+      const useUserGpsForDistance =
+        userLatNum !== null &&
+        userLngNum !== null &&
+        (!city || (centerLat !== null && (haversineKm(userLatNum, userLngNum, centerLat, centerLng) ?? 999) < 100));
+      const distRefLat = useUserGpsForDistance ? userLatNum : centerLat;
+      const distRefLng = useUserGpsForDistance ? userLngNum : centerLng;
+
+      // 1. Run OpenStreetMap Overpass + TomTom Search + Supabase partner clinics in parallel
+      const tomtomPromise = (async () => {
+        if (!tomtomKey) return [];
+        const collectedMap = new Map();
+
+        if (centerLat !== null && centerLng !== null && !city) {
+          const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
+          const nearbyResult = await fetchTomTomJson(nearbyUrl, 'TomTom Nearby Search API');
+          if (nearbyResult.ok) {
+            (nearbyResult.data.results || []).forEach((item) => {
+              if (item.id) collectedMap.set(item.id, item);
             });
-          } else if (!tomtomFailure) {
-            tomtomFailure = poiResult;
+          }
+
+          if (collectedMap.size < 6) {
+            const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&limit=20&openingHours=nextSevenDays`;
+            const poiResult = await fetchTomTomJson(poiUrl, 'TomTom Supplement POI Search API');
+            if (poiResult.ok) {
+              (poiResult.data.results || []).forEach((item) => {
+                if (item.id && !collectedMap.has(item.id)) {
+                  collectedMap.set(item.id, item);
+                }
+              });
+            }
+          }
+        } else {
+          const textQuery = city ? `veterinary clinic ${city}` : 'veterinary clinic Pakistan';
+          let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
+          if (centerLat !== null && centerLng !== null) {
+            poiUrl += `&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${Math.max(radius, 35000)}`;
+          }
+          const poiResult = await fetchTomTomJson(poiUrl, 'TomTom POI Search API');
+          if (poiResult.ok) {
+            (poiResult.data.results || []).forEach((item) => {
+              if (item.id) collectedMap.set(item.id, item);
+            });
           }
         }
-      } else {
-        // City / text query search via TomTom POI Search restricted to Pakistan
-        const textQuery = city ? `veterinary clinic ${city}` : 'veterinary clinic Pakistan';
-        let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
-        if (lat && lng) {
-          poiUrl += `&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
+
+        // Map TomTom items and drop results far outside the requested area
+        const maxAllowedKm = Math.max(distanceKm, 40);
+        return Array.from(collectedMap.values())
+          .map((item) => {
+            const itemLat = item.position?.lat ?? null;
+            const itemLng = item.position?.lon ?? null;
+            if (centerLat !== null && centerLng !== null && itemLat !== null && itemLng !== null) {
+              const distFromCenter = haversineKm(centerLat, centerLng, itemLat, itemLng);
+              if (distFromCenter !== null && distFromCenter > maxAllowedKm) {
+                return null;
+              }
+            }
+            const name = item.poi?.name || item.address?.freeformAddress || 'Veterinary Clinic';
+            const hours = formatTomTomOpeningHours(item.poi?.openingHours);
+            return {
+              googlePlaceId: item.id,
+              placeId: item.id,
+              provider: 'tomtom',
+              name,
+              formattedAddress: item.address?.freeformAddress || 'Address not available',
+              latitude: itemLat,
+              longitude: itemLng,
+              rating: null,
+              reviewCount: 0,
+              phone: item.poi?.phone || null,
+              website: normalizeWebsiteUrl(item.poi?.url),
+              photo: DEFAULT_CLINIC_PHOTO,
+              openNow: hours.openNow,
+              weekdayDescriptions: hours.weekdayDescriptions,
+              connected: false,
+              clinicId: null,
+              startingFee: null,
+              providesEmergency: /24\/7|emergency/i.test(name),
+              distance: haversineKm(distRefLat, distRefLng, itemLat, itemLng)
+            };
+          })
+          .filter(Boolean);
+      })();
+
+      const osmPromise = fetchOsmNearbyVets(centerLat, centerLng, radius, fallbackCityLabel);
+
+      const supabasePromise = (async () => {
+        try {
+          const { rows } = await pool.query(`
+            SELECT id, name, logo, "coverImage", description, phone, email, address, city, province,
+                   latitude, longitude, rating, "reviewCount", "startingFee", "providesEmergency",
+                   "isAlwaysOpen", "googlePlaceId"
+            FROM clinics
+            WHERE status = 'Active' AND name NOT LIKE 'GooglePlace_%'
+          `);
+          return rows;
+        } catch (err) {
+          console.warn('Error fetching connected Supabase clinics:', err.message);
+          return [];
         }
-        const poiResult = await fetchTomTomJson(poiUrl, 'TomTom POI Search API');
-        if (poiResult.ok) {
-          (poiResult.data.results || []).forEach((item) => {
-            if (item.id) collectedMap.set(item.id, item);
-          });
-        } else {
-          tomtomFailure = poiResult;
-        }
+      })();
+
+      const [tomtomClinics, osmClinics, allConnectedRows] = await Promise.all([
+        tomtomPromise,
+        osmPromise,
+        supabasePromise
+      ]);
+
+      // Build fast lookup maps for PetLink-connected Supabase clinics
+      const connectedByPlaceId = new Map();
+      const connectedByName = new Map();
+      for (const row of allConnectedRows) {
+        if (row.googlePlaceId) connectedByPlaceId.set(row.googlePlaceId, row);
+        connectedByName.set(normalizeNameKey(row.name), row);
       }
 
-      const tomtomMapped = await mapTomTomPlacesAndCheckConnections(
-        Array.from(collectedMap.values()),
-        lat,
-        lng
-      );
-
-      // Merge PetLink-connected clinics from Supabase so bookable partner clinics are always included
-      const connectedSupabase = await getConnectedSupabaseClinics(lat, lng, city, distanceKm);
-      const seenNames = new Set(tomtomMapped.map((c) => c.name.toLowerCase()));
-      const seenIds = new Set(tomtomMapped.map((c) => c.googlePlaceId));
-
-      finalClinics = [...tomtomMapped];
-      for (const conn of connectedSupabase) {
-        if (!seenIds.has(conn.googlePlaceId) && !seenNames.has(conn.name.toLowerCase())) {
-          finalClinics.push(conn);
+      // Helper to enrich an external clinic with Supabase connection metadata if matched
+      const enrichClinic = (clinic) => {
+        const match =
+          connectedByPlaceId.get(clinic.googlePlaceId) ||
+          connectedByName.get(normalizeNameKey(clinic.name));
+        const dist = clinic.distance ?? haversineKm(distRefLat, distRefLng, clinic.latitude, clinic.longitude);
+        if (!match) {
+          return { ...clinic, distance: dist };
         }
-      }
+        return {
+          ...clinic,
+          connected: true,
+          clinicId: match.id,
+          startingFee: match.startingFee || 0,
+          providesEmergency: Boolean(match.providesEmergency) || clinic.providesEmergency,
+          rating: match.rating || clinic.rating,
+          reviewCount: match.reviewCount || clinic.reviewCount,
+          photo: match.coverImage || match.logo || clinic.photo,
+          phone: match.phone || clinic.phone,
+          distance: dist
+        };
+      };
 
-      if (tomtomFailure && finalClinics.length === 0) {
-        return res.status(502).json({
-          message: 'TomTom Clinic Search API failure.',
-          upstreamStatus: tomtomFailure.status
+      // Deduplicate & merge: Connected Supabase clinics + TomTom + OpenStreetMap
+      const merged = [];
+      const seenKeys = [];
+
+      const isDuplicate = (candidate) => {
+        const nameKey = normalizeNameKey(candidate.name);
+        return seenKeys.some((existing) => {
+          if (existing.id && candidate.googlePlaceId && existing.id === candidate.googlePlaceId) return true;
+          if (nameKey && existing.nameKey === nameKey) {
+            if (existing.lat !== null && candidate.latitude !== null) {
+              const d = haversineKm(existing.lat, existing.lng, candidate.latitude, candidate.longitude);
+              if (d === null || d < 0.5) return true;
+            } else {
+              return true;
+            }
+          }
+          return false;
+        });
+      };
+
+      const addUnique = (clinic) => {
+        if (isDuplicate(clinic)) return;
+        seenKeys.push({
+          id: clinic.googlePlaceId,
+          nameKey: normalizeNameKey(clinic.name),
+          lat: clinic.latitude,
+          lng: clinic.longitude
+        });
+        cacheClinicDetails(clinic);
+        merged.push(clinic);
+      };
+
+      // Add PetLink-connected clinics matching the requested city or radius first
+      for (const row of allConnectedRows) {
+        const matchesCity =
+          !city ||
+          (row.city && row.city.toLowerCase().includes(city.toLowerCase())) ||
+          (row.address && row.address.toLowerCase().includes(city.toLowerCase()));
+        if (!matchesCity) continue;
+
+        const distFromCenter = haversineKm(centerLat, centerLng, row.latitude, row.longitude);
+        if (!city && distFromCenter !== null && distFromCenter > Math.max(distanceKm, 30)) {
+          continue;
+        }
+
+        addUnique({
+          googlePlaceId: row.googlePlaceId || row.id,
+          placeId: row.googlePlaceId || row.id,
+          provider: 'petlink',
+          name: row.name,
+          formattedAddress: `${row.address}${row.city ? `, ${row.city}` : ''}${row.province ? `, ${row.province}` : ''}`,
+          latitude: row.latitude,
+          longitude: row.longitude,
+          rating: row.rating || 4.8,
+          reviewCount: row.reviewCount || 0,
+          phone: row.phone || null,
+          website: null,
+          photo: row.coverImage || row.logo || DEFAULT_CLINIC_PHOTO,
+          openNow: row.isAlwaysOpen ? true : null,
+          weekdayDescriptions: row.isAlwaysOpen ? ['Open 24 Hours (Mon - Sun)'] : [],
+          connected: true,
+          clinicId: row.id,
+          startingFee: row.startingFee || 0,
+          providesEmergency: Boolean(row.providesEmergency),
+          distance: haversineKm(distRefLat, distRefLng, row.latitude, row.longitude)
         });
       }
-      if (tomtomFailure) {
-        res.setHeader('x-tomtom-fallback', String(tomtomFailure.status || 'error'));
+
+      // Add TomTom live clinics
+      for (const c of tomtomClinics) {
+        addUnique(enrichClinic(c));
       }
+
+      // Add OpenStreetMap live clinics
+      for (const c of osmClinics) {
+        addUnique(enrichClinic(c));
+      }
+
+      finalClinics = merged;
     } else if (activeProvider === 'google') {
       let googlePlaces = [];
 
@@ -671,11 +924,25 @@ exports.getClinicDetails = async (req, res) => {
       console.warn('Local clinic lookup warning:', dbErr.message);
     }
 
-    // 2. Fetch live place details from TomTom if TOMTOM_API_KEY is configured (and ID isn't a local-only UUID or ChIJ Google ID)
+    // 2. Fetch live place details (OSM cache/Overpass, TomTom, or Google Places)
     const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id);
     const isGooglePlaceId = id.startsWith('ChIJ');
+    const isOsmId = /^osm_(node|way)_\d+$/.test(id);
 
-    if (tomtomKey && !isUuid && !isGooglePlaceId) {
+    if (isOsmId) {
+      const cachedOsm = getCachedClinicById(id);
+      if (cachedOsm) {
+        clinicProfile = {
+          ...cachedOsm,
+          photo: cachedOsm.photo || DEFAULT_CLINIC_HERO,
+          services: [],
+          doctors: [],
+          reviews: []
+        };
+      } else {
+        clinicProfile = await fetchOsmClinicById(id);
+      }
+    } else if (tomtomKey && !isUuid && !isGooglePlaceId) {
       try {
         const ttUrl = `https://api.tomtom.com/search/2/place.json?entityId=${encodeURIComponent(id)}&key=${encodeURIComponent(tomtomKey)}&openingHours=nextSevenDays`;
         const ttResult = await fetchTomTomJson(ttUrl, 'TomTom Place Details API');

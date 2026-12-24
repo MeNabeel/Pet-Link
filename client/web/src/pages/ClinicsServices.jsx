@@ -244,7 +244,7 @@ export default function ClinicsServices({ user, onViewDetails }) {
       {/* Top Banner */}
       <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF' }}>
         <div className="market-hero-content">
-          <Badge className="market-hero-badge">TomTom Live Clinic Discovery</Badge>
+          <Badge className="market-hero-badge">Live Clinic Discovery</Badge>
           <h2 className="market-hero-title" style={{ color: '#FFFFFF' }}>Find Real-World Clinics Near You</h2>
           <p className="market-hero-subtitle" style={{ color: '#CBD5E1' }}>
             Discover real local animal care clinics using real-time nearby coordinates matching.

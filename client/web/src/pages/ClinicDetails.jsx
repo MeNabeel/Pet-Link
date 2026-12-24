@@ -132,7 +132,17 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
     : null;
 
   return (
-    <div className="marketplace-container fade-in" style={{ padding: '24px' }}>
+    <div
+      className="marketplace-container fade-in"
+      style={{
+        display: 'block',
+        padding: '24px',
+        paddingBottom: '48px',
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        scrollbarGutter: 'stable'
+      }}
+    >
       <button 
         onClick={onBack}
         style={{ padding: '8px 16px', background: 'none', border: '1px solid #CBD5E1', borderRadius: '8px', cursor: 'pointer', marginBottom: '24px', fontSize: '13px', fontWeight: '600' }}

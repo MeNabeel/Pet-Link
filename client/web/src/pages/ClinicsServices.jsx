@@ -317,9 +317,19 @@ export default function ClinicsServices({ user, onViewDetails }) {
   };
 
   return (
-    <div className="marketplace-container">
+    <div
+      className="marketplace-container"
+      style={{
+        display: 'block',
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        paddingRight: '8px',
+        paddingBottom: '36px',
+        scrollbarGutter: 'stable'
+      }}
+    >
       {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF' }}>
+      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF', marginBottom: '16px' }}>
         <div className="market-hero-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', width: '100%' }}>
           <div>
             <Badge className="market-hero-badge">Live Clinic Discovery</Badge>

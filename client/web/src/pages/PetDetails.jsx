@@ -9,6 +9,7 @@ import {
 import './PetDetails.css';
 import PetImage from '../components/PetImage';
 import { logUserActivity } from '../utils/activityTracker';
+import { uploadFileToCloudinary } from '../utils/uploadMedia';
 
 export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSuccess }) {
   const [pet, setPet] = useState(null);
@@ -188,14 +189,18 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
     }
   };
 
-  const handleAttachmentChange = (e) => {
+  const handleAttachmentChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setMAttachment(reader.result);
-      };
-      reader.readAsDataURL(file);
+      try {
+        const uploadedUrl = await uploadFileToCloudinary(file, 'petlink/medical-records');
+        if (uploadedUrl) {
+          setMAttachment(uploadedUrl);
+        }
+      } catch (err) {
+        console.error('Error uploading medical attachment:', err);
+        alert('Failed to upload medical attachment.');
+      }
     }
   };
 

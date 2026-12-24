@@ -1,5 +1,52 @@
 const { prisma } = require('../../database/supabase/client');
 
+const MARKETPLACE_PET_SELECT = {
+  id: true,
+  ownerId: true,
+  name: true,
+  species: true,
+  breed: true,
+  age: true,
+  weight: true,
+  gender: true,
+  color: true,
+  size: true,
+  isVaccinated: true,
+  friendlyWithKids: true,
+  friendlyWithPets: true,
+  trainingLevel: true,
+  neuteredSpayed: true,
+  aboutPet: true,
+  adoptionStatus: true,
+  activeStatus: true,
+  country: true,
+  province: true,
+  city: true,
+  address: true,
+  image: true,
+  imageSettings: true,
+  price: true,
+  negotiable: true,
+  moderationStatus: true,
+  isFeatured: true,
+  viewsCount: true,
+  favoritesCount: true,
+  reportsCount: true,
+  createdAt: true,
+  updatedAt: true,
+  owner: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      city: true,
+      province: true,
+      profilePic: true
+    }
+  }
+};
+
 const mapPet = (pet) => {
   if (!pet) return null;
   const mapped = {
@@ -115,22 +162,10 @@ exports.getMarketplacePets = async (req, res) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const take = parseInt(limit, 10);
     
-    // Execute database query with populated owner profile
+    // Execute database query with lightweight projection (excludes heavy documents & medicalRecords)
     const pets = await prisma.pet.findMany({
       where,
-      include: {
-        owner: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-            city: true,
-            province: true,
-            profilePic: true
-          }
-        }
-      },
+      select: MARKETPLACE_PET_SELECT,
       orderBy,
       skip,
       take
@@ -196,19 +231,7 @@ exports.getSimilarPets = async (req, res) => {
           { city: { equals: pet.city, mode: 'insensitive' } }
         ]
       },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-            city: true,
-            province: true,
-            profilePic: true
-          }
-        }
-      },
+      select: MARKETPLACE_PET_SELECT,
       take: 4
     });
 

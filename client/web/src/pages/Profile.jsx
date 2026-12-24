@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import PetImage from '../components/PetImage';
+import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import './Profile.css';
 
 export default function Profile({ 
@@ -63,32 +64,18 @@ export default function Profile({
 
       if (savedIds.length > 0) {
         try {
-          // Fetch marketplace listings to populate saved pet details
-          const mpRes = await fetch(`${API_URL}/api/marketplace?limit=100`);
-          let allPets = [];
-          if (mpRes.ok) {
-            const mpData = await mpRes.json();
-            allPets = mpData.pets || [];
-          }
-          let matchedSaved = allPets.filter(p => savedIds.includes(p._id || p.id));
-          const foundIds = new Set(matchedSaved.map(p => p._id || p.id));
-          const missingIds = savedIds.filter(id => !foundIds.has(id));
-
-          if (missingIds.length > 0) {
-            const fetchedMissing = await Promise.all(
-              missingIds.map(async (id) => {
-                try {
-                  const r = await fetch(`${API_URL}/api/pets/${id}`);
-                  if (r.ok) return await r.json();
-                } catch (err) {
-                  console.error(`Error fetching individual pet ${id}:`, err);
-                }
-                return null;
-              })
-            );
-            matchedSaved = [...matchedSaved, ...fetchedMissing.filter(Boolean)];
-          }
-          setSavedList(matchedSaved);
+          const fetchedSaved = await Promise.all(
+            savedIds.map(async (id) => {
+              try {
+                const r = await fetch(`${API_URL}/api/pets/${id}`);
+                if (r.ok) return await r.json();
+              } catch (err) {
+                console.error(`Error fetching individual pet ${id}:`, err);
+              }
+              return null;
+            })
+          );
+          setSavedList(fetchedSaved.filter(Boolean));
         } catch (err) {
           console.error('Error populating saved pets:', err);
           setSavedList([]);
@@ -140,14 +127,18 @@ export default function Profile({
 
   if (!user) return null;
 
-  const handleProfilePicChange = (e) => {
+  const handleProfilePicChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        onUpdateUser({ ...user, profilePic: reader.result });
-      };
-      reader.readAsDataURL(file);
+      try {
+        const uploadedUrl = await uploadFileToCloudinary(file, 'petlink/profiles');
+        if (uploadedUrl) {
+          onUpdateUser({ ...user, profilePic: uploadedUrl });
+        }
+      } catch (err) {
+        console.error('Error uploading profile picture:', err);
+        alert('Failed to upload profile picture. Please try again.');
+      }
     }
   };
 

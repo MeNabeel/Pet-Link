@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from '@/components/ui/Skeleton';
+import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import './AdminCategoryManager.css';
 
 // Live Lucide components registry mapped to schema value references
@@ -142,14 +143,18 @@ export default function AdminCategoryManager({ user }) {
     }));
   };
 
-  const handleImageChange = (e) => {
+  const handleImageChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, image: reader.result, icon: '' }));
-      };
-      reader.readAsDataURL(file);
+      try {
+        const uploadedUrl = await uploadFileToCloudinary(file, 'petlink/categories');
+        if (uploadedUrl) {
+          setFormData(prev => ({ ...prev, image: uploadedUrl, icon: '' }));
+        }
+      } catch (err) {
+        console.error('Error uploading category image:', err);
+        alert('Failed to upload category image.');
+      }
     }
   };
 

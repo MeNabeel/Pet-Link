@@ -8,6 +8,7 @@ import { Feather, FontAwesome } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../constants/theme';
 import PetImage from '../components/PetImage';
+import { uploadUriToCloudinary } from '../utils/uploadMedia';
 
 export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
   const [loading, setLoading] = useState(false);
@@ -122,19 +123,9 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
 
     if (!result.canceled) {
       const uri = result.assets[0].uri;
-      try {
-        const response = await fetch(uri);
-        const blob = await response.blob();
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setImage(reader.result);
-          setImageSettings({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
-        };
-        reader.readAsDataURL(blob);
-      } catch (err) {
-        console.log('Error converting main pet pic:', err);
-        setImage(uri);
-      }
+      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/pets');
+      setImage(uploadedUrl);
+      setImageSettings({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
     }
   };
 
@@ -147,24 +138,15 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
 
     if (!result.canceled) {
       const uri = result.assets[0].uri;
-      try {
-        const response = await fetch(uri);
-        const blob = await response.blob();
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setDocuments(prev => [
-            ...prev,
-            {
-              name: `doc_${Date.now()}.png`,
-              fileType: 'image/png',
-              data: reader.result,
-            }
-          ]);
-        };
-        reader.readAsDataURL(blob);
-      } catch (err) {
-        console.log('Doc upload conversion failed:', err);
-      }
+      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/documents');
+      setDocuments(prev => [
+        ...prev,
+        {
+          name: `doc_${Date.now()}.png`,
+          fileType: 'image/png',
+          data: uploadedUrl,
+        }
+      ]);
     }
   };
 

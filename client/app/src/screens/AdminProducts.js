@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { uploadWebFileToCloudinary } from '../utils/uploadMedia';
 
 export default function AdminProducts({ user, onBack }) {
   const [products, setProducts] = useState([]);
@@ -74,18 +75,15 @@ export default function AdminProducts({ user, onBack }) {
       input.type = 'file';
       input.accept = 'image/*';
       input.multiple = true;
-      input.onchange = (e) => {
+      input.onchange = async (e) => {
         const files = Array.from(e.target.files);
-        files.forEach(file => {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            setFormData(prev => ({
-              ...prev,
-              images: [...prev.images, reader.result]
-            }));
-          };
-          reader.readAsDataURL(file);
-        });
+        const urls = await Promise.all(
+          files.map(file => uploadWebFileToCloudinary(file, 'petlink/products'))
+        );
+        setFormData(prev => ({
+          ...prev,
+          images: [...prev.images, ...urls]
+        }));
       };
       input.click();
     } else {

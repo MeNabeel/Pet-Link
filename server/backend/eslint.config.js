@@ -17,7 +17,9 @@ module.exports = [
         setTimeout: "readonly",
         clearTimeout: "readonly",
         setInterval: "readonly",
-        clearInterval: "readonly"
+        clearInterval: "readonly",
+        Buffer: "readonly",
+        URLSearchParams: "readonly"
       }
     },
     rules: {

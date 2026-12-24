@@ -8,6 +8,7 @@ import { Feather, FontAwesome } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../constants/theme';
 import PetImage from '../components/PetImage';
+import { uploadUriToCloudinary } from '../utils/uploadMedia';
 
 export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSuccess }) {
   const [pet, setPet] = useState(null);
@@ -162,17 +163,8 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
 
     if (!result.canceled) {
       const uri = result.assets[0].uri;
-      try {
-        const response = await fetch(uri);
-        const blob = await response.blob();
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setMAttachment(reader.result);
-        };
-        reader.readAsDataURL(blob);
-      } catch (err) {
-        console.log(err);
-      }
+      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/medical-records');
+      setMAttachment(uploadedUrl);
     }
   };
 

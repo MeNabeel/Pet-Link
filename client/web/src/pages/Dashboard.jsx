@@ -241,7 +241,7 @@ export default function Dashboard({ onLogout }) {
   const profileRef = useRef(null);
   const notifRef = useRef(null);
 
-  // Always fetch fresh profile data from Supabase/backend database on mount & tab updates
+  // Fetch fresh profile data from backend once on mount (avoids redundant egress on every tab switch)
   useEffect(() => {
     let targetId = user?._id || user?.id;
     if (!targetId) {
@@ -271,7 +271,9 @@ export default function Dashboard({ onLogout }) {
         })
         .catch(err => console.error('Database profile sync error:', err));
     }
+  }, []);
 
+  useEffect(() => {
     if (activeTab === 'pets') {
       setPetSubView('list');
     }
@@ -422,11 +424,10 @@ export default function Dashboard({ onLogout }) {
     fetchNotifications();
   }, [user?._id || user?.id]);
 
-  // Fetch Pets, Analytics, Clinics and Appointments dynamically
+  // Fetch Pets dynamically when user or petSubView changes (avoids redundant fetches on every sidebar tab click)
   useEffect(() => {
     const userId = user?._id || user?.id;
     if (userId) {
-      // 1. Fetch User Pets
       fetch(`${API_URL}/api/pets/owner/${userId}`)
         .then(res => res.json())
         .then(petsData => {
@@ -436,7 +437,6 @@ export default function Dashboard({ onLogout }) {
             const listingsCount = petsData.filter(p => ['FOR_SALE', 'FOR_ADOPTION'].includes(p.activeStatus)).length;
             const vaccinesCount = petsData.reduce((acc, p) => acc + (p.vaccines ? p.vaccines.length : 0), 0);
 
-            // Support: dynamically derived from chatbot history or real session log
             const chatHistory = localStorage.getItem('chatbot_history');
             const supportCount = chatHistory ? JSON.parse(chatHistory).length : 0;
 
@@ -447,14 +447,18 @@ export default function Dashboard({ onLogout }) {
               support: supportCount
             });
 
-            // Derive dynamic activities from real pet state and actions
             const acts = getUserActivities(userId, petsData, userAppointmentsList, getCart());
             setRecentActivitiesList(acts);
           }
         })
         .catch(err => console.error('Error loading dashboard pets:', err));
+    }
+  }, [user?._id || user?.id, petSubView]);
 
-      // 2. Fetch Nearby Clinics
+  // Fetch Nearby Clinics and User Appointments once per session/city change
+  useEffect(() => {
+    const userId = user?._id || user?.id;
+    if (userId) {
       fetch(`${API_URL}/api/clinics/nearby?city=${encodeURIComponent(user?.city || 'Lahore')}`)
         .then(res => res.json())
         .then(clinicsData => {
@@ -464,7 +468,6 @@ export default function Dashboard({ onLogout }) {
         })
         .catch(err => console.error('Error loading dashboard clinics:', err));
 
-      // 3. Fetch User Appointments
       fetch(`${API_URL}/api/clinics/appointments/user`, {
         headers: {
           'x-requester-id': userId,
@@ -481,7 +484,7 @@ export default function Dashboard({ onLogout }) {
         })
         .catch(err => console.error('Error loading dashboard appointments:', err));
     }
-  }, [user?._id || user?.id, petSubView, activeTab]);
+  }, [user?._id || user?.id, user?.city]);
 
   // Sync dynamic recent activities across user actions
   useEffect(() => {

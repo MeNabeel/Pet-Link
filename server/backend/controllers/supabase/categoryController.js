@@ -1,4 +1,5 @@
 const { prisma } = require('../../database/supabase/client');
+const { ensureCloudinaryUrl } = require('../../utils/cloudinary');
 
 // Helper to check if requester is admin
 const verifyAdmin = async (req) => {
@@ -77,12 +78,14 @@ exports.createCategory = async (req, res) => {
       return res.status(400).json({ message: 'Category slug already exists' });
     }
 
+    const uploadedImage = await ensureCloudinaryUrl(image || '', 'petlink/categories');
+
     const category = await prisma.category.create({
       data: {
         name,
         slug: slug.toLowerCase(),
         description: description || '',
-        image: image || '',
+        image: uploadedImage,
         parentCategoryId: parentCategory || null,
         displayOrder: displayOrder || 0,
         featured: !!featured,
@@ -125,7 +128,9 @@ exports.updateCategory = async (req, res) => {
 
     if (name) data.name = name;
     if (description !== undefined) data.description = description;
-    if (image !== undefined) data.image = image;
+    if (image !== undefined) {
+      data.image = await ensureCloudinaryUrl(image, 'petlink/categories');
+    }
     data.parentCategoryId = parentCategory || null;
     if (displayOrder !== undefined) data.displayOrder = displayOrder;
     if (featured !== undefined) data.featured = !!featured;

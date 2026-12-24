@@ -64,6 +64,7 @@ app.use('/api/clinics', require('./routes/clinicRoutes'));
 app.use('/api/addresses', require('./routes/addressRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/upload', require('./routes/uploadRoutes'));
 
 // Server Health Endpoint
 app.get('/', (req, res) => {

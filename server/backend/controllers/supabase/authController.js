@@ -2,6 +2,7 @@ const { prisma, supabase } = require('../../database/supabase/client');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const sendEmail = require('../../utils/sendEmail');
+const { ensureCloudinaryUrl } = require('../../utils/cloudinary');
 
 // Token generation helper
 const generateToken = (id) => {
@@ -163,8 +164,12 @@ exports.updateUserProfile = async (req, res) => {
     if (province !== undefined) data.province = province;
     if (country !== undefined) data.country = country;
     if (bio !== undefined) data.bio = bio;
-    if (profilePic !== undefined) data.profilePic = profilePic;
-    if (coverPhoto !== undefined) data.coverPhoto = coverPhoto;
+    if (profilePic !== undefined) {
+      data.profilePic = await ensureCloudinaryUrl(profilePic, 'petlink/profiles');
+    }
+    if (coverPhoto !== undefined) {
+      data.coverPhoto = await ensureCloudinaryUrl(coverPhoto, 'petlink/covers');
+    }
 
     const updatedUser = await prisma.user.update({
       where: { id: targetUserId },

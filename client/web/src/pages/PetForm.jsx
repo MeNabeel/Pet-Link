@@ -7,6 +7,7 @@ import {
 import './PetForm.css';
 import PetImage from '../components/PetImage';
 import { logUserActivity } from '../utils/activityTracker';
+import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import { 
   AlertDialog, AlertDialogContent, AlertDialogHeader, 
   AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, 
@@ -134,36 +135,42 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
     }
   }, [petId]);
 
-  // Handle main photo reader
-  const handleMainPhotoChange = (e) => {
+  // Handle main photo upload to Cloudinary
+  const handleMainPhotoChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImage(reader.result);
-        setImageSettings({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
-      };
-      reader.readAsDataURL(file);
+      try {
+        const uploadedUrl = await uploadFileToCloudinary(file, 'petlink/pets');
+        if (uploadedUrl) {
+          setImage(uploadedUrl);
+          setImageSettings({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
+        }
+      } catch (err) {
+        console.error('Error uploading pet photo:', err);
+        setFormError('Failed to upload pet photo. Please try again.');
+      }
     }
   };
 
-  // Handle multiple docs upload
-  const handleDocsUpload = (e) => {
+  // Handle multiple docs upload to Cloudinary
+  const handleDocsUpload = async (e) => {
     const files = Array.from(e.target.files);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setDocuments((prev) => [
-          ...prev,
-          {
+    try {
+      const uploadedDocs = await Promise.all(
+        files.map(async (file) => {
+          const url = await uploadFileToCloudinary(file, 'petlink/documents');
+          return {
             name: file.name,
             fileType: file.type,
-            data: reader.result,
-          },
-        ]);
-      };
-      reader.readAsDataURL(file);
-    });
+            data: url,
+          };
+        })
+      );
+      setDocuments((prev) => [...prev, ...uploadedDocs]);
+    } catch (err) {
+      console.error('Error uploading pet documents:', err);
+      setFormError('Failed to upload one or more documents.');
+    }
   };
 
   const handleRemoveDoc = (index) => {

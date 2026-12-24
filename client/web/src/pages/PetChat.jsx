@@ -337,10 +337,11 @@ export default function PetChat({
     initExplicitConversation();
   }, [initExplicitConversation]);
 
-  // 6. POLLING FOR INCOMING MESSAGES FOR ACTIVE CONVERSATION
+  // 6. POLLING FOR INCOMING MESSAGES FOR ACTIVE CONVERSATION (Pauses when browser tab is hidden to save egress)
   useEffect(() => {
     if (!conversation || !conversation.id) return;
     const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const msgRes = await fetch(`${API_URL}/api/chat/messages/${conversation.id}`);
         if (msgRes.ok) {
@@ -353,7 +354,7 @@ export default function PetChat({
       } catch (err) {
         // Silent polling fail fallback
       }
-    }, 4000);
+    }, 6000);
     return () => clearInterval(interval);
   }, [conversation, messages.length]);
 

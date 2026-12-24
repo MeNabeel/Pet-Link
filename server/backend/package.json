@@ -6,7 +6,8 @@
     "start": "node server.js",
     "test": "jest --passWithNoTests",
     "lint": "eslint .",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "migrate:cloudinary": "node scripts/migrateImagesToCloudinary.js"
   },
   "keywords": [],
   "author": "",

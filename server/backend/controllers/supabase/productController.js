@@ -1,4 +1,5 @@
 const { prisma } = require('../../database/supabase/client');
+const { ensureCloudinaryUrl, ensureCloudinaryUrlArray } = require('../../utils/cloudinary');
 
 // Helper to check if requester is admin
 const verifyAdmin = async (req) => {
@@ -156,11 +157,24 @@ exports.createProduct = async (req, res) => {
       return res.status(400).json({ message: 'SKU code already exists in catalog' });
     }
 
+    const uploadedImages = await ensureCloudinaryUrlArray(images || [], 'petlink/products');
+    const uploadedOgImage = await ensureCloudinaryUrl(ogImage || '', 'petlink/products');
+    let uploadedVariants = variants || [];
+    if (Array.isArray(uploadedVariants) && uploadedVariants.length > 0) {
+      uploadedVariants = await Promise.all(
+        uploadedVariants.map(async (v) => (
+          v && typeof v === 'object' && v.image
+            ? { ...v, image: await ensureCloudinaryUrl(v.image, 'petlink/products') }
+            : v
+        ))
+      );
+    }
+
     const product = await prisma.product.create({
       data: {
         name,
         categoryId: category,
-        images: images || [],
+        images: uploadedImages,
         brand: brand || '',
         sku: sku.trim(),
         barcode: barcode || '',
@@ -211,7 +225,7 @@ exports.createProduct = async (req, res) => {
         seoTitle: seoTitle || '',
         metaDescription: metaDescription || '',
         seoKeywords: seoKeywords || [],
-        ogImage: ogImage || '',
+        ogImage: uploadedOgImage,
         gtin: gtin || '',
         vendor: vendor || '',
         countryOfOrigin: countryOfOrigin || 'Pakistan',
@@ -222,7 +236,7 @@ exports.createProduct = async (req, res) => {
         ageCompat: ageCompat || [],
         weightCompat: weightCompat || '',
         genderCompat: genderCompat || '',
-        variants: variants || [],
+        variants: uploadedVariants,
         frequentlyBoughtTogether: frequentlyBoughtTogether || [],
         relatedProducts: relatedProducts || [],
         crossSell: crossSell || [],
@@ -281,7 +295,9 @@ exports.updateProduct = async (req, res) => {
 
     if (name) data.name = name;
     if (category) data.categoryId = category;
-    if (images !== undefined) data.images = images;
+    if (images !== undefined) {
+      data.images = await ensureCloudinaryUrlArray(images, 'petlink/products');
+    }
     if (brand !== undefined) data.brand = brand;
     if (barcode !== undefined) data.barcode = barcode;
     if (description !== undefined) data.description = description;
@@ -336,7 +352,9 @@ exports.updateProduct = async (req, res) => {
     if (seoTitle !== undefined) data.seoTitle = seoTitle;
     if (metaDescription !== undefined) data.metaDescription = metaDescription;
     if (seoKeywords !== undefined) data.seoKeywords = seoKeywords;
-    if (ogImage !== undefined) data.ogImage = ogImage;
+    if (ogImage !== undefined) {
+      data.ogImage = await ensureCloudinaryUrl(ogImage, 'petlink/products');
+    }
 
     if (gtin !== undefined) data.gtin = gtin;
     if (vendor !== undefined) data.vendor = vendor;
@@ -350,7 +368,17 @@ exports.updateProduct = async (req, res) => {
     if (weightCompat !== undefined) data.weightCompat = weightCompat;
     if (genderCompat !== undefined) data.genderCompat = genderCompat;
 
-    if (variants !== undefined) data.variants = variants;
+    if (variants !== undefined) {
+      data.variants = Array.isArray(variants)
+        ? await Promise.all(
+            variants.map(async (v) => (
+              v && typeof v === 'object' && v.image
+                ? { ...v, image: await ensureCloudinaryUrl(v.image, 'petlink/products') }
+                : v
+            ))
+          )
+        : variants;
+    }
     if (frequentlyBoughtTogether !== undefined) data.frequentlyBoughtTogether = frequentlyBoughtTogether;
     if (relatedProducts !== undefined) data.relatedProducts = relatedProducts;
     if (crossSell !== undefined) data.crossSell = crossSell;

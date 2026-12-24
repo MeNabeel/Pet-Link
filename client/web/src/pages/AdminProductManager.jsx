@@ -24,6 +24,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { uploadFilesToCloudinary } from '../utils/uploadMedia';
 import './AdminProductManager.css';
 
 const PRODUCT_TYPES = [
@@ -330,18 +331,19 @@ export default function AdminProductManager({ user }) {
     }));
   }, [formData.regularPrice, formData.salePrice, formData.costPrice]);
 
-  const handleImagesChange = (e) => {
+  const handleImagesChange = async (e) => {
     const files = Array.from(e.target.files);
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({
-          ...prev,
-          images: [...prev.images, reader.result]
-        }));
-      };
-      reader.readAsDataURL(file);
-    });
+    if (files.length === 0) return;
+    try {
+      const urls = await uploadFilesToCloudinary(files, 'petlink/products');
+      setFormData(prev => ({
+        ...prev,
+        images: [...prev.images, ...urls]
+      }));
+    } catch (err) {
+      console.error('Error uploading product images:', err);
+      alert('Failed to upload one or more product images.');
+    }
   };
 
   const removeImage = (index) => {

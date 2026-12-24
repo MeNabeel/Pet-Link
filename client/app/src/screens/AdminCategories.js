@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { uploadWebFileToCloudinary } from '../utils/uploadMedia';
 
 export default function AdminCategories({ user, onBack }) {
   const [categories, setCategories] = useState([]);
@@ -67,14 +68,11 @@ export default function AdminCategories({ user, onBack }) {
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'image/*';
-      input.onchange = (e) => {
+      input.onchange = async (e) => {
         const file = e.target.files[0];
         if (file) {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            setFormData(prev => ({ ...prev, image: reader.result }));
-          };
-          reader.readAsDataURL(file);
+          const uploadedUrl = await uploadWebFileToCloudinary(file, 'petlink/categories');
+          setFormData(prev => ({ ...prev, image: uploadedUrl }));
         }
       };
       input.click();

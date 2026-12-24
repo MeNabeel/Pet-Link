@@ -2,6 +2,7 @@ const { Pool } = require('pg');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
 const { createNotificationInternal } = require('./notificationController');
+const { ensureCloudinaryUrl, ensureCloudinaryUrlArray } = require('../../utils/cloudinary');
 
 dotenv.config();
 
@@ -296,6 +297,8 @@ exports.upsertShelterProfile = async (req, res) => {
       return res.status(400).json({ message: 'Shelter name is required' });
     }
 
+    const uploadedLogo = await ensureCloudinaryUrl(body.logo || '', 'petlink/shelters');
+
     // Check collision with another user's shelter profile
     const collisionCheck = await pool.query(
       'SELECT id, "userId" FROM shelter_profiles WHERE LOWER(name) = LOWER($1)',
@@ -356,7 +359,7 @@ exports.upsertShelterProfile = async (req, res) => {
         RETURNING *`,
         [
           shelterName,
-          body.logo || '',
+          uploadedLogo,
           body.description || '',
           body.phone || '',
           body.email || '',
@@ -412,7 +415,7 @@ exports.upsertShelterProfile = async (req, res) => {
         [
           requesterId,
           shelterName,
-          body.logo || '',
+          uploadedLogo,
           body.description || '',
           body.phone || '',
           body.email || '',
@@ -513,6 +516,7 @@ exports.createShelterService = async (req, res) => {
 
     const body = req.body || {};
     const now = new Date().toISOString();
+    const uploadedServiceImages = await ensureCloudinaryUrlArray(body.images || [], 'petlink/shelters');
 
     const { rows } = await pool.query(
       `INSERT INTO shelter_services (
@@ -524,7 +528,7 @@ exports.createShelterService = async (req, res) => {
         profiles[0].id,
         body.name || 'Standard Service',
         body.description || '',
-        body.images || [],
+        uploadedServiceImages,
         body.acceptedPetTypes || [],
         body.maxCapacity || 0,
         body.dailyRate || 0,

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, Image, TouchableOpacity, ScrollView, Alert } fr
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../constants/theme';
+import { uploadUriToCloudinary } from '../utils/uploadMedia';
 
 export default function Profile({ user, onNavigateToSettings, onLogout, onUpdateUser }) {
   if (!user) return null;
@@ -22,7 +23,8 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     });
 
     if (!result.canceled && onUpdateUser) {
-      onUpdateUser({ ...user, profilePic: result.assets[0].uri });
+      const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/profiles');
+      onUpdateUser({ ...user, profilePic: uploadedUrl });
     }
   };
 
@@ -41,7 +43,8 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     });
 
     if (!result.canceled && onUpdateUser) {
-      onUpdateUser({ ...user, coverPhoto: result.assets[0].uri });
+      const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/covers');
+      onUpdateUser({ ...user, coverPhoto: uploadedUrl });
     }
   };
 

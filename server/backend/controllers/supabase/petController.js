@@ -1,4 +1,60 @@
 const { prisma } = require('../../database/supabase/client');
+const {
+  ensureCloudinaryUrl,
+  ensureCloudinaryUrlArray,
+  ensureCloudinaryDocuments
+} = require('../../utils/cloudinary');
+
+const PET_LIST_SELECT = {
+  id: true,
+  ownerId: true,
+  name: true,
+  species: true,
+  breed: true,
+  age: true,
+  weight: true,
+  gender: true,
+  color: true,
+  size: true,
+  isVaccinated: true,
+  vaccinationDate: true,
+  nextVaccinationDate: true,
+  friendlyWithKids: true,
+  friendlyWithPets: true,
+  trainingLevel: true,
+  neuteredSpayed: true,
+  microchipNumber: true,
+  aboutPet: true,
+  adoptionStatus: true,
+  activeStatus: true,
+  country: true,
+  province: true,
+  city: true,
+  address: true,
+  image: true,
+  imageSettings: true,
+  vaccines: true,
+  price: true,
+  negotiable: true,
+  moderationStatus: true,
+  isFeatured: true,
+  viewsCount: true,
+  favoritesCount: true,
+  reportsCount: true,
+  createdAt: true,
+  updatedAt: true,
+  owner: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      city: true,
+      province: true,
+      profilePic: true
+    }
+  }
+};
 
 const mapPet = (pet) => {
   if (!pet) return null;
@@ -25,19 +81,7 @@ exports.getPetsByOwner = async (req, res) => {
         ownerId: req.params.ownerId,
         activeStatus: { not: 'ARCHIVED' }
       },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-            city: true,
-            province: true,
-            profilePic: true
-          }
-        }
-      },
+      select: PET_LIST_SELECT,
       orderBy: { createdAt: 'desc' }
     });
     res.status(200).json(pets.map(mapPet));
@@ -94,6 +138,9 @@ exports.addPet = async (req, res) => {
       return res.status(400).json({ message: 'Please provide all required pet properties' });
     }
 
+    const uploadedImage = await ensureCloudinaryUrl(image || '', 'petlink/pets');
+    const uploadedDocuments = await ensureCloudinaryDocuments(documents || [], 'petlink/documents');
+
     const pet = await prisma.pet.create({
       data: {
         ownerId: owner,
@@ -127,9 +174,9 @@ exports.addPet = async (req, res) => {
         province: province || 'Punjab',
         city: city || 'Lahore',
         address: address || '',
-        image: image || '',
+        image: uploadedImage,
         imageSettings: imageSettings || { positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' },
-        documents: documents || [],
+        documents: uploadedDocuments,
         price: price !== undefined ? parseFloat(price) : 0,
         negotiable: negotiable !== undefined ? negotiable : true,
         vaccines: [],
@@ -181,6 +228,13 @@ exports.updatePet = async (req, res) => {
         }
       }
     });
+
+    if (data.image !== undefined) {
+      data.image = await ensureCloudinaryUrl(data.image, 'petlink/pets');
+    }
+    if (data.documents !== undefined) {
+      data.documents = await ensureCloudinaryDocuments(data.documents, 'petlink/documents');
+    }
 
     const updatedPet = await prisma.pet.update({
       where: { id: req.params.petId },
@@ -262,6 +316,10 @@ exports.addMedicalRecord = async (req, res) => {
     const requesterId = req.headers['x-requester-id'] || req.body.requesterId || req.query.requesterId;
     if (pet.ownerId !== requesterId) {
       return res.status(403).json({ message: 'Forbidden: You do not own this pet profile' });
+    }
+
+    if (Array.isArray(record.attachments) && record.attachments.length > 0) {
+      record.attachments = await ensureCloudinaryUrlArray(record.attachments, 'petlink/medical-records');
     }
 
     const recordsList = Array.isArray(pet.medicalRecords) ? pet.medicalRecords : [];

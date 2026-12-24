@@ -26,7 +26,8 @@ module.exports = [
         clearTimeout: "readonly",
         setInterval: "readonly",
         clearInterval: "readonly",
-        navigator: "readonly"
+        navigator: "readonly",
+        FormData: "readonly"
       }
     },
     rules: {

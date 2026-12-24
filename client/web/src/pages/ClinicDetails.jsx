@@ -122,8 +122,14 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
     }
   };
 
-  // Maps Directions URL
-  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(clinic.formattedAddress)}`;
+  // Maps Directions URL (use exact GPS coordinates when available for accuracy)
+  const directionsUrl = clinic.latitude && clinic.longitude
+    ? `https://www.google.com/maps/dir/?api=1&destination=${clinic.latitude},${clinic.longitude}`
+    : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(clinic.formattedAddress)}`;
+
+  const osmEmbedUrl = clinic.latitude && clinic.longitude
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${(parseFloat(clinic.longitude) - 0.012).toFixed(5)},${(parseFloat(clinic.latitude) - 0.012).toFixed(5)},${(parseFloat(clinic.longitude) + 0.012).toFixed(5)},${(parseFloat(clinic.latitude) + 0.012).toFixed(5)}&layer=mapnik&marker=${parseFloat(clinic.latitude).toFixed(5)},${parseFloat(clinic.longitude).toFixed(5)}`
+    : null;
 
   return (
     <div className="marketplace-container fade-in" style={{ padding: '24px' }}>
@@ -148,7 +154,7 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
               {clinic.connected ? (
                 <Badge variant="success">PetLink Connected</Badge>
               ) : (
-                <Badge variant="secondary">Places Partner</Badge>
+                <Badge variant="secondary">Live Directory</Badge>
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', fontSize: '14px', opacity: 0.9 }}>
@@ -232,6 +238,21 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
               </a>
             </CardContent>
           </Card>
+
+          {/* Live Embedded Location Map */}
+          {osmEmbedUrl && (
+            <Card style={{ marginBottom: '24px', overflow: 'hidden' }}>
+              <CardHeader><CardTitle>Live Clinic Location</CardTitle></CardHeader>
+              <CardContent style={{ padding: 0 }}>
+                <iframe
+                  title={`Map for ${clinic.name}`}
+                  src={osmEmbedUrl}
+                  style={{ width: '100%', height: '260px', border: 0, display: 'block' }}
+                  loading="lazy"
+                />
+              </CardContent>
+            </Card>
+          )}
 
           {/* Veterinarians (Connected Clinics Only) */}
           {clinic.connected && (

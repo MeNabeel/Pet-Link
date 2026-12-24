@@ -31,6 +31,26 @@ const CACHE_EXPIRY_MS = 6 * 60 * 60 * 1000; // 6 Hours
 const DEFAULT_CLINIC_PHOTO = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=600';
 const DEFAULT_CLINIC_HERO = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=800';
 
+// Curated clinic cover images rotated deterministically for external directory listings
+const CLINIC_PHOTO_POOL = [
+  'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=600',
+  'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&q=80&w=600',
+  'https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&q=80&w=600',
+  'https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&q=80&w=600',
+  'https://images.unsplash.com/photo-1628009368231-7bb7cfcb0def?auto=format&fit=crop&q=80&w=600',
+  'https://images.unsplash.com/photo-1548767797-d8c844163c4c?auto=format&fit=crop&q=80&w=600'
+];
+
+const getClinicPhotoForId = (seed = '') => {
+  const str = String(seed);
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return CLINIC_PHOTO_POOL[Math.abs(hash) % CLINIC_PHOTO_POOL.length];
+};
+
 // TomTom official numeric category ID for Veterinarian
 const TOMTOM_VET_CATEGORY_ID = '9375';
 
@@ -110,16 +130,18 @@ const getCacheKey = (provider, lat, lng, radius, query = '', emergency = '', rat
 const getCachedSearch = (key) => {
   const entry = searchCache.get(key);
   if (!entry) return null;
-  if (Date.now() - entry.timestamp > CACHE_EXPIRY_MS) {
+  const ttl = entry.ttlMs || CACHE_EXPIRY_MS;
+  if (Date.now() - entry.timestamp > ttl) {
     searchCache.delete(key);
     return null;
   }
   return entry.data;
 };
 
-const cacheSearch = (key, data) => {
+const cacheSearch = (key, data, ttlMs = CACHE_EXPIRY_MS) => {
   searchCache.set(key, {
     timestamp: Date.now(),
+    ttlMs,
     data
   });
 };
@@ -395,19 +417,20 @@ const formatOsmAddress = (tags = {}, fallbackCity = '') => {
   return fallbackCity ? `${fallbackCity}, Pakistan` : 'Address available on map';
 };
 
-// Helper: Fetch real-world nearby veterinary clinics from OpenStreetMap Overpass API
+// Helper: Fetch real-world nearby veterinary clinics from OpenStreetMap Overpass API (indexed tag query only for speed)
 const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCity = '') => {
   if (centerLat === null || centerLat === undefined || centerLng === null || centerLng === undefined) {
     return [];
   }
   const safeRadius = Math.min(Math.max(Number(radiusMeters) || 25000, 3000), 35000);
-  const query = `[out:json][timeout:12];(node["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});way["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});node["name"~"veterinary|pet clinic|pets clinic|animal hospital|pet hospital|pets hospital|vet clinic",i](around:${safeRadius},${centerLat},${centerLng});way["name"~"veterinary|pet clinic|pets clinic|animal hospital|pet hospital|pets hospital|vet clinic",i](around:${safeRadius},${centerLat},${centerLng}););out center 40;`;
+  // Fast indexed query (no full-table regex scan, avoids Overpass 504 timeouts on megacities)
+  const query = `[out:json][timeout:8];nwr["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});out center 40;`;
 
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        timeout: 12000,
+        timeout: 8000,
         headers: {
           'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)',
           'Content-Type': 'application/x-www-form-urlencoded'
@@ -446,7 +469,7 @@ const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCi
             reviewCount: 0,
             phone: tags.phone || tags['contact:phone'] || tags['phone:mobile'] || null,
             website: normalizeWebsiteUrl(tags.website || tags['contact:website'] || tags['contact:facebook']),
-            photo: DEFAULT_CLINIC_PHOTO,
+            photo: getClinicPhotoForId(placeId),
             openNow: is24h ? true : null,
             weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
             connected: false,
@@ -465,18 +488,236 @@ const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCi
   return [];
 };
 
-// Helper: Fetch a single OpenStreetMap element by osm_node_<id> or osm_way_<id>
+// Helper: Fetch live veterinary clinics via OpenStreetMap Nominatim (bounded viewbox, English labels)
+const fetchNominatimNearbyVets = async (centerLat, centerLng, radiusKm = 25, fallbackCity = '') => {
+  if (centerLat === null || centerLat === undefined || centerLng === null || centerLng === undefined) {
+    return [];
+  }
+  const latDeg = Math.min(Math.max(radiusKm / 111, 0.08), 0.45);
+  const lngDeg = latDeg / Math.max(Math.cos((centerLat * Math.PI) / 180), 0.3);
+  const viewbox = `${(centerLng - lngDeg).toFixed(4)},${(centerLat + latDeg).toFixed(4)},${(centerLng + lngDeg).toFixed(4)},${(centerLat - latDeg).toFixed(4)}`;
+
+  const queries = ['veterinary', 'pet clinic', 'animal hospital'];
+  const collected = [];
+
+  const responses = await Promise.all(
+    queries.map(async (q) => {
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&extratags=1&accept-language=en&viewbox=${viewbox}&bounded=1&limit=20`;
+        const res = await fetch(url, {
+          timeout: 8000,
+          headers: {
+            'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)'
+          }
+        });
+        if (!res.ok) return [];
+        const rows = await res.json();
+        return Array.isArray(rows) ? rows : [];
+      } catch (err) {
+        console.warn(`Nominatim (${q}) error:`, err.message);
+        return [];
+      }
+    })
+  );
+
+  for (const list of responses) {
+    for (const item of list) {
+      const name = (item.name || '').trim();
+      const lat = parseFloat(item.lat);
+      const lng = parseFloat(item.lon);
+      if (!name || isNaN(lat) || isNaN(lng)) continue;
+
+      // Filter out non-veterinary places (e.g. generic roads or unrelated shops)
+      const isVetTagged = item.type === 'veterinary' || item.class === 'amenity';
+      const isVetNamed = /vet|pet|animal|paws|canine|feline/i.test(name);
+      if (!isVetTagged && !isVetNamed) continue;
+
+      const osmType = item.osm_type === 'way' ? 'way' : (item.osm_type === 'relation' ? 'relation' : 'node');
+      const placeId = item.osm_id ? `osm_${osmType}_${item.osm_id}` : `nom_${item.place_id}`;
+      const extra = item.extratags || {};
+      const addrObj = item.address || {};
+      const cleanAddressParts = [
+        addrObj.road || addrObj.suburb || addrObj.neighbourhood,
+        addrObj.city || addrObj.town || addrObj.state_district || fallbackCity,
+        addrObj.country || 'Pakistan'
+      ].filter(Boolean);
+      const formattedAddress = cleanAddressParts.length > 0
+        ? Array.from(new Set(cleanAddressParts)).join(', ')
+        : (item.display_name || `${fallbackCity || 'Local Area'}, Pakistan`);
+      const openingHoursRaw = extra.opening_hours || '';
+      const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
+
+      collected.push({
+        googlePlaceId: placeId,
+        placeId,
+        provider: 'nominatim',
+        name,
+        formattedAddress,
+        latitude: lat,
+        longitude: lng,
+        rating: null,
+        reviewCount: 0,
+        phone: extra.phone || extra['contact:phone'] || extra['phone:mobile'] || null,
+        website: normalizeWebsiteUrl(extra.website || extra['contact:website'] || extra['contact:facebook']),
+        photo: getClinicPhotoForId(placeId),
+        openNow: is24h ? true : null,
+        weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
+        connected: false,
+        clinicId: null,
+        startingFee: null,
+        providesEmergency: is24h,
+        distance: null
+      });
+    }
+  }
+
+  return collected;
+};
+
+// Helper: Fetch live veterinary clinics via Photon (Komoot OSM Search — ultra-fast cloud-friendly bbox search)
+const fetchPhotonNearbyVets = async (centerLat, centerLng, radiusKm = 25, fallbackCity = '') => {
+  if (centerLat === null || centerLat === undefined || centerLng === null || centerLng === undefined) {
+    return [];
+  }
+  const latDeg = Math.min(Math.max(radiusKm / 111, 0.08), 0.45);
+  const lngDeg = latDeg / Math.max(Math.cos((centerLat * Math.PI) / 180), 0.3);
+  const bbox = `${(centerLng - lngDeg).toFixed(4)},${(centerLat - latDeg).toFixed(4)},${(centerLng + lngDeg).toFixed(4)},${(centerLat + latDeg).toFixed(4)}`;
+
+  const queries = ['veterinary', 'pet clinic', 'pet hospital', 'animal hospital'];
+  const collected = [];
+
+  const responses = await Promise.all(
+    queries.map(async (q) => {
+      try {
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&bbox=${bbox}&limit=20`;
+        const res = await fetch(url, {
+          timeout: 7000,
+          headers: {
+            'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)'
+          }
+        });
+        if (!res.ok) return [];
+        const body = await res.json();
+        return Array.isArray(body.features) ? body.features : [];
+      } catch (err) {
+        console.warn(`Photon (${q}) error:`, err.message);
+        return [];
+      }
+    })
+  );
+
+  for (const features of responses) {
+    for (const f of features) {
+      const props = f.properties || {};
+      const coords = f.geometry?.coordinates;
+      const name = (props.name || '').trim();
+      if (!name || !Array.isArray(coords) || coords.length < 2) continue;
+
+      const lng = parseFloat(coords[0]);
+      const lat = parseFloat(coords[1]);
+      if (isNaN(lat) || isNaN(lng)) continue;
+
+      const isVetTagged = props.osm_value === 'veterinary';
+      const isVetNamed = /vet|pet|animal|paws|canine|feline/i.test(name);
+      if (!isVetTagged && !isVetNamed) continue;
+
+      const osmType = props.osm_type === 'W' ? 'way' : (props.osm_type === 'R' ? 'relation' : 'node');
+      const placeId = props.osm_id ? `osm_${osmType}_${props.osm_id}` : `photon_${normalizeNameKey(name).replace(/\s+/g, '_')}`;
+      const addrParts = [
+        props.housenumber,
+        props.street,
+        props.district || props.locality,
+        props.city || fallbackCity,
+        props.country || 'Pakistan'
+      ].filter(Boolean);
+      const formattedAddress = addrParts.length > 0
+        ? Array.from(new Set(addrParts)).join(', ')
+        : `${fallbackCity || 'Local Area'}, Pakistan`;
+      const is24h = /24\/7|emergency/i.test(name);
+
+      collected.push({
+        googlePlaceId: placeId,
+        placeId,
+        provider: 'photon',
+        name,
+        formattedAddress,
+        latitude: lat,
+        longitude: lng,
+        rating: null,
+        reviewCount: 0,
+        phone: null,
+        website: null,
+        photo: getClinicPhotoForId(placeId),
+        openNow: is24h ? true : null,
+        weekdayDescriptions: [],
+        connected: false,
+        clinicId: null,
+        startingFee: null,
+        providesEmergency: is24h,
+        distance: null
+      });
+    }
+  }
+
+  return collected;
+};
+
+// Helper: Fetch a single OpenStreetMap element by osm_node_<id>, osm_way_<id>, or osm_relation_<id>
 const fetchOsmClinicById = async (placeId) => {
-  const match = /^osm_(node|way)_(\d+)$/.exec(placeId);
+  const match = /^osm_(node|way|relation)_(\d+)$/.exec(placeId);
   if (!match) return null;
   const [, elType, elId] = match;
-  const query = `[out:json][timeout:10];${elType}(${elId});out center;`;
+  const osmPrefix = elType === 'way' ? 'W' : (elType === 'relation' ? 'R' : 'N');
 
+  // 1. Try fast Nominatim lookup first (cloud-friendly, English address + extratags)
+  try {
+    const nomUrl = `https://nominatim.openstreetmap.org/lookup?osm_ids=${osmPrefix}${elId}&format=json&addressdetails=1&extratags=1&accept-language=en`;
+    const nomRes = await fetch(nomUrl, {
+      timeout: 8000,
+      headers: { 'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)' }
+    });
+    if (nomRes.ok) {
+      const rows = await nomRes.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        const item = rows[0];
+        const extra = item.extratags || {};
+        const name = (item.name || 'Veterinary Clinic').trim();
+        const openingHoursRaw = extra.opening_hours || '';
+        const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
+        return {
+          googlePlaceId: placeId,
+          placeId,
+          provider: 'osm',
+          name,
+          formattedAddress: item.display_name || 'Address available on map',
+          latitude: parseFloat(item.lat),
+          longitude: parseFloat(item.lon),
+          rating: null,
+          reviewCount: 0,
+          phone: extra.phone || extra['contact:phone'] || extra['phone:mobile'] || null,
+          website: normalizeWebsiteUrl(extra.website || extra['contact:website'] || extra['contact:facebook']),
+          photo: getClinicPhotoForId(placeId),
+          openNow: is24h ? true : null,
+          weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
+          connected: false,
+          clinicId: null,
+          services: [],
+          doctors: [],
+          reviews: []
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Nominatim detail lookup error:', err.message);
+  }
+
+  // 2. Fallback to Overpass direct element query
+  const query = `[out:json][timeout:8];${elType}(${elId});out center;`;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        timeout: 10000,
+        timeout: 8000,
         headers: {
           'User-Agent': 'PetLinkApp/1.0 (https://pet-link-ashen.vercel.app)',
           'Content-Type': 'application/x-www-form-urlencoded'
@@ -506,7 +747,7 @@ const fetchOsmClinicById = async (placeId) => {
         reviewCount: 0,
         phone: tags.phone || tags['contact:phone'] || tags['phone:mobile'] || null,
         website: normalizeWebsiteUrl(tags.website || tags['contact:website'] || tags['contact:facebook']),
-        photo: DEFAULT_CLINIC_HERO,
+        photo: getClinicPhotoForId(placeId),
         openNow: is24h ? true : null,
         weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
         connected: false,
@@ -663,6 +904,8 @@ exports.getNearbyClinics = async (req, res) => {
       })();
 
       const osmPromise = fetchOsmNearbyVets(centerLat, centerLng, radius, fallbackCityLabel);
+      const nominatimPromise = fetchNominatimNearbyVets(centerLat, centerLng, distanceKm, fallbackCityLabel);
+      const photonPromise = fetchPhotonNearbyVets(centerLat, centerLng, distanceKm, fallbackCityLabel);
 
       const supabasePromise = (async () => {
         try {
@@ -680,11 +923,18 @@ exports.getNearbyClinics = async (req, res) => {
         }
       })();
 
-      const [tomtomClinics, osmClinics, allConnectedRows] = await Promise.all([
+      const [tomtomClinics, osmClinics, nominatimClinics, photonClinics, allConnectedRows] = await Promise.all([
         tomtomPromise,
         osmPromise,
+        nominatimPromise,
+        photonPromise,
         supabasePromise
       ]);
+
+      res.setHeader(
+        'x-live-sources',
+        `petlink:${allConnectedRows.length},overpass:${osmClinics.length},nominatim:${nominatimClinics.length},photon:${photonClinics.length},tomtom:${tomtomClinics.length}`
+      );
 
       // Build fast lookup maps for PetLink-connected Supabase clinics
       const connectedByPlaceId = new Map();
@@ -787,11 +1037,21 @@ exports.getNearbyClinics = async (req, res) => {
 
       // Add TomTom live clinics
       for (const c of tomtomClinics) {
+        addUnique(enrichClinic({ ...c, photo: getClinicPhotoForId(c.googlePlaceId) }));
+      }
+
+      // Add OpenStreetMap Overpass live clinics
+      for (const c of osmClinics) {
         addUnique(enrichClinic(c));
       }
 
-      // Add OpenStreetMap live clinics
-      for (const c of osmClinics) {
+      // Add Nominatim live clinics (with English addresses + phone numbers)
+      for (const c of nominatimClinics) {
+        addUnique(enrichClinic(c));
+      }
+
+      // Add Photon live clinics (ultra-fast cloud-friendly fallback)
+      for (const c of photonClinics) {
         addUnique(enrichClinic(c));
       }
 
@@ -892,7 +1152,9 @@ exports.getNearbyClinics = async (req, res) => {
       });
     }
 
-    cacheSearch(cacheKey, finalClinics);
+    // Cache for 6 hours only when live external clinics were discovered; otherwise short 45s cache
+    const hasLiveExternal = finalClinics.some((c) => c.provider !== 'petlink');
+    cacheSearch(cacheKey, finalClinics, hasLiveExternal ? CACHE_EXPIRY_MS : 45 * 1000);
     res.status(200).json(finalClinics);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching nearby clinics', error: error.message });
@@ -924,12 +1186,12 @@ exports.getClinicDetails = async (req, res) => {
       console.warn('Local clinic lookup warning:', dbErr.message);
     }
 
-    // 2. Fetch live place details (OSM cache/Overpass, TomTom, or Google Places)
+    // 2. Fetch live place details (OSM/Nominatim/Photon cache & lookup, TomTom, or Google Places)
     const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id);
     const isGooglePlaceId = id.startsWith('ChIJ');
-    const isOsmId = /^osm_(node|way)_\d+$/.test(id);
+    const isOsmOrDirectoryId = /^(osm_(node|way|relation)_\d+|nom_\d+|photon_.+)$/.test(id);
 
-    if (isOsmId) {
+    if (isOsmOrDirectoryId) {
       const cachedOsm = getCachedClinicById(id);
       if (cachedOsm) {
         clinicProfile = {

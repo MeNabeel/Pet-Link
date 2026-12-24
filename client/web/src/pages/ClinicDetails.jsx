@@ -71,7 +71,7 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '64px', minHeight: '60vh', justifyContent: 'center' }}>
         <div className="spinner-loader" style={{ borderColor: 'var(--color-primary)' }}></div>
-        <p style={{ marginTop: '16px', color: '#64748B' }}>Fetching place coordinates from Google Platform API...</p>
+        <p style={{ marginTop: '16px', color: '#64748B' }}>Fetching live clinic details...</p>
       </div>
     );
   }
@@ -188,7 +188,7 @@ export default function ClinicDetails({ user, clinicId, onBack, onNavigateToAddP
             <CardHeader><CardTitle>Description</CardTitle></CardHeader>
             <CardContent>
               <p style={{ fontSize: '14px', lineHeight: '1.6', color: '#475569', margin: 0 }}>
-                {clinic.description || `Real-world veterinary clinic listed via Google Places API in ${clinic.formattedAddress}. Connect with them directly using standard communication channels.`}
+                {clinic.description || `Real-world veterinary clinic located at ${clinic.formattedAddress}. Connect with them directly using the contact options below.`}
               </p>
             </CardContent>
           </Card>

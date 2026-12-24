@@ -151,7 +151,7 @@ export default function FindClinics({ user, onNavigate }) {
                     <>
                       <Text style={styles.feeText}>External Listing</Text>
                       <View style={[styles.badgeContainer, { backgroundColor: '#F1F5F9' }]}>
-                        <Text style={[styles.badgeText, { color: '#475569' }]}>Google Place</Text>
+                        <Text style={[styles.badgeText, { color: '#475569' }]}>Directory</Text>
                       </View>
                     </>
                   )}

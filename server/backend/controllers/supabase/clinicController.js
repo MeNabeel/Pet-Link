@@ -4,21 +4,38 @@ const fetch = require('node-fetch');
 
 dotenv.config();
 
-const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
-const isSupabaseOrProd = process.env.NODE_ENV === 'production' || (connectionString && (connectionString.includes('supabase') || connectionString.includes('pooler.supabase.com')));
-const pool = new Pool({
-  connectionString,
-  ssl: isSupabaseOrProd ? { rejectUnauthorized: false } : false
-});
+// Reuse shared pool from init.js to avoid connection leaks
+let pool;
+try {
+  const initModule = require('../../database/supabase/init');
+  pool = initModule.pool;
+} catch {
+  // Fallback pool instantiation
+}
+
+if (!pool) {
+  const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  const isSupabaseOrProd = process.env.NODE_ENV === 'production' || (connectionString && (connectionString.includes('supabase') || connectionString.includes('pooler.supabase.com')));
+  pool = new Pool({
+    connectionString,
+    ssl: isSupabaseOrProd ? { rejectUnauthorized: false } : false
+  });
+}
 
 // In-Memory Search Caching Strategy (6-hour expiration)
 const searchCache = new Map();
 const CACHE_EXPIRY_MS = 6 * 60 * 60 * 1000; // 6 Hours
 
-const getCacheKey = (lat, lng, radius, query = '') => {
+const DEFAULT_CLINIC_PHOTO = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=600';
+const DEFAULT_CLINIC_HERO = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=800';
+
+// TomTom official numeric category ID for Veterinarian
+const TOMTOM_VET_CATEGORY_ID = '9375';
+
+const getCacheKey = (provider, lat, lng, radius, query = '', emergency = '', rating = '') => {
   const roundedLat = lat ? parseFloat(lat).toFixed(3) : '0';
   const roundedLng = lng ? parseFloat(lng).toFixed(3) : '0';
-  return `${roundedLat}_${roundedLng}_${radius}_${query.trim().toLowerCase()}`;
+  return `${provider}_${roundedLat}_${roundedLng}_${radius}_${query.trim().toLowerCase()}_${emergency}_${rating}`;
 };
 
 const getCachedSearch = (key) => {
@@ -38,6 +55,66 @@ const cacheSearch = (key, data) => {
   });
 };
 
+// Helper: Normalize website URLs (TomTom sometimes omits protocol)
+const normalizeWebsiteUrl = (url) => {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+};
+
+// Helper: Format TomTom openingHours timeRanges into readable weekday strings
+const formatTomTomOpeningHours = (openingHours) => {
+  if (!openingHours || !Array.isArray(openingHours.timeRanges) || openingHours.timeRanges.length === 0) {
+    return { openNow: null, weekdayDescriptions: [] };
+  }
+
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const pad2 = (n) => String(n ?? 0).padStart(2, '0');
+  const formatTime12 = (hour, minute) => {
+    const h = Number(hour) || 0;
+    const m = Number(minute) || 0;
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${pad2(m)} ${suffix}`;
+  };
+
+  const now = new Date();
+  let openNow = false;
+  const seenDays = new Map();
+
+  for (const range of openingHours.timeRanges) {
+    const start = range.startTime;
+    const end = range.endTime;
+    if (!start || !end || !start.date) continue;
+
+    const startDate = new Date(`${start.date}T${pad2(start.hour)}:${pad2(start.minute)}:00`);
+    const endDate = new Date(`${(end.date || start.date)}T${pad2(end.hour)}:${pad2(end.minute)}:00`);
+
+    if (!isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
+      if (now >= startDate && now <= endDate) {
+        openNow = true;
+      }
+      const dayLabel = dayNames[startDate.getDay()];
+      if (!seenDays.has(dayLabel)) {
+        const is24h = start.hour === 0 && start.minute === 0 && end.hour === 23 && end.minute >= 59;
+        seenDays.set(
+          dayLabel,
+          is24h
+            ? `${dayLabel}: Open 24 Hours`
+            : `${dayLabel}: ${formatTime12(start.hour, start.minute)} – ${formatTime12(end.hour, end.minute)}`
+        );
+      }
+    }
+  }
+
+  return {
+    openNow,
+    weekdayDescriptions: Array.from(seenDays.values())
+  };
+};
+
 // Helper: Dispatch system notification
 const createNotification = async (userId, title, message, type = 'General') => {
   try {
@@ -50,7 +127,159 @@ const createNotification = async (userId, title, message, type = 'General') => {
   }
 };
 
-// Helper: Map Google Places response items and link with Supabase connected state
+// Helper: Map TomTom Search API v2 results and link with Supabase connected clinics
+const mapTomTomPlacesAndCheckConnections = async (tomtomResults, userLat, userLng) => {
+  const mapped = [];
+
+  for (const item of tomtomResults) {
+    const placeId = item.id;
+    if (!placeId) continue;
+
+    const name = item.poi?.name || item.address?.freeformAddress || 'Veterinary Clinic';
+    const formattedAddress = item.address?.freeformAddress || 'Address not available';
+    const lat = item.position?.lat ?? null;
+    const lng = item.position?.lon ?? null;
+
+    let isConnected = false;
+    let connectedClinicId = null;
+    let startingFee = null;
+    let providesEmergency = /24\/7|emergency/i.test(name);
+    let rating = null;
+    let reviewCount = 0;
+    let photoUrl = DEFAULT_CLINIC_PHOTO;
+
+    try {
+      const { rows: connectedClinics } = await pool.query(
+        `SELECT id, logo, "coverImage", rating, "reviewCount", "startingFee", "providesEmergency"
+         FROM clinics
+         WHERE ("googlePlaceId" = $1 OR LOWER(name) = LOWER($2)) AND status = 'Active'
+         LIMIT 1`,
+        [placeId, name]
+      );
+      if (connectedClinics && connectedClinics.length > 0) {
+        const conn = connectedClinics[0];
+        isConnected = true;
+        connectedClinicId = conn.id;
+        startingFee = conn.startingFee;
+        providesEmergency = conn.providesEmergency || providesEmergency;
+        rating = conn.rating || null;
+        reviewCount = conn.reviewCount || 0;
+        if (conn.coverImage || conn.logo) {
+          photoUrl = conn.coverImage || conn.logo;
+        }
+      }
+    } catch (err) {
+      console.warn('Clinics query warning in mapTomTomPlacesAndCheckConnections:', err.message);
+    }
+
+    // Distance in KM (TomTom returns item.dist in meters when lat/lon supplied)
+    let calculatedDistance = null;
+    if (typeof item.dist === 'number' && !isNaN(item.dist)) {
+      calculatedDistance = item.dist / 1000;
+    } else if (userLat && userLng && lat !== null && lng !== null) {
+      try {
+        const { rows: distRows } = await pool.query(
+          'SELECT calculate_distance($1, $2, $3, $4) AS distance',
+          [parseFloat(userLat), parseFloat(userLng), parseFloat(lat), parseFloat(lng)]
+        );
+        calculatedDistance = distRows[0]?.distance ?? null;
+      } catch (err) {
+        console.warn('Distance calculation warning:', err.message);
+      }
+    }
+
+    const hours = formatTomTomOpeningHours(item.poi?.openingHours);
+
+    mapped.push({
+      googlePlaceId: placeId, // Kept for backward compatibility across web & mobile clients
+      placeId,
+      provider: 'tomtom',
+      name,
+      formattedAddress,
+      latitude: lat,
+      longitude: lng,
+      rating,
+      reviewCount,
+      phone: item.poi?.phone || null,
+      website: normalizeWebsiteUrl(item.poi?.url),
+      photo: photoUrl,
+      openNow: hours.openNow,
+      weekdayDescriptions: hours.weekdayDescriptions,
+      connected: isConnected,
+      clinicId: connectedClinicId,
+      startingFee,
+      providesEmergency,
+      distance: calculatedDistance
+    });
+  }
+
+  return mapped;
+};
+
+// Helper: Fetch connected Supabase clinics matching city/radius to ensure partner clinics are always discoverable
+const getConnectedSupabaseClinics = async (userLat, userLng, city, maxDistanceKm) => {
+  try {
+    let queryText = `
+      SELECT id, name, logo, "coverImage", description, phone, email, address, city, province,
+             latitude, longitude, rating, "reviewCount", "startingFee", "providesEmergency",
+             "isAlwaysOpen", "googlePlaceId"
+      FROM clinics
+      WHERE status = 'Active' AND name NOT LIKE 'GooglePlace_%'
+    `;
+    const params = [];
+
+    if (city) {
+      params.push(`%${city}%`);
+      queryText += ` AND (city ILIKE $${params.length} OR address ILIKE $${params.length})`;
+    }
+
+    const { rows } = await pool.query(queryText, params);
+    const results = [];
+
+    for (const c of rows) {
+      let distance = null;
+      if (userLat && userLng && c.latitude !== null && c.longitude !== null) {
+        const { rows: distRows } = await pool.query(
+          'SELECT calculate_distance($1, $2, $3, $4) AS distance',
+          [parseFloat(userLat), parseFloat(userLng), parseFloat(c.latitude), parseFloat(c.longitude)]
+        );
+        distance = distRows[0]?.distance ?? null;
+        if (maxDistanceKm && distance !== null && distance > maxDistanceKm && !city) {
+          continue;
+        }
+      }
+
+      results.push({
+        googlePlaceId: c.googlePlaceId || c.id,
+        placeId: c.googlePlaceId || c.id,
+        provider: 'petlink',
+        name: c.name,
+        formattedAddress: `${c.address}${c.city ? `, ${c.city}` : ''}${c.province ? `, ${c.province}` : ''}`,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        rating: c.rating || 4.8,
+        reviewCount: c.reviewCount || 0,
+        phone: c.phone || null,
+        website: null,
+        photo: c.coverImage || c.logo || DEFAULT_CLINIC_PHOTO,
+        openNow: c.isAlwaysOpen ? true : null,
+        weekdayDescriptions: c.isAlwaysOpen ? ['Open 24 Hours (Mon - Sun)'] : [],
+        connected: true,
+        clinicId: c.id,
+        startingFee: c.startingFee || 0,
+        providesEmergency: Boolean(c.providesEmergency),
+        distance
+      });
+    }
+
+    return results;
+  } catch (err) {
+    console.warn('Error fetching connected Supabase clinics:', err.message);
+    return [];
+  }
+};
+
+// Helper: Map Google Places response items and link with Supabase connected state (Legacy fallback)
 const mapGooglePlacesAndCheckConnections = async (googlePlaces, userLat, userLng) => {
   const mapped = [];
 
@@ -64,7 +293,6 @@ const mapGooglePlacesAndCheckConnections = async (googlePlaces, userLat, userLng
     let providesEmergency = false;
 
     try {
-      // Check if this Place ID is connected to PetLink in Supabase
       const { rows: connectedClinics } = await pool.query(
         'SELECT id, "startingFee", "providesEmergency" FROM clinics WHERE "googlePlaceId" = $1 AND status = \'Active\'',
         [placeId]
@@ -79,7 +307,6 @@ const mapGooglePlacesAndCheckConnections = async (googlePlaces, userLat, userLng
       console.warn('Clinics query warning in mapGooglePlacesAndCheckConnections:', err.message);
     }
 
-    // Calculate distance if user lat/long is provided
     let calculatedDistance = null;
     if (userLat && userLng && place.location?.latitude && place.location?.longitude) {
       try {
@@ -93,14 +320,15 @@ const mapGooglePlacesAndCheckConnections = async (googlePlaces, userLat, userLng
       }
     }
 
-    // Map photo URL
-    let photoUrl = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=600';
+    let photoUrl = DEFAULT_CLINIC_PHOTO;
     if (place.photos && place.photos.length > 0 && process.env.GOOGLE_PLACES_API_KEY) {
       photoUrl = `https://places.googleapis.com/v1/${place.photos[0].name}/media?key=${process.env.GOOGLE_PLACES_API_KEY}&maxHeightPx=400`;
     }
 
     mapped.push({
       googlePlaceId: placeId,
+      placeId,
+      provider: 'google',
       name: place.displayName?.text || 'Veterinary Clinic',
       formattedAddress: place.formattedAddress || 'Address not available',
       latitude: place.location?.latitude || null,
@@ -123,7 +351,7 @@ const mapGooglePlacesAndCheckConnections = async (googlePlaces, userLat, userLng
   return mapped;
 };
 
-// Fallback/Simulated Google Places results for offline development testing
+// Fallback/Simulated results when neither TOMTOM_API_KEY nor GOOGLE_PLACES_API_KEY is configured
 const getSimulatedPlaces = () => {
   return [
     {
@@ -185,225 +413,404 @@ const getSimulatedPlaces = () => {
   ];
 };
 
-// @desc    Geospatial nearby clinic search using Google Places API (New)
+// @desc    Geospatial nearby clinic search using TomTom Search API (primary) or Google Places API (fallback)
 // @route   GET /api/clinics/nearby
 // @access  Public
 exports.getNearbyClinics = async (req, res) => {
   try {
-    const { lat, lng, city, service, providesEmergency, rating, distanceLimit } = req.query;
-    const radius = distanceLimit ? parseInt(distanceLimit) * 1000 : 25000; // in meters (default 25km)
+    const { lat, lng, city, providesEmergency, rating, distanceLimit } = req.query;
+    const distanceKm = distanceLimit ? parseInt(distanceLimit, 10) : 25;
+    const radius = distanceKm * 1000; // in meters (default 25km)
 
-    const cacheKey = getCacheKey(lat, lng, radius, city || '');
+    const tomtomKey = (process.env.TOMTOM_API_KEY || '').trim();
+    const googleKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
+    const activeProvider = tomtomKey ? 'tomtom' : (googleKey ? 'google' : 'simulation');
+
+    const cacheKey = getCacheKey(
+      activeProvider,
+      lat,
+      lng,
+      radius,
+      city || '',
+      providesEmergency || '',
+      rating || ''
+    );
     const cachedData = getCachedSearch(cacheKey);
 
     if (cachedData) {
-      console.log('Serving clinic search results from cache...');
       return res.status(200).json(cachedData);
     }
 
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+    let finalClinics = [];
 
-    if (!apiKey) {
-      console.log('Google Places API Key missing. Returning simulation demo clinics...');
-      const simulated = getSimulatedPlaces();
-      
-      // Filter list for matching criteria
-      let filteredSimulated = simulated;
-      if (city) {
-        filteredSimulated = simulated.filter(c => c.formattedAddress.toLowerCase().includes(city.toLowerCase()));
-      }
+    if (activeProvider === 'tomtom') {
+      const collectedMap = new Map();
 
-      const responseData = await mapGooglePlacesAndCheckConnections(filteredSimulated, lat, lng);
-      
-      // Tag response with key missing metadata
-      res.setHeader('x-places-api-key-missing', 'true');
-      return res.status(200).json(responseData);
-    }
+      if (lat && lng && !city) {
+        // 1. Primary TomTom Nearby Search using Veterinarian category (9375)
+        const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextAvailable`;
+        const nearbyRes = await fetch(nearbyUrl);
+        if (nearbyRes.ok) {
+          const body = await nearbyRes.json();
+          (body.results || []).forEach((item) => {
+            if (item.id) collectedMap.set(item.id, item);
+          });
+        } else {
+          const errText = await nearbyRes.text();
+          console.error('TomTom Nearby Search API error:', errText);
+        }
 
-    let googlePlaces = [];
-
-    if (lat && lng) {
-      // 1. Coordinates Search: Call Nearby Search (New) API
-      const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours,places.photos'
-        },
-        body: JSON.stringify({
-          includedTypes: ['veterinary_care'],
-          maxResultCount: 20,
-          locationRestriction: {
-            circle: {
-              center: {
-                latitude: parseFloat(lat),
-                longitude: parseFloat(lng)
-              },
-              radius: parseFloat(radius)
-            }
+        // 2. Supplement with POI keyword search if category search returned sparse results
+        if (collectedMap.size < 6) {
+          const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&limit=20&openingHours=nextAvailable`;
+          const poiRes = await fetch(poiUrl);
+          if (poiRes.ok) {
+            const body = await poiRes.json();
+            (body.results || []).forEach((item) => {
+              if (item.id && !collectedMap.has(item.id)) {
+                collectedMap.set(item.id, item);
+              }
+            });
           }
-        })
-      });
-
-      if (response.ok) {
-        const body = await response.json();
-        googlePlaces = body.places || [];
+        }
       } else {
-        const errorBody = await response.text();
-        console.error('Google Places Nearby API error:', errorBody);
-        return res.status(502).json({ message: 'Google Places Nearby API search failure.' });
+        // City / text query search via TomTom POI Search restricted to Pakistan
+        const textQuery = city ? `veterinary clinic ${city}` : 'veterinary clinic Pakistan';
+        let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextAvailable`;
+        if (lat && lng) {
+          poiUrl += `&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
+        }
+        const poiRes = await fetch(poiUrl);
+        if (poiRes.ok) {
+          const body = await poiRes.json();
+          (body.results || []).forEach((item) => {
+            if (item.id) collectedMap.set(item.id, item);
+          });
+        } else {
+          const errText = await poiRes.text();
+          console.error('TomTom POI Search API error:', errText);
+          return res.status(502).json({ message: 'TomTom Clinic Search API failure.' });
+        }
       }
+
+      const tomtomMapped = await mapTomTomPlacesAndCheckConnections(
+        Array.from(collectedMap.values()),
+        lat,
+        lng
+      );
+
+      // Merge PetLink-connected clinics from Supabase so bookable partner clinics are always included
+      const connectedSupabase = await getConnectedSupabaseClinics(lat, lng, city, distanceKm);
+      const seenNames = new Set(tomtomMapped.map((c) => c.name.toLowerCase()));
+      const seenIds = new Set(tomtomMapped.map((c) => c.googlePlaceId));
+
+      finalClinics = [...tomtomMapped];
+      for (const conn of connectedSupabase) {
+        if (!seenIds.has(conn.googlePlaceId) && !seenNames.has(conn.name.toLowerCase())) {
+          finalClinics.push(conn);
+        }
+      }
+    } else if (activeProvider === 'google') {
+      let googlePlaces = [];
+
+      if (lat && lng) {
+        const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': googleKey,
+            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours,places.photos'
+          },
+          body: JSON.stringify({
+            includedTypes: ['veterinary_care'],
+            maxResultCount: 20,
+            locationRestriction: {
+              circle: {
+                center: {
+                  latitude: parseFloat(lat),
+                  longitude: parseFloat(lng)
+                },
+                radius: parseFloat(radius)
+              }
+            }
+          })
+        });
+
+        if (response.ok) {
+          const body = await response.json();
+          googlePlaces = body.places || [];
+        } else {
+          const errorBody = await response.text();
+          console.error('Google Places Nearby API error:', errorBody);
+          return res.status(502).json({ message: 'Google Places Nearby API search failure.' });
+        }
+      } else {
+        const textQuery = city ? `veterinary care clinics in ${city}` : 'veterinary clinics near me';
+        const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': googleKey,
+            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours,places.photos'
+          },
+          body: JSON.stringify({
+            textQuery,
+            includedType: 'veterinary_care',
+            maxResultCount: 20
+          })
+        });
+
+        if (response.ok) {
+          const body = await response.json();
+          googlePlaces = body.places || [];
+        } else {
+          const errorBody = await response.text();
+          console.error('Google Places Text API error:', errorBody);
+          return res.status(502).json({ message: 'Google Places Text API search failure.' });
+        }
+      }
+
+      finalClinics = await mapGooglePlacesAndCheckConnections(googlePlaces, lat, lng);
     } else {
-      // 2. City Fallback Search: Call Text Search (New) API
-      const textQuery = city ? `veterinary care clinics in ${city}` : 'veterinary clinics near me';
-      const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours,places.photos'
-        },
-        body: JSON.stringify({
-          textQuery,
-          includedType: 'veterinary_care',
-          maxResultCount: 20
-        })
-      });
-
-      if (response.ok) {
-        const body = await response.json();
-        googlePlaces = body.places || [];
-      } else {
-        const errorBody = await response.text();
-        console.error('Google Places Text API error:', errorBody);
-        return res.status(502).json({ message: 'Google Places Text API search failure.' });
+      console.log('TOMTOM_API_KEY and GOOGLE_PLACES_API_KEY missing. Returning demo clinics...');
+      let filteredSimulated = getSimulatedPlaces();
+      if (city) {
+        filteredSimulated = filteredSimulated.filter((c) =>
+          c.formattedAddress.toLowerCase().includes(city.toLowerCase())
+        );
       }
+      finalClinics = await mapGooglePlacesAndCheckConnections(filteredSimulated, lat, lng);
+      res.setHeader('x-places-api-key-missing', 'true');
     }
 
-    // Map Google fields & resolve Supabase connection keys
-    let finalClinics = await mapGooglePlacesAndCheckConnections(googlePlaces, lat, lng);
+    // Apply emergency filter
+    if (providesEmergency === 'true') {
+      finalClinics = finalClinics.filter(
+        (c) => c.providesEmergency || /24\/7|emergency/i.test(c.name || '')
+      );
+    }
 
-    // Apply local rating filters
+    // Apply rating filter
     if (rating) {
       const minRating = parseFloat(rating);
-      finalClinics = finalClinics.filter(c => c.rating >= minRating);
+      finalClinics = finalClinics.filter((c) => (c.rating || 0) >= minRating);
     }
 
-    // Sort by distance (if coords exist) or rating (descending)
+    // Sort: PetLink-connected & closest first when coords exist, otherwise connected & highest rated
     if (lat && lng) {
-      finalClinics.sort((a, b) => (a.distance || 9999) - (b.distance || 9999));
+      finalClinics.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
     } else {
-      finalClinics.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      finalClinics.sort((a, b) => {
+        if (a.connected !== b.connected) return a.connected ? -1 : 1;
+        return (b.rating || 0) - (a.rating || 0);
+      });
     }
 
-    // Store in-memory cache
     cacheSearch(cacheKey, finalClinics);
-
     res.status(200).json(finalClinics);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching nearby clinics', error: error.message });
   }
 };
 
-// @desc    Get Place Details by Google Place ID
+// @desc    Get Place Details by TomTom Entity ID, Google Place ID, or Supabase Clinic UUID
 // @route   GET /api/clinics/:id
 // @access  Public
 exports.getClinicDetails = async (req, res) => {
   try {
-    const { id } = req.params; // Expects Google Place ID
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+    const { id } = req.params;
+    const tomtomKey = (process.env.TOMTOM_API_KEY || '').trim();
+    const googleKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
 
-    let placeData = null;
+    let clinicProfile = null;
 
-    if (!apiKey) {
-      console.log('Google Places API Key missing. Returning simulation details...');
-      const simulated = getSimulatedPlaces();
-      placeData = simulated.find(c => c.id === id);
-
-      if (!placeData) {
-        return res.status(404).json({ message: 'Clinic details not found in simulation database.' });
+    // 1. Check if this ID already corresponds to a local PetLink-connected clinic in Supabase
+    let connectedRow = null;
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM clinics WHERE ("googlePlaceId" = $1 OR id::text = $1) AND status = 'Active' LIMIT 1`,
+        [id]
+      );
+      if (rows.length > 0 && !rows[0].name.startsWith('GooglePlace_')) {
+        connectedRow = rows[0];
       }
-    } else {
-      // Call Google Place Details (New) API
-      const response = await fetch(`https://places.googleapis.com/v1/places/${id}?key=${apiKey}`, {
+    } catch (dbErr) {
+      console.warn('Local clinic lookup warning:', dbErr.message);
+    }
+
+    // 2. Fetch live place details from TomTom if TOMTOM_API_KEY is configured (and ID isn't a local-only UUID or ChIJ Google ID)
+    const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id);
+    const isGooglePlaceId = id.startsWith('ChIJ');
+
+    if (tomtomKey && !isUuid && !isGooglePlaceId) {
+      try {
+        const ttUrl = `https://api.tomtom.com/search/2/place.json?entityId=${encodeURIComponent(id)}&key=${encodeURIComponent(tomtomKey)}&openingHours=nextAvailable`;
+        const ttRes = await fetch(ttUrl);
+        if (ttRes.ok) {
+          const ttData = await ttRes.json();
+          const item = Array.isArray(ttData.results) && ttData.results.length > 0 ? ttData.results[0] : null;
+          if (item) {
+            const hours = formatTomTomOpeningHours(item.poi?.openingHours);
+            clinicProfile = {
+              googlePlaceId: item.id || id,
+              placeId: item.id || id,
+              provider: 'tomtom',
+              name: item.poi?.name || 'Veterinary Clinic',
+              formattedAddress: item.address?.freeformAddress || 'Address not available',
+              latitude: item.position?.lat ?? null,
+              longitude: item.position?.lon ?? null,
+              rating: null,
+              reviewCount: 0,
+              phone: item.poi?.phone || null,
+              website: normalizeWebsiteUrl(item.poi?.url),
+              photo: DEFAULT_CLINIC_HERO,
+              openNow: hours.openNow,
+              weekdayDescriptions: hours.weekdayDescriptions,
+              connected: false,
+              clinicId: null,
+              services: [],
+              doctors: [],
+              reviews: []
+            };
+          }
+        }
+      } catch (ttErr) {
+        console.error('TomTom Place Details API error:', ttErr.message);
+      }
+    } else if (googleKey && !isUuid && !clinicProfile) {
+      const response = await fetch(`https://places.googleapis.com/v1/places/${id}?key=${googleKey}`, {
         headers: {
           'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,rating,userRatingCount,nationalPhoneNumber,websiteUri,regularOpeningHours,photos'
         }
       });
 
       if (response.ok) {
-        placeData = await response.json();
-      } else {
-        const errorBody = await response.text();
-        console.error('Google Place Details API error:', errorBody);
-        return res.status(502).json({ message: 'Google Place Details API retrieval failure.' });
+        const placeData = await response.json();
+        let photoUrl = DEFAULT_CLINIC_HERO;
+        if (placeData.photos && placeData.photos.length > 0) {
+          photoUrl = `https://places.googleapis.com/v1/${placeData.photos[0].name}/media?key=${googleKey}&maxHeightPx=600`;
+        }
+        clinicProfile = {
+          googlePlaceId: placeData.id,
+          placeId: placeData.id,
+          provider: 'google',
+          name: placeData.displayName?.text || 'Veterinary Clinic',
+          formattedAddress: placeData.formattedAddress || 'Address not available',
+          latitude: placeData.location?.latitude || null,
+          longitude: placeData.location?.longitude || null,
+          rating: placeData.rating || null,
+          reviewCount: placeData.userRatingCount || 0,
+          phone: placeData.nationalPhoneNumber || null,
+          website: placeData.websiteUri || null,
+          photo: photoUrl,
+          openNow: placeData.regularOpeningHours?.openNow ?? null,
+          weekdayDescriptions: placeData.regularOpeningHours?.weekdayDescriptions || [],
+          connected: false,
+          clinicId: null,
+          services: [],
+          doctors: [],
+          reviews: []
+        };
       }
     }
 
-    // Map properties
-    let photoUrl = 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=800';
-    if (placeData.photos && placeData.photos.length > 0 && apiKey) {
-      photoUrl = `https://places.googleapis.com/v1/${placeData.photos[0].name}/media?key=${apiKey}&maxHeightPx=600`;
+    // 3. Fallback to connected Supabase clinic record or simulation demo clinic
+    if (!clinicProfile && connectedRow) {
+      clinicProfile = {
+        googlePlaceId: connectedRow.googlePlaceId || connectedRow.id,
+        placeId: connectedRow.googlePlaceId || connectedRow.id,
+        provider: 'petlink',
+        name: connectedRow.name,
+        formattedAddress: `${connectedRow.address}${connectedRow.city ? `, ${connectedRow.city}` : ''}${connectedRow.province ? `, ${connectedRow.province}` : ''}`,
+        latitude: connectedRow.latitude,
+        longitude: connectedRow.longitude,
+        rating: connectedRow.rating || 4.8,
+        reviewCount: connectedRow.reviewCount || 0,
+        phone: connectedRow.phone || null,
+        website: null,
+        photo: connectedRow.coverImage || connectedRow.logo || DEFAULT_CLINIC_HERO,
+        openNow: connectedRow.isAlwaysOpen ? true : null,
+        weekdayDescriptions: connectedRow.isAlwaysOpen ? ['Open 24 Hours (Mon - Sun)'] : [],
+        connected: true,
+        clinicId: connectedRow.id,
+        services: [],
+        doctors: [],
+        reviews: []
+      };
     }
 
-    const clinicProfile = {
-      googlePlaceId: placeData.id,
-      name: placeData.displayName?.text || 'Veterinary Clinic',
-      formattedAddress: placeData.formattedAddress || 'Address not available',
-      latitude: placeData.location?.latitude || null,
-      longitude: placeData.location?.longitude || null,
-      rating: placeData.rating || null,
-      reviewCount: placeData.userRatingCount || 0,
-      phone: placeData.nationalPhoneNumber || null,
-      website: placeData.websiteUri || null,
-      photo: photoUrl,
-      openNow: placeData.regularOpeningHours?.openNow ?? null,
-      weekdayDescriptions: placeData.regularOpeningHours?.weekdayDescriptions || [],
-      connected: false,
-      clinicId: null,
-      services: [],
-      doctors: [],
-      reviews: []
-    };
+    if (!clinicProfile) {
+      const simulated = getSimulatedPlaces().find((c) => c.id === id);
+      if (simulated) {
+        clinicProfile = {
+          googlePlaceId: simulated.id,
+          placeId: simulated.id,
+          provider: 'simulation',
+          name: simulated.displayName?.text || 'Veterinary Clinic',
+          formattedAddress: simulated.formattedAddress || 'Address not available',
+          latitude: simulated.location?.latitude || null,
+          longitude: simulated.location?.longitude || null,
+          rating: simulated.rating || null,
+          reviewCount: simulated.userRatingCount || 0,
+          phone: simulated.nationalPhoneNumber || null,
+          website: simulated.websiteUri || null,
+          photo: DEFAULT_CLINIC_HERO,
+          openNow: simulated.regularOpeningHours?.openNow ?? null,
+          weekdayDescriptions: simulated.regularOpeningHours?.weekdayDescriptions || [],
+          connected: false,
+          clinicId: null,
+          services: [],
+          doctors: [],
+          reviews: []
+        };
+      }
+    }
 
-    // Query connected credentials in Supabase using the Place ID
-    const { rows: connectedClinics } = await pool.query(
-      'SELECT id, description, logo, "startingFee", "providesEmergency" FROM clinics WHERE "googlePlaceId" = $1 AND status = \'Active\'',
-      [placeData.id]
-    );
+    if (!clinicProfile) {
+      return res.status(404).json({ message: 'Clinic details not found.' });
+    }
 
-    if (connectedClinics.length > 0) {
-      const conn = connectedClinics[0];
+    // 4. Enrich with PetLink-connected Supabase services, doctors, and reviews if matched
+    if (!connectedRow) {
+      const { rows: matched } = await pool.query(
+        `SELECT * FROM clinics WHERE ("googlePlaceId" = $1 OR LOWER(name) = LOWER($2)) AND status = 'Active' LIMIT 1`,
+        [clinicProfile.googlePlaceId, clinicProfile.name]
+      );
+      if (matched.length > 0 && !matched[0].name.startsWith('GooglePlace_')) {
+        connectedRow = matched[0];
+      }
+    }
+
+    if (connectedRow) {
       clinicProfile.connected = true;
-      clinicProfile.clinicId = conn.id;
-      clinicProfile.logo = conn.logo || '';
-      clinicProfile.description = conn.description || '';
-      clinicProfile.startingFee = conn.startingFee || 0;
-      clinicProfile.providesEmergency = conn.providesEmergency || false;
+      clinicProfile.clinicId = connectedRow.id;
+      clinicProfile.logo = connectedRow.logo || '';
+      clinicProfile.description = connectedRow.description || '';
+      clinicProfile.startingFee = connectedRow.startingFee || 0;
+      clinicProfile.providesEmergency = connectedRow.providesEmergency || false;
+      if (connectedRow.rating) clinicProfile.rating = connectedRow.rating;
+      if (connectedRow.reviewCount) clinicProfile.reviewCount = connectedRow.reviewCount;
+      if (connectedRow.coverImage) clinicProfile.photo = connectedRow.coverImage;
 
-      // Load PetLink connected services
       const { rows: services } = await pool.query(
         'SELECT * FROM clinic_services WHERE "clinicId" = $1 AND status = \'Active\'',
-        [conn.id]
+        [connectedRow.id]
       );
       clinicProfile.services = services;
 
-      // Load PetLink connected doctors
       const { rows: doctors } = await pool.query(
         'SELECT * FROM clinic_doctors WHERE "clinicId" = $1 AND status = \'Active\'',
-        [conn.id]
+        [connectedRow.id]
       );
       clinicProfile.doctors = doctors;
 
-      // Load PetLink user reviews
       const { rows: reviews } = await pool.query(`
         SELECT r.*, u.name as "userName", u."profilePic" as "userAvatar"
         FROM clinic_reviews r
-        JOIN users u ON r."userId" = u.id
+        JOIN users u ON r."userId"::text = u.id::text
         WHERE r."clinicId" = $1
         ORDER BY r."createdAt" DESC
-      `, [conn.id]);
+      `, [connectedRow.id]);
       clinicProfile.reviews = reviews;
     }
 
@@ -452,11 +859,9 @@ exports.bookAppointment = async (req, res) => {
 
     const appointment = appt[0];
 
-    // Fetch clinic name for notification
     const { rows: clinic } = await pool.query('SELECT name FROM clinics WHERE id = $1', [clinicId]);
     const clinicName = clinic[0]?.name || 'the clinic';
 
-    // Dispatch notification
     await createNotification(
       requesterId,
       'Appointment Requested',
@@ -471,7 +876,7 @@ exports.bookAppointment = async (req, res) => {
 };
 
 // @desc    Get user appointments
-// @route   GET /api/clinics/user/appointments
+// @route   GET /api/clinics/appointments/user
 // @access  Private
 exports.getUserAppointments = async (req, res) => {
   try {
@@ -482,7 +887,7 @@ exports.getUserAppointments = async (req, res) => {
         const jwt = require('jsonwebtoken');
         const decoded = jwt.verify(token, process.env.JWT_SECRET || 'petlink_super_secret_key_2026');
         if (decoded && decoded.id) requesterId = decoded.id;
-      } catch (err) {}
+      } catch {}
     }
 
     if (!requesterId) {
@@ -502,7 +907,7 @@ exports.getUserAppointments = async (req, res) => {
         JOIN pets p ON a."petId" = p.id
         LEFT JOIN clinic_services s ON a."serviceId" = s.id
         LEFT JOIN clinic_doctors d ON a."doctorId" = d.id
-        WHERE a."userId" = $1
+        WHERE a."userId"::text = $1::text
         ORDER BY a."appointmentDate" DESC, a."appointmentTime" DESC
       `, [requesterId]);
 
@@ -532,7 +937,7 @@ exports.updateAppointmentStatus = async (req, res) => {
 
     const appointment = appts[0];
 
-    if (status === 'Cancelled' && appointment.userId !== requesterId) {
+    if (status === 'Cancelled' && String(appointment.userId) !== String(requesterId)) {
       return res.status(403).json({ message: 'Unauthorized status operation' });
     }
 
@@ -575,7 +980,7 @@ exports.createClinicReview = async (req, res) => {
 
     const { rows: appts } = await pool.query(`
       SELECT id FROM clinic_appointments 
-      WHERE id = $1 AND "userId" = $2 AND status = 'Completed'
+      WHERE id = $1 AND "userId"::text = $2::text AND status = 'Completed'
     `, [appointmentId, requesterId]);
 
     if (appts.length === 0) {
@@ -586,7 +991,7 @@ exports.createClinicReview = async (req, res) => {
       INSERT INTO clinic_reviews ("clinicId", "appointmentId", "userId", rating, comment)
       VALUES ($1, $2, $3, $4, $5)
       RETURNING *;
-    `, [clinicId, appointmentId, requesterId, parseInt(rating), comment || '']);
+    `, [clinicId, appointmentId, requesterId, parseInt(rating, 10), comment || '']);
 
     await pool.query(`
       UPDATE clinics
@@ -607,20 +1012,18 @@ exports.createClinicReview = async (req, res) => {
 exports.toggleClinicWishlist = async (req, res) => {
   try {
     const requesterId = req.headers['x-requester-id'];
-    const { googlePlaceId } = req.body; // Expects Google Place ID for external discoverability
+    const { googlePlaceId } = req.body;
 
     if (!requesterId || !googlePlaceId) {
       return res.status(400).json({ message: 'Missing user or clinic identifiers' });
     }
 
-    // Verify if clinic is registered in table; if not, create a skeleton clinic record in table to bind saves
     const { rows: localClinics } = await pool.query('SELECT id FROM clinics WHERE "googlePlaceId" = $1', [googlePlaceId]);
     let targetClinicId = null;
 
     if (localClinics.length > 0) {
       targetClinicId = localClinics[0].id;
     } else {
-      // Create a skeleton clinic record
       const { rows: newClinic } = await pool.query(`
         INSERT INTO clinics (name, "googlePlaceId", status)
         VALUES ($1, $2, 'Active')
@@ -629,7 +1032,7 @@ exports.toggleClinicWishlist = async (req, res) => {
       targetClinicId = newClinic[0].id;
     }
 
-    const { rows: exists } = await pool.query('SELECT id FROM clinic_wishlist WHERE "userId" = $1 AND "clinicId" = $2', [requesterId, targetClinicId]);
+    const { rows: exists } = await pool.query('SELECT id FROM clinic_wishlist WHERE "userId"::text = $1::text AND "clinicId" = $2', [requesterId, targetClinicId]);
 
     if (exists.length > 0) {
       await pool.query('DELETE FROM clinic_wishlist WHERE id = $1', [exists[0].id]);
@@ -657,12 +1060,12 @@ exports.getClinicWishlist = async (req, res) => {
       SELECT c.*
       FROM clinic_wishlist w
       JOIN clinics c ON w."clinicId" = c.id
-      WHERE w."userId" = $1 AND c.status = 'Active'
+      WHERE w."userId"::text = $1::text AND c.status = 'Active'
     `, [requesterId]);
 
-    // Map local clinics to clean response matching search discovery properties
-    const mapped = clinics.map(c => ({
+    const mapped = clinics.map((c) => ({
       googlePlaceId: c.googlePlaceId,
+      placeId: c.googlePlaceId,
       name: c.name.startsWith('GooglePlace_') ? 'Saved Clinic' : c.name,
       formattedAddress: c.address || 'Saved Clinic Profile',
       latitude: c.latitude,
@@ -671,7 +1074,7 @@ exports.getClinicWishlist = async (req, res) => {
       reviewCount: c.reviewCount,
       phone: c.phone,
       website: c.email,
-      photo: c.logo || 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=320',
+      photo: c.logo || DEFAULT_CLINIC_PHOTO,
       connected: !c.name.startsWith('GooglePlace_'),
       clinicId: c.name.startsWith('GooglePlace_') ? null : c.id
     }));
@@ -694,7 +1097,7 @@ exports.getNotifications = async (req, res) => {
         const jwt = require('jsonwebtoken');
         const decoded = jwt.verify(token, process.env.JWT_SECRET || 'petlink_super_secret_key_2026');
         if (decoded && decoded.id) requesterId = decoded.id;
-      } catch (err) {}
+      } catch {}
     }
 
     if (!requesterId) {
@@ -704,7 +1107,7 @@ exports.getNotifications = async (req, res) => {
     try {
       const { rows: notifications } = await pool.query(`
         SELECT * FROM notifications
-        WHERE "userId" = $1
+        WHERE "userId"::text = $1::text
         ORDER BY "createdAt" DESC
         LIMIT 30;
       `, [requesterId]);

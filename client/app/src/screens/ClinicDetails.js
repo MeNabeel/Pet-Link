@@ -157,7 +157,7 @@ export default function ClinicDetails({ user, clinicId, onBack }) {
               </View>
             ) : (
               <View style={[styles.badgeContainer, { backgroundColor: '#F1F5F9' }]}>
-                <Text style={[styles.badgeText, { color: '#475569' }]}>Google Place</Text>
+                <Text style={[styles.badgeText, { color: '#475569' }]}>Directory</Text>
               </View>
             )}
           </View>
@@ -206,7 +206,7 @@ export default function ClinicDetails({ user, clinicId, onBack }) {
 
           <Text style={styles.sectionTitle}>Description</Text>
           <Text style={styles.description}>
-            {clinic.description || `Real-world veterinary clinic listed via Google Places API in ${clinic.formattedAddress}.`}
+            {clinic.description || `Real-world veterinary clinic located at ${clinic.formattedAddress}.`}
           </Text>
 
           {/* Doctors list (Connected Only) */}

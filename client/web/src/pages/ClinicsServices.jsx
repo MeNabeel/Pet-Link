@@ -244,10 +244,10 @@ export default function ClinicsServices({ user, onViewDetails }) {
       {/* Top Banner */}
       <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' }}>
         <div className="market-hero-content">
-          <Badge className="market-hero-badge">Google Places Discovery Engine</Badge>
+          <Badge className="market-hero-badge">TomTom Live Clinic Discovery</Badge>
           <h2 className="market-hero-title">Find Real-World Clinics Near You</h2>
           <p className="market-hero-subtitle">
-            Discover real local animal care clinics using real-time Google Places nearby coordinates matching.
+            Discover real local animal care clinics using real-time nearby coordinates matching.
           </p>
         </div>
       </div>
@@ -395,7 +395,7 @@ export default function ClinicsServices({ user, onViewDetails }) {
                           {c.connected ? (
                             <Badge variant="success" style={{ marginLeft: '8px' }}>PetLink Connected</Badge>
                           ) : (
-                            <Badge variant="secondary" style={{ marginLeft: '8px' }}>Places Listing</Badge>
+                            <Badge variant="secondary" style={{ marginLeft: '8px' }}>Directory Listing</Badge>
                           )}
                         </div>
 

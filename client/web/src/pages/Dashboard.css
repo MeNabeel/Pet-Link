@@ -16,7 +16,9 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
   background-color: var(--color-bg-light);
   color: var(--color-dark);
   font-family: var(--font-sans);
@@ -63,15 +65,16 @@
   justify-content: space-between;
   align-items: center;
   background-color: var(--color-white);
-  padding: 10px 24px;
+  padding: 8px 20px;
   border-bottom: 1px solid rgba(226, 232, 240, 0.85);
   position: sticky;
   top: 0;
   z-index: 40;
   box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
   transition: box-shadow 0.2s ease;
-  height: 56px;
+  height: var(--header-height, 56px);
   flex-shrink: 0;
+  gap: 10px;
 }
 
 .dash-header-left {
@@ -517,7 +520,7 @@
   display: flex;
   flex: 1;
   position: relative;
-  height: calc(100vh - 56px);
+  height: calc(100dvh - var(--header-height, 56px));
   min-height: 0;
   overflow: hidden;
 }
@@ -527,17 +530,17 @@
 }
 
 .dash-sidebar {
-  width: 250px;
+  width: var(--sidebar-width, 240px);
   background-color: var(--color-white);
   border-right: 1px solid var(--color-border);
-  padding: 16px 14px;
+  padding: 12px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  position: sticky;
-  top: 56px;
-  height: calc(100vh - 56px);
+  gap: 3px;
+  position: relative;
+  height: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
   transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), padding 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 30;
   flex-shrink: 0;
@@ -658,10 +661,14 @@
 ---------------------------------------------------- */
 .dash-content {
   flex: 1;
-  padding: 12px 20px 12px 20px;
+  padding: 12px 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Welcome Hero Card (Soft Light Blue Theme #EEF5FF with Visible Pet SVG Pattern & Aceternity Collision Beams) */
@@ -730,14 +737,13 @@
 ---------------------------------------------------- */
 .dash-main-3col-grid {
   display: grid;
-  grid-template-columns: 48fr 25fr 27fr;
+  grid-template-columns: 46fr 25fr 29fr;
   gap: 10px;
   margin-bottom: 10px;
   align-items: stretch;
-  height: 260px;
-  min-height: 260px;
-  max-height: 280px;
-  flex-shrink: 0;
+  flex: 1 1 250px;
+  min-height: 215px;
+  max-height: 310px;
 }
 
 .dash-col-left {
@@ -1656,44 +1662,109 @@
 }
 
 /* ----------------------------------------------------
-   RESPONSIVE LAYOUT RULES
+   RESPONSIVE LAYOUT RULES (DESKTOP, LAPTOP, TABLET, MOBILE)
 ---------------------------------------------------- */
+@media (max-width: 1440px), (max-height: 820px) {
+  .dash-content {
+    padding: 10px 14px;
+  }
+
+  .dash-welcome-card {
+    margin-bottom: 8px;
+  }
+
+  .dash-welcome-beams-container {
+    padding: 8px 14px;
+  }
+
+  .dash-welcome-title {
+    font-size: 15.5px;
+  }
+
+  .dash-welcome-text {
+    font-size: 11.5px;
+  }
+
+  .dash-main-3col-grid {
+    gap: 8px;
+    margin-bottom: 8px;
+    min-height: 195px;
+    max-height: 255px;
+  }
+
+  .dash-bento-card {
+    padding: 10px 12px;
+  }
+
+  .dash-bento-value {
+    font-size: 24px;
+  }
+
+  .dash-bottom-2col-grid {
+    gap: 8px;
+  }
+
+  .dash-bottom-2col-grid > .dash-widget-card {
+    padding: 10px 14px;
+  }
+
+  .quick-action-card {
+    padding: 6px 8px;
+  }
+
+  .dash-side-link {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+}
+
 @media (max-width: 1200px) {
   .dash-main-3col-grid {
     grid-template-columns: 1fr 1fr;
     height: auto;
     max-height: none;
+    flex: 0 0 auto;
   }
 
   .dash-col-left {
     grid-column: 1 / -1;
+    min-height: 175px;
   }
 
   .dash-col-center {
     grid-column: 1 / 2;
+    min-height: 205px;
   }
 
   .dash-col-right {
     grid-column: 2 / 3;
+    min-height: 205px;
+  }
+
+  .dash-clinics-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 991px) {
+  /* Keep outer shell locked to 100dvh; scroll smoothly only inside .dash-content */
   .dash-container {
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
   }
 
   .dash-body {
-    height: auto;
-    overflow: visible;
+    height: calc(100dvh - var(--header-height, 56px));
+    overflow: hidden;
   }
 
   .dash-content {
-    height: auto;
-    overflow-y: visible;
-    padding: 16px;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px;
   }
 
   .dash-main-3col-grid {
@@ -1711,13 +1782,7 @@
 
   .dash-bento-card {
     height: auto;
-    min-height: 220px;
-  }
-
-  .dash-col-left,
-  .dash-col-center,
-  .dash-col-right {
-    grid-column: 1 / -1;
+    min-height: 200px;
   }
 
   .dash-bottom-2col-grid {
@@ -1732,7 +1797,7 @@
     z-index: 50;
     transform: translateX(-100%);
     width: 260px;
-    height: 100vh;
+    height: 100dvh;
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
   }
@@ -1743,12 +1808,17 @@
 
   .dash-sidebar.collapsed {
     width: 260px;
-    padding: 20px 16px;
+    padding: 16px 14px;
   }
 
   .dash-sidebar.collapsed .dash-side-link-text,
   .dash-sidebar.collapsed .dash-side-section-header {
     display: block;
+  }
+
+  .dash-sidebar.collapsed .dash-side-link {
+    justify-content: flex-start;
+    padding: 10px 12px;
   }
 
   .dash-sidebar-overlay {
@@ -1763,10 +1833,6 @@
     z-index: 45;
   }
 
-  .dash-content {
-    padding: 16px;
-  }
-
   .dash-clinics-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -1774,7 +1840,23 @@
 
 @media (max-width: 640px) {
   .dash-header {
-    padding: 12px 16px;
+    padding: 8px 12px;
+  }
+
+  .dash-header-left {
+    gap: 10px;
+  }
+
+  .dash-header-right {
+    gap: 8px;
+  }
+
+  .dash-user-meta {
+    display: none;
+  }
+
+  .dash-user-profile-badge {
+    padding: 4px 8px 4px 4px;
   }
 
   .dash-brand-title-full {
@@ -1783,6 +1865,7 @@
 
   .dash-brand-title-short {
     display: inline-block;
+    font-size: 16px;
   }
 
   .dash-metrics-grid {
@@ -1797,8 +1880,12 @@
     grid-template-columns: 1fr;
   }
 
+  .dash-quick-actions-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .dash-notif-panel {
-    right: -50px;
-    width: 300px;
+    right: -44px;
+    width: min(300px, calc(100vw - 24px));
   }
 }

@@ -435,6 +435,17 @@
   color: #DC2626;
 }
 
+@media (max-width: 1366px), (max-height: 820px) {
+  .settings-card {
+    padding: 16px 20px;
+  }
+
+  .settings-header {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
+}
+
 /* Responsive Rules */
 @media (max-width: 1024px) {
   .settings-system-grid {

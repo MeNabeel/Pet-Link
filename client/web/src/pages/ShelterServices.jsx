@@ -63,20 +63,20 @@ export default function ShelterServices({ user, onViewDetails }) {
   return (
     <div className="marketplace-container">
       {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '16px', padding: '24px 28px', color: '#FFFFFF', marginBottom: '4px' }}>
+      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '14px 20px', color: '#FFFFFF', flexShrink: 0 }}>
         <div className="market-hero-content">
-          <Badge className="market-hero-badge" style={{ backgroundColor: 'rgba(0, 102, 204, 0.2)', color: '#60A5FA', border: '1px solid rgba(96, 165, 250, 0.3)', marginBottom: '8px' }}>
+          <Badge className="market-hero-badge" style={{ backgroundColor: 'rgba(0, 102, 204, 0.2)', color: '#60A5FA', border: '1px solid rgba(96, 165, 250, 0.3)', marginBottom: '6px' }}>
             Boarding & Temporary Lodging
           </Badge>
-          <h2 className="market-hero-title" style={{ fontSize: '22px', fontWeight: '800', margin: '0 0 6px 0' }}>Find Temporary Care For Your Pets</h2>
-          <p className="market-hero-subtitle" style={{ fontSize: '13.5px', color: '#94A3B8', margin: 0 }}>
+          <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.8vw, 22px)', fontWeight: '800', margin: '0 0 4px 0', color: '#FFFFFF' }}>Find Temporary Care For Your Pets</h2>
+          <p className="market-hero-subtitle" style={{ fontSize: '12.5px', color: '#CBD5E1', margin: 0 }}>
             Secure lodging services across Pakistan with verified Shelter Providers.
           </p>
         </div>
       </div>
 
       {/* Horizontal Filter Toolbar */}
-      <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center', backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '16px 20px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+      <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '14px', padding: '12px 14px', flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
         {/* Search */}
         <div className="market-search-box" style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
@@ -144,7 +144,8 @@ export default function ShelterServices({ user, onViewDetails }) {
         </div>
       </div>
 
-      {/* Shelter Grid/List */}
+      {/* Shelter Grid/List (scrolls internally inside locked viewport) */}
+      <div className="shelter-results-scroll">
       {error ? (
         <div className="market-empty-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px', color: '#94A3B8', backgroundColor: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: '16px' }}>
           <AlertCircle size={44} color="#EF4444" />
@@ -248,6 +249,7 @@ export default function ShelterServices({ user, onViewDetails }) {
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }

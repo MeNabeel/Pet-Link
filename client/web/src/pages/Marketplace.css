@@ -53,7 +53,15 @@
 
 .marketplace-main-search {
   position: relative;
-  width: 320px;
+  width: clamp(190px, 24vw, 310px);
+  max-width: 100%;
+}
+
+@media (max-width: 1200px) {
+  .marketplace-clean-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -146,7 +154,7 @@
 /* MAIN WORK LAYOUT GRID (DIRECTORY PANEL LEFT | FILTERS SIDEBAR RIGHT) */
 .marketplace-work-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 250px;
   gap: 12px;
   align-items: stretch;
   width: 100%;
@@ -160,20 +168,41 @@
   grid-template-columns: 1fr;
 }
 
+@media (max-width: 1366px) {
+  .marketplace-work-layout {
+    grid-template-columns: minmax(0, 1fr) 225px;
+    gap: 10px;
+  }
+
+  .marketplace-filters-sidebar {
+    width: 225px;
+    padding: 10px 12px;
+  }
+
+  .marketplace-pet-card {
+    min-height: 365px;
+  }
+
+  .card-media-wrapper {
+    height: 155px;
+  }
+}
+
 @media (max-width: 900px) {
   .marketplace-work-layout {
     grid-template-columns: 1fr;
   }
 }
 
-/* FILTERS SIDEBAR (FITS WITHIN 100vh SINGLE-PAGE VIEW) */
+/* FILTERS SIDEBAR (FITS WITHIN 100dvh SINGLE-PAGE VIEW) */
 .marketplace-filters-sidebar {
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 12px 14px;
   position: static;
-  width: 260px;
+  width: 250px;
+  max-width: 100%;
   box-sizing: border-box;
   height: 100%;
   max-height: 100%;
@@ -1239,39 +1268,50 @@
 
 
 /* ====================================================
-   RESPONSIVE OVERFLOW & SCROLLING FIX FOR MOBILE & TABLET
-   Preserves desktop 1-screen viewport while enabling natural
-   vertical scrolling on mobile and tablet devices
+   RESPONSIVE OVERFLOW & INTERNAL SCROLLING FOR MOBILE & TABLET
+   Keeps outer viewport locked (no outer page scroll) while
+   allowing smooth internal scrolling inside .marketplace-container
    ==================================================== */
 @media (max-width: 900px) {
   .marketplace-container {
-    height: auto !important;
-    max-height: none !important;
-    overflow: visible !important;
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
   .marketplace-work-layout {
-    height: auto !important;
-    max-height: none !important;
-    overflow: visible !important;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+  .marketplace-filters-sidebar {
+    width: 100%;
+    height: auto;
+    max-height: none;
+  }
+  .marketplace-directory-panel {
+    height: auto;
+    overflow: visible;
   }
   .pets-directory-list.grid {
-    overflow: visible !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    grid-auto-rows: 1fr !important;
+    overflow: visible;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: auto;
   }
   .marketplace-pet-card {
-    min-height: 400px !important;
-    height: 100% !important;
+    min-height: 360px;
+    height: auto;
   }
   .card-media-wrapper {
-    height: 175px !important;
+    height: 165px;
   }
 }
 
 @media (max-width: 640px) {
   .pets-directory-list.grid {
-    grid-template-columns: 1fr !important;
-    grid-auto-rows: auto !important;
+    grid-template-columns: 1fr;
+    grid-auto-rows: auto;
   }
   .marketplace-clean-header {
     flex-direction: column;
@@ -1281,5 +1321,113 @@
   .marketplace-header-toolbar {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+/* ====================================================
+   NEARBY CLINICS & SHELTER VIEWPORT-LOCKED LAYOUTS
+   ==================================================== */
+.clinics-work-layout {
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+
+.clinics-filter-sidebar {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.clinics-results-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.clinics-cards-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  padding-bottom: 14px;
+}
+
+.clinics-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.clinics-appointments-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  padding-bottom: 16px;
+}
+
+.clinics-appointments-pane.with-chat {
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+}
+
+.shelter-results-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  padding-bottom: 16px;
+}
+
+@media (max-width: 1366px) {
+  .clinics-work-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .clinics-filter-sidebar {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 991px) {
+  .clinics-work-layout {
+    grid-template-columns: 1fr;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .clinics-filter-sidebar {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .clinics-results-pane,
+  .clinics-cards-scroll {
+    height: auto;
+    overflow: visible;
+  }
+
+  .clinics-appointments-pane.with-chat {
+    grid-template-columns: 1fr;
   }
 }

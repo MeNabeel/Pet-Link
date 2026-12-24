@@ -30,8 +30,10 @@
 .cart-drawer-panel {
   position: relative;
   width: 100%;
-  max-width: 440px;
+  max-width: min(440px, 100vw);
   height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   background-color: #FFFFFF;
   display: flex;
   flex-direction: column;

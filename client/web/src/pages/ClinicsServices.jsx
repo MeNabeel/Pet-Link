@@ -317,38 +317,28 @@ export default function ClinicsServices({ user, onViewDetails }) {
   };
 
   return (
-    <div
-      className="marketplace-container"
-      style={{
-        display: 'block',
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        paddingRight: '8px',
-        paddingBottom: '36px',
-        scrollbarGutter: 'stable'
-      }}
-    >
+    <div className="marketplace-container">
       {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF', marginBottom: '16px' }}>
-        <div className="market-hero-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', width: '100%' }}>
+      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF', padding: '14px 20px', borderRadius: '14px', flexShrink: 0 }}>
+        <div className="market-hero-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', width: '100%' }}>
           <div>
             <Badge className="market-hero-badge">Live Clinic Discovery</Badge>
-            <h2 className="market-hero-title" style={{ color: '#FFFFFF' }}>Find Real-World Clinics Near You</h2>
-            <p className="market-hero-subtitle" style={{ color: '#CBD5E1' }}>
+            <h2 className="market-hero-title" style={{ color: '#FFFFFF', fontSize: 'clamp(17px, 1.8vw, 22px)', margin: '4px 0 2px 0' }}>Find Real-World Clinics Near You</h2>
+            <p className="market-hero-subtitle" style={{ color: '#CBD5E1', fontSize: '12.5px', margin: 0 }}>
               Discover real veterinary hospitals and PetLink partner clinics with live GPS &amp; city matching.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={() => requestLocation(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
             >
               <Navigation size={14} />
               <span>{locPermission === 'granted' && !cityFilter ? 'Using Live GPS' : 'Use My GPS'}</span>
             </button>
             <button
               onClick={() => setShowLiveMap((prev) => !prev)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: showLiveMap ? '#2563EB' : 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: showLiveMap ? '#2563EB' : 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
             >
               <MapIcon size={14} />
               <span>{showLiveMap ? 'Hide Live Map' : 'Show Live Map'}</span>
@@ -359,12 +349,12 @@ export default function ClinicsServices({ user, onViewDetails }) {
 
       {/* Geolocation permission indicator */}
       {locPermission === 'denied' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 20px', backgroundColor: '#FFFBEB', borderLeft: '4px solid #D97706', borderRadius: '8px', marginBottom: '24px' }}>
-          <AlertCircle size={20} color="#D97706" />
-          <div style={{ flex: 1 }}>
-            <p style={{ margin: 0, fontSize: '13px', fontWeight: '700', color: '#B45309' }}>Location access is disabled</p>
-            <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#D97706' }}>
-              Using default area queries. Enter your city or area manually to find clinics.
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', backgroundColor: '#FFFBEB', borderLeft: '4px solid #D97706', borderRadius: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
+          <AlertCircle size={18} color="#D97706" />
+          <div style={{ flex: 1, minWidth: '180px' }}>
+            <p style={{ margin: 0, fontSize: '12.5px', fontWeight: '700', color: '#B45309' }}>Location access is disabled</p>
+            <p style={{ margin: '1px 0 0 0', fontSize: '11.5px', color: '#D97706' }}>
+              Using default area queries. Select your city or allow GPS to find clinics nearby.
             </p>
           </div>
           <button onClick={() => requestLocation(true)} style={{ padding: '6px 12px', backgroundColor: '#FFFFFF', border: '1px solid #D97706', borderRadius: '6px', fontSize: '11px', fontWeight: '600', color: '#B45309', cursor: 'pointer' }}>
@@ -374,26 +364,26 @@ export default function ClinicsServices({ user, onViewDetails }) {
       )}
 
       {/* Tab toggle */}
-      <div style={{ display: 'flex', borderBottom: '2px solid #E2E8F0', marginBottom: '24px', gap: '24px' }}>
+      <div style={{ display: 'flex', borderBottom: '2px solid #E2E8F0', gap: '20px', flexShrink: 0 }}>
         <button 
           onClick={() => { setActiveTab('discovery'); setActiveApptChat(null); }}
-          style={{ padding: '12px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'discovery' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'discovery' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '14px', cursor: 'pointer' }}
+          style={{ padding: '8px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'discovery' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'discovery' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer' }}
         >
           Find Clinics
         </button>
         <button 
           onClick={() => setActiveTab('appointments')}
-          style={{ padding: '12px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'appointments' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'appointments' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '14px', cursor: 'pointer' }}
+          style={{ padding: '8px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'appointments' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'appointments' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer' }}
         >
           My Appointments
         </button>
       </div>
 
       {activeTab === 'discovery' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">
+        <div className="clinics-work-layout">
           
           {/* Filters sidebar */}
-          <aside style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '20px', height: 'fit-content' }}>
+          <aside className="clinics-filter-sidebar">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Filter size={16} />
@@ -475,9 +465,9 @@ export default function ClinicsServices({ user, onViewDetails }) {
           </aside>
 
           {/* Results Area */}
-          <div>
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap' }}>
-              <div className="market-search-box" style={{ flex: 1, minWidth: '220px', marginBottom: 0 }}>
+          <div className="clinics-results-pane">
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', flexShrink: 0 }}>
+              <div className="market-search-box" style={{ flex: 1, minWidth: '180px', marginBottom: 0 }}>
                 <Search size={18} />
                 <input 
                   type="text" 
@@ -490,7 +480,7 @@ export default function ClinicsServices({ user, onViewDetails }) {
               <button
                 onClick={fetchClinics}
                 disabled={loading}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 14px', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
               >
                 <RefreshCw size={14} className={loading ? 'spinner-loader' : ''} />
                 <span>Refresh</span>
@@ -499,7 +489,7 @@ export default function ClinicsServices({ user, onViewDetails }) {
 
             {/* Live Discovery Status Pill */}
             {!loading && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '16px', padding: '10px 14px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', fontSize: '12px', color: '#475569' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px', padding: '8px 12px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', fontSize: '12px', color: '#475569', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: clinics.length > 0 ? '#10B981' : '#F59E0B', display: 'inline-block' }} />
                   <span>
@@ -517,10 +507,11 @@ export default function ClinicsServices({ user, onViewDetails }) {
               </div>
             )}
 
+            <div className="clinics-cards-scroll">
             {/* Interactive Live Map Panel */}
             {showLiveMap && activeMapEmbedUrl && (
-              <div style={{ marginBottom: '20px', borderRadius: '12px', overflow: 'hidden', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}>
-                <div style={{ padding: '10px 16px', backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ marginBottom: '14px', borderRadius: '12px', overflow: 'hidden', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}>
+                <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700', color: '#0F172A' }}>
                     <MapPin size={15} color="#2563EB" />
                     <span>{activeMapClinic.name}</span>
@@ -538,25 +529,25 @@ export default function ClinicsServices({ user, onViewDetails }) {
                 <iframe
                   title={`Live map for ${activeMapClinic.name}`}
                   src={activeMapEmbedUrl}
-                  style={{ width: '100%', height: '260px', border: 0, display: 'block' }}
+                  style={{ width: '100%', height: '220px', border: 0, display: 'block' }}
                   loading="lazy"
                 />
               </div>
             )}
 
             {errorMsg && (
-              <div style={{ padding: '12px 16px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B', fontSize: '13px', marginBottom: '16px' }}>
+              <div style={{ padding: '12px 16px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B', fontSize: '13px', marginBottom: '14px' }}>
                 {errorMsg}
               </div>
             )}
 
             {loading ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '64px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px' }}>
                 <RefreshCw size={32} className="spinner-loader" style={{ color: 'var(--color-primary)' }} />
-                <p style={{ marginTop: '16px', color: '#64748B', fontSize: '13px' }}>Discovering real local clinics...</p>
+                <p style={{ marginTop: '14px', color: '#64748B', fontSize: '13px' }}>Discovering real local clinics...</p>
               </div>
             ) : clinics.length === 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '64px', border: '1px dashed #CBD5E1', borderRadius: '12px', backgroundColor: '#FFFFFF' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px', border: '1px dashed #CBD5E1', borderRadius: '12px', backgroundColor: '#FFFFFF' }}>
                 <Activity size={36} color="#94A3B8" />
                 <p style={{ marginTop: '12px', fontSize: '14px', color: '#64748B' }}>No veterinary clinics matched your current filters.</p>
                 {(cityFilter || emergencyFilter || ratingFilter || searchTerm) && (
@@ -569,7 +560,7 @@ export default function ClinicsServices({ user, onViewDetails }) {
                 )}
               </div>
             ) : (
-              <div className="market-grid">
+              <div className="clinics-results-grid">
                 {clinics.map(c => {
                   const saved = wishlistIds.includes(c.googlePlaceId);
                   const directionsHref = c.latitude && c.longitude
@@ -689,11 +680,12 @@ export default function ClinicsServices({ user, onViewDetails }) {
                 })}
               </div>
             )}
+            </div>
           </div>
         </div>
       ) : (
         /* User Appointments Tab layout */
-        <div style={{ display: 'grid', gridTemplateColumns: activeApptChat ? '1.2fr 1fr' : '1fr', gap: '24px' }}>
+        <div className={`clinics-appointments-pane ${activeApptChat ? 'with-chat' : ''}`}>
           <div>
             <h3 style={{ fontSize: '16px', fontWeight: '700', marginBottom: '16px' }}>My Clinic Appointments</h3>
             {appointments.length === 0 ? (

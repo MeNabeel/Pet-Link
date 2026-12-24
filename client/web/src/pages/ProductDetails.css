@@ -71,15 +71,15 @@
 /* Main Product Layout (2 Columns) */
 .product-main-grid {
   display: grid;
-  grid-template-columns: 460px 1fr;
-  gap: 32px;
+  grid-template-columns: clamp(300px, 36vw, 440px) minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
 }
 
 @media (max-width: 992px) {
   .product-main-grid {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: 20px;
   }
 }
 
@@ -88,16 +88,16 @@
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 20px;
-  padding: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .product-gallery-main {
   position: relative;
   width: 100%;
-  height: 380px;
+  height: clamp(240px, 36vh, 360px);
   background-color: #FAFAFA;
   border-radius: 14px;
   overflow: hidden;

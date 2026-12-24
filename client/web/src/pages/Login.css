@@ -1,6 +1,10 @@
 .login-split-container {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
+  overflow: hidden;
   background-color: var(--color-bg-light);
 }
 
@@ -36,11 +40,11 @@
 }
 
 .login-branding-logo {
-  width: 200px;
-  height: 200px;
-  border-radius: 36px;
+  width: clamp(110px, 16vh, 190px);
+  height: clamp(110px, 16vh, 190px);
+  border-radius: 30px;
   object-fit: cover;
-  margin-bottom: 28px;
+  margin-bottom: clamp(14px, 2.5vh, 28px);
   border: 4px solid rgba(255, 255, 255, 0.15);
   box-shadow: var(--shadow-lg);
   transition: transform var(--transition-normal);
@@ -52,15 +56,15 @@
 
 .login-branding-title {
   color: var(--color-white);
-  font-size: 38px;
+  font-size: clamp(26px, 3vw, 38px);
   font-weight: 800;
   letter-spacing: -1px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .login-branding-tagline {
   color: rgba(255, 255, 255, 0.8);
-  font-size: 16px;
+  font-size: clamp(13.5px, 1.3vw, 16px);
   font-weight: 500;
   line-height: 1.5;
 }
@@ -71,32 +75,36 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px;
+  padding: clamp(14px, 3vw, 36px);
+  overflow: hidden;
+  min-width: 0;
 }
 
 .login-card {
   max-width: 440px;
   width: 100%;
-  padding: 40px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(20px, 3vh, 36px) clamp(20px, 3vw, 36px);
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 24px;
+  border-radius: 22px;
   box-shadow: var(--shadow-lg);
   animation: fadeIn var(--transition-normal) forwards;
 }
 
 .login-title-h2 {
-  font-size: 28px;
+  font-size: clamp(22px, 2.2vw, 28px);
   font-weight: 800;
   color: var(--color-dark);
   letter-spacing: -0.6px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .login-desc {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--color-muted);
-  margin-bottom: 28px;
+  margin-bottom: clamp(14px, 2.2vh, 26px);
   line-height: 1.4;
   font-weight: 500;
 }
@@ -251,6 +259,21 @@
   text-transform: uppercase;
 }
 
+@media (max-height: 760px) {
+  .login-card .form-group {
+    margin-bottom: 12px;
+  }
+  .login-role-toggle-bar {
+    margin-bottom: 14px;
+  }
+  .forgot-password-link-wrapper {
+    margin-bottom: 14px;
+  }
+  .login-divider-container {
+    margin: 14px 0;
+  }
+}
+
 @media (max-width: 900px) {
   .login-split-container {
     flex-direction: column;
@@ -260,6 +283,6 @@
   }
   .login-right-panel {
     flex: 1;
-    padding: 20px;
+    padding: 16px;
   }
 }

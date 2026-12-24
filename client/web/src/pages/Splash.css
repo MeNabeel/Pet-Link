@@ -3,16 +3,20 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
+  overflow: hidden;
   background-color: var(--color-bg-light);
-  padding: 20px;
+  padding: 16px;
   text-align: center;
 }
 
 .splash-card {
-  max-width: 480px;
+  max-width: 460px;
   width: 100%;
-  padding: 48px;
+  padding: clamp(24px, 4vh, 44px) clamp(20px, 4vw, 44px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -24,11 +28,11 @@
 }
 
 .splash-logo-img {
-  width: 120px;
-  height: 120px;
+  width: clamp(84px, 14vh, 120px);
+  height: clamp(84px, 14vh, 120px);
   border-radius: 24px;
   object-fit: cover;
-  margin-bottom: 24px;
+  margin-bottom: clamp(14px, 2.5vh, 24px);
   box-shadow: var(--shadow-md);
   border: 3px solid var(--color-white);
   transition: transform var(--transition-normal);
@@ -39,7 +43,7 @@
 }
 
 .splash-title {
-  font-size: 36px;
+  font-size: clamp(26px, 3vw, 36px);
   font-weight: 800;
   color: var(--color-dark);
   margin-bottom: 8px;
@@ -47,9 +51,9 @@
 }
 
 .splash-tagline {
-  font-size: 16px;
+  font-size: clamp(14px, 1.5vw, 16px);
   color: var(--color-muted);
-  margin-bottom: 36px;
+  margin-bottom: clamp(20px, 3vh, 32px);
   max-width: 320px;
   font-weight: 500;
   line-height: 1.4;

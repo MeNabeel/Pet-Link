@@ -51,12 +51,12 @@
 /* MAIN 2-COLUMN COMPACT GRID */
 .pet-form-main-grid {
   display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  gap: 14px;
   align-items: start;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .pet-form-main-grid {
     grid-template-columns: 1fr;
   }

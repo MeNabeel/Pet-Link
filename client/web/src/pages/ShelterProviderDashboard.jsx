@@ -869,7 +869,7 @@ function ShelterProviderContent({ user, onLogout }) {
   // Main Loading State Skeleton / Spinner
   if (loading) {
     return (
-      <div className="dash-container" style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <div className="dash-container shelter-provider-shell" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner-loader" style={{ borderColor: 'var(--color-primary)' }}></div>
         <p style={{ marginTop: '16px', color: 'var(--color-muted)', fontWeight: 600 }}>Loading shelter dashboard...</p>
       </div>
@@ -879,7 +879,7 @@ function ShelterProviderContent({ user, onLogout }) {
   // Mandatory 12-Step Setup / Editing Render
   if (!profile || isEditingSetup) {
     return (
-      <div className="dash-container">
+      <div className="dash-container shelter-provider-shell">
         {/* Header Bar */}
         <header className="dash-header">
           <div className="dash-header-left">
@@ -911,7 +911,7 @@ function ShelterProviderContent({ user, onLogout }) {
 
   // Unified PetLink Dashboard Presentation
   return (
-    <div className="dash-container">
+    <div className="dash-container shelter-provider-shell">
       {/* HEADER BAR */}
       <header className="dash-header">
         <div className="dash-header-left">

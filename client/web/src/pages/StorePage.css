@@ -890,9 +890,35 @@
 
 /* Card responsive consistency */
 .store-product-card {
-  min-height: 380px;
+  min-height: 360px;
 }
 
 .store-product-card .card-media-wrapper {
-  height: 180px;
+  height: 165px;
+}
+
+@media (max-width: 1366px) {
+  .store-product-card {
+    min-height: 335px;
+  }
+
+  .store-product-card .card-media-wrapper {
+    height: 145px;
+  }
+}
+
+@media (max-width: 768px) {
+  .qv-grid-split {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .cart-toast-alert {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    gap: 10px;
+    padding: 10px 14px;
+  }
 }

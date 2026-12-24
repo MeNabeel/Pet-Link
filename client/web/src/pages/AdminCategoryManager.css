@@ -6,7 +6,9 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
 .cat-title {
@@ -27,11 +29,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   background-color: rgba(0, 102, 204, 0.04);
   border: 1px solid rgba(0, 102, 204, 0.15);
-  padding: 12px 24px;
+  padding: 12px 18px;
   border-radius: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   animation: slideDown 0.2s ease;
 }
 

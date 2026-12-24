@@ -8,7 +8,7 @@ import {
   MapPin, ShoppingBag, FolderOpen, CreditCard, Bell, LogOut, 
   Search, TrendingUp, DollarSign, Calendar, ChevronRight, Activity, 
   Sliders, Plus, CheckCircle, PackageOpen, LayoutDashboard, PlusCircle,
-  AlertCircle, ShieldCheck
+  AlertCircle, ShieldCheck, Menu, X
 } from 'lucide-react';
 import AdminUsersManager from './AdminUsersManager';
 import AdminCategoryManager from './AdminCategoryManager';
@@ -42,6 +42,7 @@ const revenueChartData = [
 
 export default function AdminDashboard({ user, onLogout }) {
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isSignoutOpen, setIsSignoutOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -90,9 +91,19 @@ export default function AdminDashboard({ user, onLogout }) {
     <div className="dash-container">
       {/* Header bar */}
       <header className="dash-header">
-        <div className="dash-brand" onClick={() => setActiveTab('dashboard')} style={{ cursor: 'pointer' }}>
-          <img src="/logo/logo.jpeg" alt="PetLink Logo" className="dash-logo" />
-          <h1 className="dash-brand-name" style={{ color: '#EAB308' }}>PetLink Admin console</h1>
+        <div className="dash-header-left">
+          <button
+            type="button"
+            className="dash-sidebar-toggle-btn"
+            onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+            aria-label="Toggle admin menu"
+          >
+            {isMobileSidebarOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+          <div className="dash-brand" onClick={() => setActiveTab('dashboard')} style={{ cursor: 'pointer' }}>
+            <img src="/logo/logo.jpeg" alt="PetLink Logo" className="dash-logo" />
+            <h1 className="dash-brand-name" style={{ color: '#EAB308' }}>PetLink Admin</h1>
+          </div>
         </div>
 
         
@@ -127,53 +138,56 @@ export default function AdminDashboard({ user, onLogout }) {
       </header>
 
       <div className="dash-body">
+        {isMobileSidebarOpen && (
+          <div className="dash-sidebar-overlay" onClick={() => setIsMobileSidebarOpen(false)} />
+        )}
         {/* Sidebar Nav */}
-        <aside className="dash-sidebar" style={{ position: 'sticky', top: '73px', height: 'calc(100vh - 73px)', overflowY: 'auto' }}>
-          <span className={`dash-side-link ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')}>
+        <aside className={`dash-sidebar ${isMobileSidebarOpen ? 'mobile-open' : ''}`}>
+          <span className={`dash-side-link ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => { setActiveTab('dashboard'); setIsMobileSidebarOpen(false); }}>
             <LayoutDashboard size={18} />
             Dashboard
           </span>
-          <span className={`dash-side-link ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>
+          <span className={`dash-side-link ${activeTab === 'users' ? 'active' : ''}`} onClick={() => { setActiveTab('users'); setIsMobileSidebarOpen(false); }}>
             <Users size={18} />
             Users
           </span>
-          <span className={`dash-side-link ${activeTab === 'pets' ? 'active' : ''}`} onClick={() => setActiveTab('pets')}>
+          <span className={`dash-side-link ${activeTab === 'pets' ? 'active' : ''}`} onClick={() => { setActiveTab('pets'); setIsMobileSidebarOpen(false); }}>
             <PawPrint size={18} />
             Pet Profiles
           </span>
-          <span className={`dash-side-link ${activeTab === 'marketplace' ? 'active' : ''}`} onClick={() => setActiveTab('marketplace')}>
+          <span className={`dash-side-link ${activeTab === 'marketplace' ? 'active' : ''}`} onClick={() => { setActiveTab('marketplace'); setIsMobileSidebarOpen(false); }}>
             <HeartHandshake size={18} />
             Marketplace
           </span>
-          <span className={`dash-side-link ${activeTab === 'shelter' ? 'active' : ''}`} onClick={() => setActiveTab('shelter')}>
+          <span className={`dash-side-link ${activeTab === 'shelter' ? 'active' : ''}`} onClick={() => { setActiveTab('shelter'); setIsMobileSidebarOpen(false); }}>
             <Calendar size={18} />
             Shelter Requests
           </span>
-          <span className={`dash-side-link ${activeTab === 'products' ? 'active' : ''}`} onClick={() => setActiveTab('products')}>
+          <span className={`dash-side-link ${activeTab === 'products' ? 'active' : ''}`} onClick={() => { setActiveTab('products'); setIsMobileSidebarOpen(false); }}>
             <ShoppingBag size={18} />
             Products
           </span>
-          <span className={`dash-side-link ${activeTab === 'categories' ? 'active' : ''}`} onClick={() => setActiveTab('categories')}>
+          <span className={`dash-side-link ${activeTab === 'categories' ? 'active' : ''}`} onClick={() => { setActiveTab('categories'); setIsMobileSidebarOpen(false); }}>
             <FolderOpen size={18} />
             Categories
           </span>
-          <span className={`dash-side-link ${activeTab === 'orders' ? 'active' : ''}`} onClick={() => setActiveTab('orders')}>
+          <span className={`dash-side-link ${activeTab === 'orders' ? 'active' : ''}`} onClick={() => { setActiveTab('orders'); setIsMobileSidebarOpen(false); }}>
             <PackageOpen size={18} />
             Orders
           </span>
-          <span className={`dash-side-link ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => setActiveTab('payments')}>
+          <span className={`dash-side-link ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => { setActiveTab('payments'); setIsMobileSidebarOpen(false); }}>
             <CreditCard size={18} />
             Payments
           </span>
-          <span className={`dash-side-link ${activeTab === 'notifications' ? 'active' : ''}`} onClick={() => setActiveTab('notifications')}>
+          <span className={`dash-side-link ${activeTab === 'notifications' ? 'active' : ''}`} onClick={() => { setActiveTab('notifications'); setIsMobileSidebarOpen(false); }}>
             <Bell size={18} />
             Notifications
           </span>
-          <span className={`dash-side-link ${activeTab === 'reports' ? 'active' : ''}`} onClick={() => setActiveTab('reports')}>
+          <span className={`dash-side-link ${activeTab === 'reports' ? 'active' : ''}`} onClick={() => { setActiveTab('reports'); setIsMobileSidebarOpen(false); }}>
             <FileText size={18} />
             Reports
           </span>
-          <span className={`dash-side-link ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')}>
+          <span className={`dash-side-link ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => { setActiveTab('settings'); setIsMobileSidebarOpen(false); }}>
             <Sliders size={18} />
             Settings
           </span>
@@ -344,18 +358,18 @@ export default function AdminDashboard({ user, onLogout }) {
 
               {/* Analytics Section */}
               {loading ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px', marginBottom: '32px' }}>
-                  <div style={{ backgroundColor: '#FFF', padding: '24px', borderRadius: '20px', border: '1px solid var(--color-border)', height: '300px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '20px', marginBottom: '24px' }}>
+                  <div style={{ backgroundColor: '#FFF', padding: '20px', borderRadius: '20px', border: '1px solid var(--color-border)', height: '280px' }}>
                     <Skeleton width="180px" height="16px" style={{ marginBottom: '20px' }} />
-                    <Skeleton width="100%" height="200px" style={{ borderRadius: '12px' }} />
+                    <Skeleton width="100%" height="190px" style={{ borderRadius: '12px' }} />
                   </div>
-                  <div style={{ backgroundColor: '#FFF', padding: '24px', borderRadius: '20px', border: '1px solid var(--color-border)', height: '300px' }}>
+                  <div style={{ backgroundColor: '#FFF', padding: '20px', borderRadius: '20px', border: '1px solid var(--color-border)', height: '280px' }}>
                     <Skeleton width="180px" height="16px" style={{ marginBottom: '20px' }} />
-                    <Skeleton width="100%" height="200px" style={{ borderRadius: '12px' }} />
+                    <Skeleton width="100%" height="190px" style={{ borderRadius: '12px' }} />
                   </div>
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '20px', marginBottom: '24px' }}>
                   <div style={{ backgroundColor: '#FFF', padding: '24px', borderRadius: '20px', border: '1px solid var(--color-border)' }}>
                     <h4 style={{ fontSize: '14px', fontWeight: '800', marginBottom: '16px' }}>Monthly Users & Activity Telemetry</h4>
                     <div style={{ height: '240px', width: '100%' }}>

@@ -1,4 +1,10 @@
-/* App-specific container styles can be defined here */
+/* App-specific viewport-locked shell (prevents outer page scrolling across all devices) */
 .App {
-  min-height: 100vh;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }

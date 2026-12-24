@@ -3,10 +3,10 @@
    ========================================================================== */
 
 .cart-page-wrapper {
-  padding: 24px;
+  padding: 12px 16px 24px 16px;
   max-width: 1280px;
+  width: 100%;
   margin: 0 auto;
-  min-height: calc(100vh - 120px);
   animation: cartFadeIn 0.25s ease-out;
 }
 
@@ -75,8 +75,8 @@
 /* Main Layout Grid (2 Columns: Items + Order Summary) */
 .cart-layout-grid {
   display: grid;
-  grid-template-columns: 1fr 380px;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 370px);
+  gap: 20px;
   align-items: start;
 }
 

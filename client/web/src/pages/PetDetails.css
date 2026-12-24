@@ -100,13 +100,23 @@
 
 /* LEFT: LARGE RECTANGULAR PET IMAGE */
 .pet-profile-image-container {
-  width: 32%;
-  min-width: 240px;
-  max-width: 320px;
+  width: 30%;
+  min-width: 200px;
+  max-width: 300px;
   position: relative;
   overflow: hidden;
   background-color: #F1F5F9;
   flex-shrink: 0;
+}
+
+@media (max-width: 1180px) {
+  .pet-profile-image-container {
+    width: 220px;
+    min-width: 180px;
+  }
+  .pet-profile-name {
+    font-size: 22px;
+  }
 }
 
 .pet-profile-full-img {

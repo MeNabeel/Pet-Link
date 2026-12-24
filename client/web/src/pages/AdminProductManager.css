@@ -62,8 +62,21 @@
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 20px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 900px) {
+  .cat-header-section,
+  .cat-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .filters-right {
+    flex-wrap: wrap;
+  }
 }
 
 .admin-table {

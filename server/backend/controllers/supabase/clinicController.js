@@ -413,6 +413,31 @@ const getSimulatedPlaces = () => {
   ];
 };
 
+// Helper: Call TomTom Search API v2 safely (retries without openingHours if a region rejects it)
+const fetchTomTomJson = async (url, label = 'TomTom Search API') => {
+  const res = await fetch(url);
+  if (res.ok) {
+    return { ok: true, data: await res.json() };
+  }
+
+  const errText = await res.text();
+  console.error(`${label} error (${res.status}):`, errText);
+
+  // If openingHours caused a 400 Bad Request, retry without openingHours
+  if (res.status === 400 && url.includes('openingHours=')) {
+    const fallbackUrl = url.replace(/[&?]openingHours=[^&]*/g, '').replace(/\?&/, '?');
+    const retryRes = await fetch(fallbackUrl);
+    if (retryRes.ok) {
+      return { ok: true, data: await retryRes.json() };
+    }
+    const retryErr = await retryRes.text();
+    console.error(`${label} retry error (${retryRes.status}):`, retryErr);
+    return { ok: false, status: retryRes.status, error: retryErr };
+  }
+
+  return { ok: false, status: res.status, error: errText };
+};
+
 // @desc    Geospatial nearby clinic search using TomTom Search API (primary) or Google Places API (fallback)
 // @route   GET /api/clinics/nearby
 // @access  Public
@@ -445,51 +470,49 @@ exports.getNearbyClinics = async (req, res) => {
 
     if (activeProvider === 'tomtom') {
       const collectedMap = new Map();
+      let tomtomFailure = null;
 
       if (lat && lng && !city) {
         // 1. Primary TomTom Nearby Search using Veterinarian category (9375)
-        const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextAvailable`;
-        const nearbyRes = await fetch(nearbyUrl);
-        if (nearbyRes.ok) {
-          const body = await nearbyRes.json();
-          (body.results || []).forEach((item) => {
+        const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
+        const nearbyResult = await fetchTomTomJson(nearbyUrl, 'TomTom Nearby Search API');
+        if (nearbyResult.ok) {
+          (nearbyResult.data.results || []).forEach((item) => {
             if (item.id) collectedMap.set(item.id, item);
           });
         } else {
-          const errText = await nearbyRes.text();
-          console.error('TomTom Nearby Search API error:', errText);
+          tomtomFailure = nearbyResult;
         }
 
         // 2. Supplement with POI keyword search if category search returned sparse results
         if (collectedMap.size < 6) {
-          const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&limit=20&openingHours=nextAvailable`;
-          const poiRes = await fetch(poiUrl);
-          if (poiRes.ok) {
-            const body = await poiRes.json();
-            (body.results || []).forEach((item) => {
+          const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&radius=${radius}&limit=20&openingHours=nextSevenDays`;
+          const poiResult = await fetchTomTomJson(poiUrl, 'TomTom Supplement POI Search API');
+          if (poiResult.ok) {
+            tomtomFailure = null;
+            (poiResult.data.results || []).forEach((item) => {
               if (item.id && !collectedMap.has(item.id)) {
                 collectedMap.set(item.id, item);
               }
             });
+          } else if (!tomtomFailure) {
+            tomtomFailure = poiResult;
           }
         }
       } else {
         // City / text query search via TomTom POI Search restricted to Pakistan
         const textQuery = city ? `veterinary clinic ${city}` : 'veterinary clinic Pakistan';
-        let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextAvailable`;
+        let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
         if (lat && lng) {
           poiUrl += `&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
         }
-        const poiRes = await fetch(poiUrl);
-        if (poiRes.ok) {
-          const body = await poiRes.json();
-          (body.results || []).forEach((item) => {
+        const poiResult = await fetchTomTomJson(poiUrl, 'TomTom POI Search API');
+        if (poiResult.ok) {
+          (poiResult.data.results || []).forEach((item) => {
             if (item.id) collectedMap.set(item.id, item);
           });
         } else {
-          const errText = await poiRes.text();
-          console.error('TomTom POI Search API error:', errText);
-          return res.status(502).json({ message: 'TomTom Clinic Search API failure.' });
+          tomtomFailure = poiResult;
         }
       }
 
@@ -509,6 +532,16 @@ exports.getNearbyClinics = async (req, res) => {
         if (!seenIds.has(conn.googlePlaceId) && !seenNames.has(conn.name.toLowerCase())) {
           finalClinics.push(conn);
         }
+      }
+
+      if (tomtomFailure && finalClinics.length === 0) {
+        return res.status(502).json({
+          message: 'TomTom Clinic Search API failure.',
+          upstreamStatus: tomtomFailure.status
+        });
+      }
+      if (tomtomFailure) {
+        res.setHeader('x-tomtom-fallback', String(tomtomFailure.status || 'error'));
       }
     } else if (activeProvider === 'google') {
       let googlePlaces = [];
@@ -644,10 +677,10 @@ exports.getClinicDetails = async (req, res) => {
 
     if (tomtomKey && !isUuid && !isGooglePlaceId) {
       try {
-        const ttUrl = `https://api.tomtom.com/search/2/place.json?entityId=${encodeURIComponent(id)}&key=${encodeURIComponent(tomtomKey)}&openingHours=nextAvailable`;
-        const ttRes = await fetch(ttUrl);
-        if (ttRes.ok) {
-          const ttData = await ttRes.json();
+        const ttUrl = `https://api.tomtom.com/search/2/place.json?entityId=${encodeURIComponent(id)}&key=${encodeURIComponent(tomtomKey)}&openingHours=nextSevenDays`;
+        const ttResult = await fetchTomTomJson(ttUrl, 'TomTom Place Details API');
+        if (ttResult.ok) {
+          const ttData = ttResult.data;
           const item = Array.isArray(ttData.results) && ttData.results.length > 0 ? ttData.results[0] : null;
           if (item) {
             const hours = formatTomTomOpeningHours(item.poi?.openingHours);
@@ -1056,30 +1089,35 @@ exports.getClinicWishlist = async (req, res) => {
       return res.status(400).json({ message: 'Missing x-requester-id header' });
     }
 
-    const { rows: clinics } = await pool.query(`
-      SELECT c.*
-      FROM clinic_wishlist w
-      JOIN clinics c ON w."clinicId" = c.id
-      WHERE w."userId"::text = $1::text AND c.status = 'Active'
-    `, [requesterId]);
+    try {
+      const { rows: clinics } = await pool.query(`
+        SELECT c.*
+        FROM clinic_wishlist w
+        JOIN clinics c ON w."clinicId" = c.id
+        WHERE w."userId"::text = $1::text AND c.status = 'Active'
+      `, [requesterId]);
 
-    const mapped = clinics.map((c) => ({
-      googlePlaceId: c.googlePlaceId,
-      placeId: c.googlePlaceId,
-      name: c.name.startsWith('GooglePlace_') ? 'Saved Clinic' : c.name,
-      formattedAddress: c.address || 'Saved Clinic Profile',
-      latitude: c.latitude,
-      longitude: c.longitude,
-      rating: c.rating,
-      reviewCount: c.reviewCount,
-      phone: c.phone,
-      website: c.email,
-      photo: c.logo || DEFAULT_CLINIC_PHOTO,
-      connected: !c.name.startsWith('GooglePlace_'),
-      clinicId: c.name.startsWith('GooglePlace_') ? null : c.id
-    }));
+      const mapped = clinics.map((c) => ({
+        googlePlaceId: c.googlePlaceId,
+        placeId: c.googlePlaceId,
+        name: c.name.startsWith('GooglePlace_') ? 'Saved Clinic' : c.name,
+        formattedAddress: c.address || 'Saved Clinic Profile',
+        latitude: c.latitude,
+        longitude: c.longitude,
+        rating: c.rating,
+        reviewCount: c.reviewCount,
+        phone: c.phone,
+        website: c.email,
+        photo: c.logo || DEFAULT_CLINIC_PHOTO,
+        connected: !c.name.startsWith('GooglePlace_'),
+        clinicId: c.name.startsWith('GooglePlace_') ? null : c.id
+      }));
 
-    res.status(200).json(mapped);
+      return res.status(200).json(mapped);
+    } catch (queryErr) {
+      console.warn('Clinic wishlist query warning:', queryErr.message);
+      return res.status(200).json([]);
+    }
   } catch (error) {
     res.status(500).json({ message: 'Error retrieving saved clinics', error: error.message });
   }

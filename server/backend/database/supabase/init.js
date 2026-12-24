@@ -119,7 +119,7 @@ const initDB = async () => {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         "shelterId" UUID NOT NULL REFERENCES shelter_profiles(id) ON DELETE CASCADE,
         "serviceId" UUID REFERENCES shelter_services(id) ON DELETE SET NULL,
-        "petId" UUID NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+        "petId" TEXT NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
         "ownerId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         "checkInDate" TIMESTAMP WITH TIME ZONE NOT NULL,
         "checkOutDate" TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -273,8 +273,8 @@ const initDB = async () => {
         "clinicId" UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
         "serviceId" UUID REFERENCES clinic_services(id) ON DELETE SET NULL,
         "doctorId" UUID REFERENCES clinic_doctors(id) ON DELETE SET NULL,
-        "petId" UUID NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
-        "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "petId" TEXT NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+        "userId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         "appointmentDate" DATE NOT NULL,
         "appointmentTime" VARCHAR(20) NOT NULL,
         notes TEXT DEFAULT '',
@@ -289,7 +289,7 @@ const initDB = async () => {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         "clinicId" UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
         "appointmentId" UUID NOT NULL UNIQUE REFERENCES clinic_appointments(id) ON DELETE CASCADE,
-        "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "userId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         rating INTEGER NOT NULL,
         comment TEXT DEFAULT '',
         "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -299,7 +299,7 @@ const initDB = async () => {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS clinic_wishlist (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "userId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         "clinicId" UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
         "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         UNIQUE("userId", "clinicId")
@@ -310,8 +310,8 @@ const initDB = async () => {
       CREATE TABLE IF NOT EXISTS clinic_messages (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         "appointmentId" UUID NOT NULL REFERENCES clinic_appointments(id) ON DELETE CASCADE,
-        "senderId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        "receiverId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "senderId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "receiverId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         message TEXT NOT NULL,
         "isRead" BOOLEAN DEFAULT FALSE,
         "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -343,7 +343,7 @@ const initDB = async () => {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS notifications (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        "userId" UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        "userId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         title VARCHAR(255) NOT NULL,
         message TEXT NOT NULL,
         type VARCHAR(50) DEFAULT 'General',

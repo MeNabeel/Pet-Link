@@ -242,11 +242,11 @@ export default function ClinicsServices({ user, onViewDetails }) {
   return (
     <div className="marketplace-container">
       {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' }}>
+      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF' }}>
         <div className="market-hero-content">
           <Badge className="market-hero-badge">TomTom Live Clinic Discovery</Badge>
-          <h2 className="market-hero-title">Find Real-World Clinics Near You</h2>
-          <p className="market-hero-subtitle">
+          <h2 className="market-hero-title" style={{ color: '#FFFFFF' }}>Find Real-World Clinics Near You</h2>
+          <p className="market-hero-subtitle" style={{ color: '#CBD5E1' }}>
             Discover real local animal care clinics using real-time nearby coordinates matching.
           </p>
         </div>

@@ -1,13 +1,22 @@
 import API_URL from '@/config';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { 
-  Search, MapPin, Star, Calendar, Activity, 
-  Clock, ShieldAlert, Heart, Eye, AlertCircle, X,
-  MessageSquare, Filter, RefreshCw, Phone, Globe, Navigation, Map as MapIcon
+import {
+  Search,
+  MapPin,
+  Clock,
+  ShieldAlert,
+  Heart,
+  AlertCircle,
+  Filter,
+  RefreshCw,
+  Phone,
+  Globe,
+  Navigation,
+  Map as MapIcon,
+  LayoutGrid,
+  ExternalLink,
+  Stethoscope
 } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 
 const PAKISTAN_CITIES = [
   'Lahore',
@@ -22,10 +31,87 @@ const PAKISTAN_CITIES = [
   'Sialkot'
 ];
 
-export default function ClinicsServices({ user, onViewDetails }) {
-  const [activeTab, setActiveTab] = useState('discovery');
+// Dynamically load Leaflet CSS & JS from CDN once (zero extra npm dependencies)
+let leafletLoadPromise = null;
+const loadLeaflet = () => {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletLoadPromise) return leafletLoadPromise;
+
+  leafletLoadPromise = new Promise((resolve, reject) => {
+    if (!document.getElementById('petlink-leaflet-css')) {
+      const link = document.createElement('link');
+      link.id = 'petlink-leaflet-css';
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+
+    const existingScript = document.getElementById('petlink-leaflet-js');
+    if (existingScript) {
+      existingScript.addEventListener('load', () => resolve(window.L));
+      existingScript.addEventListener('error', () => reject(new Error('Leaflet failed to load')));
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.id = 'petlink-leaflet-js';
+    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    script.async = true;
+    script.onload = () => {
+      if (window.L) resolve(window.L);
+      else reject(new Error('Leaflet global missing'));
+    };
+    script.onerror = () => reject(new Error('Failed to load Leaflet map engine'));
+    document.head.appendChild(script);
+  });
+
+  return leafletLoadPromise;
+};
+
+const escapeHtml = (str) =>
+  String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const getClinicInitials = (name) => {
+  const words = String(name || 'VC')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'VC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+};
+
+const buildDirectionsUrl = (clinic) => {
+  if (clinic?.latitude !== null && clinic?.latitude !== undefined && clinic?.longitude !== null && clinic?.longitude !== undefined) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${clinic.latitude},${clinic.longitude}`;
+  }
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${clinic?.name || ''} ${clinic?.formattedAddress || ''}`.trim())}`;
+};
+
+const buildGoogleReviewsUrl = (clinic) => {
+  const query = `${clinic?.name || 'Veterinary Clinic'} ${clinic?.formattedAddress || ''}`.trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+};
+
+const buildRedPinHtml = (isActive = false) => `
+  <div class="vet-red-pin ${isActive ? 'active' : ''}">
+    <svg viewBox="0 0 28 36" width="28" height="36" xmlns="http://www.w3.org/2000/svg">
+      <path d="M14 1C6.82 1 1 6.82 1 14c0 9.4 13 21 13 21s13-11.6 13-21C27 6.82 21.18 1 14 1z" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+      <circle cx="14" cy="13.5" r="4.8" fill="#FFFFFF"/>
+    </svg>
+  </div>
+`;
+
+export default function ClinicsServices({ user }) {
+  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'map'
   const [rawClinics, setRawClinics] = useState([]);
-  const [appointments, setAppointments] = useState([]);
   const [wishlistIds, setWishlistIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -40,19 +126,18 @@ export default function ClinicsServices({ user, onViewDetails }) {
   const [cityFilter, setCityFilter] = useState('');
   const [customCityInput, setCustomCityInput] = useState('');
   const [emergencyFilter, setEmergencyFilter] = useState(false);
-  const [ratingFilter, setRatingFilter] = useState('');
   const [distanceLimit, setDistanceLimit] = useState(25);
 
-  // Interactive live map preview state
-  const [showLiveMap, setShowLiveMap] = useState(false);
-  const [focusedClinic, setFocusedClinic] = useState(null);
-
-  // Chat window state for appointments
-  const [activeApptChat, setActiveApptChat] = useState(null);
-  const [chatMessages, setChatMessages] = useState([]);
-  const [newMessage, setNewMessage] = useState('');
+  // Interactive Map state
+  const [leafletReady, setLeafletReady] = useState(Boolean(typeof window !== 'undefined' && window.L));
+  const [mapLoadError, setMapLoadError] = useState(false);
+  const [activeMapClinic, setActiveMapClinic] = useState(null);
 
   const fetchSeqRef = useRef(0);
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markersLayerRef = useRef(null);
+  const activePinIdRef = useRef(null);
 
   const requestLocation = (clearCity = false) => {
     if (clearCity) {
@@ -81,28 +166,42 @@ export default function ClinicsServices({ user, onViewDetails }) {
     requestLocation(false);
   }, []);
 
-  // Fetch live clinics from backend (does NOT re-trigger on client-side searchTerm keystrokes)
+  // Load Leaflet when switching to Map View
+  useEffect(() => {
+    if (viewMode !== 'map' || leafletReady) return;
+    let cancelled = false;
+    loadLeaflet()
+      .then(() => {
+        if (!cancelled) {
+          setLeafletReady(true);
+          setMapLoadError(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMapLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, leafletReady]);
+
+  // Fetch live clinics from backend
   const fetchClinics = async () => {
     const reqId = ++fetchSeqRef.current;
     try {
       setLoading(true);
       setErrorMsg('');
       const params = new URLSearchParams();
+      params.set('distanceLimit', String(distanceLimit));
       if (latitude && longitude) {
         params.set('lat', String(latitude));
         params.set('lng', String(longitude));
-        params.set('distanceLimit', String(distanceLimit));
-      } else {
-        params.set('distanceLimit', String(distanceLimit));
       }
       if (cityFilter) {
         params.set('city', cityFilter);
       }
       if (emergencyFilter) {
         params.set('providesEmergency', 'true');
-      }
-      if (ratingFilter) {
-        params.set('rating', ratingFilter);
       }
 
       const res = await fetch(`${API_URL}/api/clinics/nearby?${params.toString()}`);
@@ -113,14 +212,14 @@ export default function ClinicsServices({ user, onViewDetails }) {
         const list = Array.isArray(data) ? data : [];
         setRawClinics(list);
         if (list.length > 0) {
-          setFocusedClinic((prev) =>
-            prev && list.some((item) => item.googlePlaceId === prev.googlePlaceId) ? prev : list[0]
+          setActiveMapClinic((prev) =>
+            prev && list.some((c) => c.googlePlaceId === prev.googlePlaceId) ? prev : list[0]
           );
         } else {
-          setFocusedClinic(null);
+          setActiveMapClinic(null);
         }
       } else {
-        setErrorMsg('Unable to reach live clinic discovery service. Please try refreshing.');
+        setErrorMsg('Unable to reach live vet discovery service. Please try refreshing.');
       }
     } catch (err) {
       if (reqId === fetchSeqRef.current) {
@@ -134,7 +233,31 @@ export default function ClinicsServices({ user, onViewDetails }) {
     }
   };
 
-  // Instant client-side search filtering without flashing the loader
+  // Fetch saved clinics wishlist
+  const fetchWishlist = async () => {
+    if (!user || !user._id) return;
+    try {
+      const res = await fetch(`${API_URL}/api/clinics/wishlist`, {
+        headers: { 'x-requester-id': user._id }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setWishlistIds(Array.isArray(data) ? data.map((c) => c.googlePlaceId) : []);
+      }
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
+  useEffect(() => {
+    fetchClinics();
+  }, [latitude, longitude, cityFilter, emergencyFilter, distanceLimit]);
+
+  useEffect(() => {
+    fetchWishlist();
+  }, [user?._id]);
+
+  // Instant client-side search filtering
   const clinics = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return rawClinics;
@@ -146,51 +269,165 @@ export default function ClinicsServices({ user, onViewDetails }) {
     );
   }, [rawClinics, searchTerm]);
 
-  // Fetch user appointments
-  const fetchAppointments = async () => {
-    if (!user || !user._id) return;
-    try {
-      const res = await fetch(`${API_URL}/api/clinics/appointments/user`, {
-        headers: { 'x-requester-id': user._id }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAppointments(data);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  const mappableClinics = useMemo(
+    () =>
+      clinics.filter(
+        (c) =>
+          c.latitude !== null &&
+          c.latitude !== undefined &&
+          c.longitude !== null &&
+          c.longitude !== undefined &&
+          !isNaN(parseFloat(c.latitude)) &&
+          !isNaN(parseFloat(c.longitude))
+      ),
+    [clinics]
+  );
 
-  // Fetch saved clinics
-  const fetchWishlist = async () => {
-    if (!user || !user._id) return;
-    try {
-      const res = await fetch(`${API_URL}/api/clinics/wishlist`, {
-        headers: { 'x-requester-id': user._id }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setWishlistIds(data.map(c => c.googlePlaceId));
-      }
-    } catch (err) {
-      console.log(err);
+  // Initialize & update Leaflet interactive map with Red Pins + Hover Detail Tooltips
+  useEffect(() => {
+    if (viewMode !== 'map' || !leafletReady || !window.L || !mapContainerRef.current) {
+      return undefined;
     }
-  };
+
+    const L = window.L;
+    if (!mapInstanceRef.current) {
+      const defaultCenter =
+        latitude && longitude
+          ? [parseFloat(latitude), parseFloat(longitude)]
+          : [31.5204, 74.3587];
+
+      const map = L.map(mapContainerRef.current, {
+        center: defaultCenter,
+        zoom: 12,
+        zoomControl: true
+      });
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      }).addTo(map);
+
+      markersLayerRef.current = L.layerGroup().addTo(map);
+      mapInstanceRef.current = map;
+    }
+
+    const map = mapInstanceRef.current;
+    const layer = markersLayerRef.current;
+    layer.clearLayers();
+
+    const boundsPoints = [];
+
+    // User's live GPS blue dot
+    if (latitude && longitude && !cityFilter) {
+      const userPos = [parseFloat(latitude), parseFloat(longitude)];
+      const userIcon = L.divIcon({
+        className: 'vet-red-pin-wrapper',
+        html: '<div class="vet-user-gps-dot"></div>',
+        iconSize: [16, 16],
+        iconAnchor: [8, 8]
+      });
+      L.marker(userPos, { icon: userIcon, interactive: true })
+        .bindTooltip('<strong>Your Live Location</strong>', {
+          direction: 'top',
+          offset: [0, -10],
+          className: 'vet-map-tooltip'
+        })
+        .addTo(layer);
+      boundsPoints.push(userPos);
+    }
+
+    // Add a RED PIN for every veterinary clinic
+    mappableClinics.forEach((clinic) => {
+      const latNum = parseFloat(clinic.latitude);
+      const lngNum = parseFloat(clinic.longitude);
+      const pos = [latNum, lngNum];
+      boundsPoints.push(pos);
+
+      const isSelected = activePinIdRef.current === clinic.googlePlaceId;
+      const redPinIcon = L.divIcon({
+        className: 'vet-red-pin-wrapper',
+        html: buildRedPinHtml(isSelected),
+        iconSize: [28, 36],
+        iconAnchor: [14, 36]
+      });
+
+      const distText =
+        clinic.distance !== null && clinic.distance !== undefined
+          ? `${parseFloat(clinic.distance).toFixed(1)} km away`
+          : '';
+      const tooltipHtml = `
+        <div style="line-height:1.35;">
+          <div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">${escapeHtml(clinic.name)}</div>
+          <div style="font-size:11px;color:#CBD5E1;">${escapeHtml(clinic.formattedAddress)}</div>
+          ${distText ? `<div style="font-size:11px;color:#60A5FA;font-weight:700;margin-top:3px;">${escapeHtml(distText)}</div>` : ''}
+          ${clinic.phone ? `<div style="font-size:11px;color:#E2E8F0;margin-top:2px;">${escapeHtml(clinic.phone)}</div>` : ''}
+        </div>
+      `;
+
+      const marker = L.marker(pos, { icon: redPinIcon })
+        .bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -34],
+          className: 'vet-map-tooltip',
+          opacity: 1
+        })
+        .addTo(layer);
+
+      // Hovering cursor over red pin immediately previews clinic details
+      marker.on('mouseover', () => {
+        activePinIdRef.current = clinic.googlePlaceId;
+        setActiveMapClinic(clinic);
+      });
+
+      // Clicking red pin centers and locks clinic details for Directions / Google Reviews
+      marker.on('click', () => {
+        activePinIdRef.current = clinic.googlePlaceId;
+        setActiveMapClinic(clinic);
+        map.panTo(pos, { animate: true });
+      });
+    });
+
+    if (activePinIdRef.current) {
+      const focused = mappableClinics.find((c) => c.googlePlaceId === activePinIdRef.current);
+      if (focused) {
+        map.setView([parseFloat(focused.latitude), parseFloat(focused.longitude)], 14, { animate: true });
+      } else if (boundsPoints.length > 0) {
+        map.fitBounds(boundsPoints, { padding: [44, 44], maxZoom: 14 });
+      }
+    } else if (boundsPoints.length > 1) {
+      map.fitBounds(boundsPoints, { padding: [44, 44], maxZoom: 14 });
+    } else if (boundsPoints.length === 1) {
+      map.setView(boundsPoints[0], 14);
+    }
+
+    setTimeout(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize();
+      }
+    }, 80);
+
+    return undefined;
+  }, [viewMode, leafletReady, mappableClinics, latitude, longitude, cityFilter]);
+
+  // Clean up Leaflet instance when leaving Map View or unmounting
+  useEffect(() => {
+    if (viewMode !== 'map' && mapInstanceRef.current) {
+      mapInstanceRef.current.remove();
+      mapInstanceRef.current = null;
+      markersLayerRef.current = null;
+    }
+  }, [viewMode]);
 
   useEffect(() => {
-    fetchClinics();
-  }, [latitude, longitude, cityFilter, emergencyFilter, ratingFilter, distanceLimit]);
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markersLayerRef.current = null;
+      }
+    };
+  }, []);
 
-  useEffect(() => {
-    if (activeTab === 'appointments') {
-      fetchAppointments();
-    } else {
-      fetchWishlist();
-    }
-  }, [activeTab]);
-
-  // Toggle clinic wishlist
   const handleToggleWishlist = async (googlePlaceId, e) => {
     e.stopPropagation();
     if (!user || !user._id) return;
@@ -206,9 +443,9 @@ export default function ClinicsServices({ user, onViewDetails }) {
       if (res.ok) {
         const data = await res.json();
         if (data.wishlisted) {
-          setWishlistIds([...wishlistIds, googlePlaceId]);
+          setWishlistIds((prev) => (prev.includes(googlePlaceId) ? prev : [...prev, googlePlaceId]));
         } else {
-          setWishlistIds(wishlistIds.filter(id => id !== googlePlaceId));
+          setWishlistIds((prev) => prev.filter((id) => id !== googlePlaceId));
         }
       }
     } catch (err) {
@@ -216,590 +453,478 @@ export default function ClinicsServices({ user, onViewDetails }) {
     }
   };
 
-  // Cancel appointment
-  const handleCancelAppointment = async (apptId) => {
-    if (!window.confirm('Are you sure you want to cancel this veterinary appointment?')) return;
-    try {
-      const res = await fetch(`${API_URL}/api/clinics/appointments/${apptId}/status`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': user._id
-        },
-        body: JSON.stringify({ status: 'Cancelled' })
-      });
-      if (res.ok) {
-        fetchAppointments();
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // Chat window load
-  const loadChat = async (appt) => {
-    setActiveApptChat(appt);
-    try {
-      const res = await fetch(`${API_URL}/api/clinics/messages/${appt.id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setChatMessages(data);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleSendMessage = async () => {
-    if (!newMessage.trim() || !activeApptChat) return;
-    try {
-      const res = await fetch(`${API_URL}/api/clinics/messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': user._id
-        },
-        body: JSON.stringify({
-          appointmentId: activeApptChat.id,
-          receiverId: activeApptChat.clinicId,
-          message: newMessage.trim()
-        })
-      });
-      if (res.ok) {
-        const msg = await res.json();
-        setChatMessages([...chatMessages, msg]);
-        setNewMessage('');
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const handleResetFilters = () => {
     setCityFilter('');
     setCustomCityInput('');
     setEmergencyFilter(false);
-    setRatingFilter('');
     setDistanceLimit(25);
     setSearchTerm('');
+    activePinIdRef.current = null;
   };
 
   const handleApplyCustomCity = (e) => {
     e.preventDefault();
     if (customCityInput.trim()) {
+      activePinIdRef.current = null;
       setCityFilter(customCityInput.trim());
     }
   };
 
-  const buildOsmEmbedUrl = (clinic) => {
-    if (!clinic || clinic.latitude === null || clinic.longitude === null || clinic.latitude === undefined || clinic.longitude === undefined) {
-      return null;
-    }
-    const latNum = parseFloat(clinic.latitude);
-    const lngNum = parseFloat(clinic.longitude);
-    if (isNaN(latNum) || isNaN(lngNum)) return null;
-    const d = 0.015;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${(lngNum - d).toFixed(5)},${(latNum - d).toFixed(5)},${(lngNum + d).toFixed(5)},${(latNum + d).toFixed(5)}&layer=mapnik&marker=${latNum.toFixed(5)},${lngNum.toFixed(5)}`;
+  const handleFocusOnMap = (clinic) => {
+    activePinIdRef.current = clinic.googlePlaceId;
+    setActiveMapClinic(clinic);
+    setViewMode('map');
   };
 
-  const activeMapClinic = focusedClinic || clinics.find((c) => c.latitude && c.longitude) || null;
-  const activeMapEmbedUrl = buildOsmEmbedUrl(activeMapClinic);
-
-  const renderStars = (rating) => {
-    if (!rating) return <span style={{ fontSize: '11px', color: '#94A3B8' }}>Live map listing</span>;
-    return (
-      <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
-        {[...Array(5)].map((_, i) => (
-          <Star key={i} size={12} fill={i < Math.round(rating) ? '#F59E0B' : 'none'} color="#F59E0B" />
-        ))}
-      </div>
-    );
-  };
+  const locationSummary = cityFilter
+    ? `in ${cityFilter}`
+    : locPermission === 'granted'
+      ? `within ${distanceLimit} km of your GPS`
+      : 'in Lahore';
 
   return (
-    <div className="marketplace-container">
-      {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#FFFFFF', padding: '14px 20px', borderRadius: '14px', flexShrink: 0 }}>
-        <div className="market-hero-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', width: '100%' }}>
-          <div>
-            <Badge className="market-hero-badge">Live Clinic Discovery</Badge>
-            <h2 className="market-hero-title" style={{ color: '#FFFFFF', fontSize: 'clamp(17px, 1.8vw, 22px)', margin: '4px 0 2px 0' }}>Find Real-World Clinics Near You</h2>
-            <p className="market-hero-subtitle" style={{ color: '#CBD5E1', fontSize: '12.5px', margin: 0 }}>
-              Discover real veterinary hospitals and PetLink partner clinics with live GPS &amp; city matching.
-            </p>
+    <div className="vet-finder-shell">
+      {/* Clean Modern Header with 2 View Modes (Cards | Map) */}
+      <div className="vet-finder-header">
+        <div className="vet-header-left">
+          <div className="vet-header-title-row">
+            <Stethoscope size={20} color="#0066CC" />
+            <h2 className="vet-header-title">Find Nearby Veterinary Clinics</h2>
+            <span className="vet-live-pill">
+              <span className="vet-live-dot" />
+              {loading ? 'Searching...' : `${clinics.length} Live ${clinics.length === 1 ? 'Clinic' : 'Clinics'}`}
+            </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <p className="vet-header-subtitle">
+            Browse real veterinary clinics {locationSummary} as cards or explore red pins directly on the live map.
+          </p>
+        </div>
+
+        <div className="vet-header-controls">
+          <button
+            type="button"
+            className={`vet-gps-btn ${locPermission === 'granted' && !cityFilter ? 'active' : ''}`}
+            onClick={() => {
+              activePinIdRef.current = null;
+              requestLocation(true);
+            }}
+          >
+            <Navigation size={14} />
+            <span>{locPermission === 'granted' && !cityFilter ? 'Live GPS Active' : 'Use My GPS'}</span>
+          </button>
+
+          {/* Two Discovery Views: Cards View & Interactive Map View */}
+          <div className="vet-mode-switch" role="tablist" aria-label="Vet Discovery View Mode">
             <button
-              onClick={() => requestLocation(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'cards'}
+              className={`vet-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => setViewMode('cards')}
             >
-              <Navigation size={14} />
-              <span>{locPermission === 'granted' && !cityFilter ? 'Using Live GPS' : 'Use My GPS'}</span>
+              <LayoutGrid size={14} />
+              <span>Cards View</span>
             </button>
             <button
-              onClick={() => setShowLiveMap((prev) => !prev)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', backgroundColor: showLiveMap ? '#2563EB' : 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'map'}
+              className={`vet-mode-btn ${viewMode === 'map' ? 'active' : ''}`}
+              onClick={() => setViewMode('map')}
             >
               <MapIcon size={14} />
-              <span>{showLiveMap ? 'Hide Live Map' : 'Show Live Map'}</span>
+              <span>Map View</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Geolocation permission indicator */}
+      {/* Geolocation permission notice */}
       {locPermission === 'denied' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', backgroundColor: '#FFFBEB', borderLeft: '4px solid #D97706', borderRadius: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
-          <AlertCircle size={18} color="#D97706" />
-          <div style={{ flex: 1, minWidth: '180px' }}>
-            <p style={{ margin: 0, fontSize: '12.5px', fontWeight: '700', color: '#B45309' }}>Location access is disabled</p>
-            <p style={{ margin: '1px 0 0 0', fontSize: '11.5px', color: '#D97706' }}>
-              Using default area queries. Select your city or allow GPS to find clinics nearby.
-            </p>
-          </div>
-          <button onClick={() => requestLocation(true)} style={{ padding: '6px 12px', backgroundColor: '#FFFFFF', border: '1px solid #D97706', borderRadius: '6px', fontSize: '11px', fontWeight: '600', color: '#B45309', cursor: 'pointer' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', flexShrink: 0, flexWrap: 'wrap' }}>
+          <AlertCircle size={16} color="#D97706" />
+          <span style={{ flex: 1, minWidth: '180px', fontSize: '12px', color: '#92400E', fontWeight: 500 }}>
+            Location access is off — showing clinics in {cityFilter || 'Lahore'}. Choose any city or enable GPS.
+          </span>
+          <button
+            type="button"
+            onClick={() => requestLocation(true)}
+            style={{ padding: '5px 10px', backgroundColor: '#FFFFFF', border: '1px solid #D97706', borderRadius: '6px', fontSize: '11px', fontWeight: 700, color: '#B45309', cursor: 'pointer' }}
+          >
             Allow GPS
           </button>
         </div>
       )}
 
-      {/* Tab toggle */}
-      <div style={{ display: 'flex', borderBottom: '2px solid #E2E8F0', gap: '20px', flexShrink: 0 }}>
-        <button 
-          onClick={() => { setActiveTab('discovery'); setActiveApptChat(null); }}
-          style={{ padding: '8px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'discovery' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'discovery' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer' }}
-        >
-          Find Clinics
-        </button>
-        <button 
-          onClick={() => setActiveTab('appointments')}
-          style={{ padding: '8px 4px', border: 'none', background: 'none', borderBottom: activeTab === 'appointments' ? '2px solid var(--color-primary)' : 'none', color: activeTab === 'appointments' ? 'var(--color-primary)' : '#64748B', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer' }}
-        >
-          My Appointments
-        </button>
-      </div>
-
-      {activeTab === 'discovery' ? (
-        <div className="clinics-work-layout">
-          
-          {/* Filters sidebar */}
-          <aside className="clinics-filter-sidebar">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Filter size={16} />
-                <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#0F172A', margin: 0 }}>Filter Criteria</h3>
-              </div>
-              {(cityFilter || emergencyFilter || ratingFilter || searchTerm) && (
-                <button
-                  onClick={handleResetFilters}
-                  style={{ border: 'none', background: 'none', color: 'var(--color-primary)', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  Reset
-                </button>
-              )}
+      {/* Main Split Workspace: Filters Sidebar + Cards / Red-Pin Map Stage */}
+      <div className="clinics-work-layout">
+        {/* Filters Sidebar */}
+        <aside className="clinics-filter-sidebar">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid #F1F5F9' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Filter size={15} color="#0066CC" />
+              <h3 style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>Filter Vets</h3>
             </div>
+            {(cityFilter || emergencyFilter || searchTerm) && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
 
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>Search by City</label>
-            <select 
-              value={PAKISTAN_CITIES.includes(cityFilter) ? cityFilter : ''} 
-              onChange={(e) => { setCityFilter(e.target.value); setCustomCityInput(''); }}
-              style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '10px', outline: 'none' }}
+          <div>
+            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
+              City
+            </label>
+            <select
+              value={PAKISTAN_CITIES.includes(cityFilter) ? cityFilter : ''}
+              onChange={(e) => {
+                activePinIdRef.current = null;
+                setCityFilter(e.target.value);
+                setCustomCityInput('');
+              }}
+              style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, color: '#0F172A', backgroundColor: '#F8FAFC', outline: 'none' }}
             >
               <option value="">{locPermission === 'granted' ? 'Near My Live GPS' : 'Default (Lahore)'}</option>
               {PAKISTAN_CITIES.map((cityName) => (
-                <option key={cityName} value={cityName}>{cityName}</option>
+                <option key={cityName} value={cityName}>
+                  {cityName}
+                </option>
               ))}
             </select>
+          </div>
 
-            <form onSubmit={handleApplyCustomCity} style={{ display: 'flex', gap: '6px', marginBottom: '16px' }}>
+          <form onSubmit={handleApplyCustomCity} style={{ display: 'flex', gap: '6px' }}>
+            <input
+              type="text"
+              value={customCityInput}
+              onChange={(e) => setCustomCityInput(e.target.value)}
+              placeholder="Other city..."
+              style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', outline: 'none' }}
+            />
+            <button
+              type="submit"
+              style={{ padding: '8px 11px', borderRadius: '8px', border: 'none', backgroundColor: '#0F172A', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+            >
+              Go
+            </button>
+          </form>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>Search Radius</label>
+              <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{distanceLimit} km</span>
+            </div>
+            <input
+              type="range"
+              min="5"
+              max="35"
+              step="5"
+              value={distanceLimit}
+              onChange={(e) => setDistanceLimit(parseInt(e.target.value, 10))}
+              style={{ width: '100%', accentColor: '#0066CC', cursor: 'pointer' }}
+            />
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12.5px', color: '#1E293B', fontWeight: 600, padding: '8px 10px', borderRadius: '9px', backgroundColor: emergencyFilter ? '#FEF2F2' : '#F8FAFC', border: emergencyFilter ? '1px solid #FECACA' : '1px solid #E2E8F0' }}>
+            <input
+              type="checkbox"
+              checked={emergencyFilter}
+              onChange={(e) => setEmergencyFilter(e.target.checked)}
+              style={{ width: '15px', height: '15px', accentColor: '#DC2626' }}
+            />
+            <span>24/7 Emergency Care</span>
+          </label>
+
+          <div style={{ marginTop: 'auto', padding: '10px', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '11px', color: '#64748B', lineHeight: 1.45 }}>
+            <strong style={{ color: '#0F172A', display: 'block', marginBottom: '2px' }}>Tip</strong>
+            Switch to <strong>Map View</strong> to see every clinic marked with a red pin. Hover any pin for quick details or click for Google directions &amp; reviews.
+          </div>
+        </aside>
+
+        {/* Results Pane (Search Bar + Cards Grid OR Red-Pin Interactive Map) */}
+        <div className="clinics-results-pane">
+          {/* Quick Search & Refresh Bar */}
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
+            <div className="market-search-box" style={{ flex: 1, minWidth: '180px', marginBottom: 0 }}>
+              <Search size={16} />
               <input
                 type="text"
-                value={customCityInput}
-                onChange={(e) => setCustomCityInput(e.target.value)}
-                placeholder="Any other city..."
-                style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', outline: 'none' }}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search clinics by name, road, or phone number..."
+                style={{ width: '100%' }}
               />
-              <button
-                type="submit"
-                style={{ padding: '8px 10px', borderRadius: '8px', border: 'none', backgroundColor: '#0F172A', color: '#FFFFFF', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
-              >
-                Go
-              </button>
-            </form>
-
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>Search Radius (KM)</label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-              <input 
-                type="range" 
-                min="5" 
-                max="35" 
-                step="5" 
-                value={distanceLimit} 
-                onChange={(e) => setDistanceLimit(parseInt(e.target.value, 10))} 
-                style={{ flex: 1 }}
-              />
-              <span style={{ fontSize: '12px', fontWeight: '700' }}>{distanceLimit}km</span>
             </div>
-
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>Minimum Rating</label>
-            <select 
-              value={ratingFilter} 
-              onChange={(e) => setRatingFilter(e.target.value)}
-              style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '16px', outline: 'none' }}
+            <button
+              type="button"
+              onClick={fetchClinics}
+              disabled={loading}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 13px', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
             >
-              <option value="">Any Rating (All Live Clinics)</option>
-              <option value="4.5">4.5+ Stars (Rated Only)</option>
-              <option value="4.0">4.0+ Stars (Rated Only)</option>
-              <option value="3.5">3.5+ Stars (Rated Only)</option>
-            </select>
+              <RefreshCw size={14} className={loading ? 'spinner-loader' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: '#334155', fontWeight: '600' }}>
-              <input 
-                type="checkbox" 
-                checked={emergencyFilter} 
-                onChange={(e) => setEmergencyFilter(e.target.checked)}
-                style={{ width: '16px', height: '16px' }}
-              />
-              <span>24/7 Emergency Care</span>
-            </label>
-          </aside>
+          {errorMsg && (
+            <div style={{ padding: '10px 14px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B', fontSize: '12.5px', flexShrink: 0 }}>
+              {errorMsg}
+            </div>
+          )}
 
-          {/* Results Area */}
-          <div className="clinics-results-pane">
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', flexShrink: 0 }}>
-              <div className="market-search-box" style={{ flex: 1, minWidth: '180px', marginBottom: 0 }}>
-                <Search size={18} />
-                <input 
-                  type="text" 
-                  value={searchTerm} 
-                  onChange={(e) => setSearchTerm(e.target.value)} 
-                  placeholder="Filter clinics by hospital name, street, or phone..." 
-                  style={{ width: '100%' }}
-                />
-              </div>
+          {loading ? (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
+              <RefreshCw size={28} className="spinner-loader" style={{ color: '#0066CC' }} />
+              <p style={{ marginTop: '12px', color: '#64748B', fontSize: '13px', fontWeight: 600 }}>
+                Finding veterinary clinics {locationSummary}...
+              </p>
+            </div>
+          ) : clinics.length === 0 ? (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', border: '1px dashed #CBD5E1', borderRadius: '14px', backgroundColor: '#FFFFFF', padding: '32px' }}>
+              <Stethoscope size={34} color="#94A3B8" />
+              <p style={{ marginTop: '10px', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                No veterinary clinics matched your filters
+              </p>
+              <p style={{ marginTop: '4px', fontSize: '12.5px', color: '#64748B' }}>
+                Try increasing the radius or choosing a nearby city.
+              </p>
               <button
-                onClick={fetchClinics}
-                disabled={loading}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                type="button"
+                onClick={handleResetFilters}
+                style={{ marginTop: '12px', padding: '8px 16px', borderRadius: '9px', border: 'none', backgroundColor: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
               >
-                <RefreshCw size={14} className={loading ? 'spinner-loader' : ''} />
-                <span>Refresh</span>
+                Reset Filters
               </button>
             </div>
-
-            {/* Live Discovery Status Pill */}
-            {!loading && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px', padding: '8px 12px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', fontSize: '12px', color: '#475569', flexShrink: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: clinics.length > 0 ? '#10B981' : '#F59E0B', display: 'inline-block' }} />
-                  <span>
-                    Showing <strong>{clinics.length}</strong> live veterinary {clinics.length === 1 ? 'clinic' : 'clinics'} {cityFilter ? `in ${cityFilter}` : (locPermission === 'granted' ? `within ${distanceLimit}km of your GPS` : 'in Lahore')}
-                  </span>
-                </div>
-                {ratingFilter && (
-                  <button
-                    onClick={() => setRatingFilter('')}
-                    style={{ border: 'none', background: '#EFF6FF', color: '#1D4ED8', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
-                  >
-                    Clear rating filter to see all live listings
-                  </button>
-                )}
-              </div>
-            )}
-
+          ) : viewMode === 'cards' ? (
+            /* VIEW 1: CLEAN TYPOGRAPHIC VET CARDS (NO AI / STOCK PHOTOS) */
             <div className="clinics-cards-scroll">
-            {/* Interactive Live Map Panel */}
-            {showLiveMap && activeMapEmbedUrl && (
-              <div style={{ marginBottom: '14px', borderRadius: '12px', overflow: 'hidden', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}>
-                <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700', color: '#0F172A' }}>
-                    <MapPin size={15} color="#2563EB" />
-                    <span>{activeMapClinic.name}</span>
-                    <span style={{ fontWeight: '400', color: '#64748B', fontSize: '12px' }}>— {activeMapClinic.formattedAddress}</span>
-                  </div>
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${activeMapClinic.latitude},${activeMapClinic.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ fontSize: '12px', fontWeight: '700', color: '#2563EB', textDecoration: 'none' }}
-                  >
-                    Open Directions →
-                  </a>
-                </div>
-                <iframe
-                  title={`Live map for ${activeMapClinic.name}`}
-                  src={activeMapEmbedUrl}
-                  style={{ width: '100%', height: '220px', border: 0, display: 'block' }}
-                  loading="lazy"
-                />
-              </div>
-            )}
-
-            {errorMsg && (
-              <div style={{ padding: '12px 16px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B', fontSize: '13px', marginBottom: '14px' }}>
-                {errorMsg}
-              </div>
-            )}
-
-            {loading ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px' }}>
-                <RefreshCw size={32} className="spinner-loader" style={{ color: 'var(--color-primary)' }} />
-                <p style={{ marginTop: '14px', color: '#64748B', fontSize: '13px' }}>Discovering real local clinics...</p>
-              </div>
-            ) : clinics.length === 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px', border: '1px dashed #CBD5E1', borderRadius: '12px', backgroundColor: '#FFFFFF' }}>
-                <Activity size={36} color="#94A3B8" />
-                <p style={{ marginTop: '12px', fontSize: '14px', color: '#64748B' }}>No veterinary clinics matched your current filters.</p>
-                {(cityFilter || emergencyFilter || ratingFilter || searchTerm) && (
-                  <button
-                    onClick={handleResetFilters}
-                    style={{ marginTop: '12px', padding: '8px 16px', borderRadius: '8px', border: 'none', backgroundColor: 'var(--color-primary)', color: '#FFFFFF', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                  >
-                    Show All Live Clinics
-                  </button>
-                )}
-              </div>
-            ) : (
               <div className="clinics-results-grid">
-                {clinics.map(c => {
+                {clinics.map((c) => {
                   const saved = wishlistIds.includes(c.googlePlaceId);
-                  const directionsHref = c.latitude && c.longitude
-                    ? `https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`
-                    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.name} ${c.formattedAddress}`)}`;
+                  const directionsUrl = buildDirectionsUrl(c);
+                  const googleReviewsUrl = buildGoogleReviewsUrl(c);
+                  const hasCoords =
+                    c.latitude !== null &&
+                    c.latitude !== undefined &&
+                    c.longitude !== null &&
+                    c.longitude !== undefined;
+
                   return (
-                    <Card key={c.googlePlaceId} className="pet-card fade-in">
-                      <div className="pet-card-image-wrapper">
-                        <img 
-                          src={c.photo || 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=320'} 
-                          alt={c.name} 
-                          className="pet-card-image"
-                        />
-                        <button 
-                          className="pet-card-fav-btn" 
+                    <div key={c.googlePlaceId} className="vet-clinic-card">
+                      {/* Header: Monogram + Clinic Name + Save Button (Zero AI Images) */}
+                      <div className="vet-card-top">
+                        <div className={`vet-monogram ${c.providesEmergency ? 'emergency' : c.connected ? 'connected' : ''}`}>
+                          {getClinicInitials(c.name)}
+                        </div>
+                        <div className="vet-card-title-wrap">
+                          <h3 className="vet-card-name" title={c.name}>{c.name}</h3>
+                          <div className="vet-card-badges">
+                            {c.distance !== null && c.distance !== undefined && (
+                              <span className="vet-chip distance">
+                                {parseFloat(c.distance).toFixed(1)} km away
+                              </span>
+                            )}
+                            {c.connected && (
+                              <span className="vet-chip partner">PetLink Verified</span>
+                            )}
+                            {c.providesEmergency && (
+                              <span className="vet-chip emergency">
+                                <ShieldAlert size={11} />
+                                24/7 Emergency
+                              </span>
+                            )}
+                            {c.openNow === true && !c.providesEmergency && (
+                              <span className="vet-chip open">Open Now</span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
                           onClick={(e) => handleToggleWishlist(c.googlePlaceId, e)}
+                          title={saved ? 'Remove from saved clinics' : 'Save clinic'}
+                          style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: saved ? '#FEF2F2' : '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
                         >
-                          <Heart size={16} fill={saved ? '#EF4444' : 'none'} color={saved ? '#EF4444' : '#64748B'} />
+                          <Heart size={15} fill={saved ? '#EF4444' : 'none'} color={saved ? '#EF4444' : '#64748B'} />
                         </button>
                       </div>
 
-                      <CardContent className="pet-card-content" style={{ padding: '20px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                          <h3 className="pet-card-name" style={{ fontSize: '16px', fontWeight: '700', flex: 1 }}>{c.name}</h3>
-                          {c.connected ? (
-                            <Badge variant="success">PetLink Connected</Badge>
-                          ) : (
-                            <Badge variant="secondary">Live Directory</Badge>
-                          )}
-                        </div>
-
-                        <div className="pet-card-location" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
-                          <MapPin size={12} style={{ flexShrink: 0 }} />
+                      {/* Real Address, Phone, Hours, Website */}
+                      <div className="vet-card-meta">
+                        <div className="vet-meta-row">
+                          <MapPin size={14} />
                           <span>{c.formattedAddress}</span>
                         </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {renderStars(c.rating)}
-                            {c.rating && (
-                              <span style={{ fontSize: '12px', fontWeight: '700', color: '#475569' }}>({c.reviewCount})</span>
-                            )}
-                          </div>
-                          {c.openNow === true && (
-                            <span style={{ fontSize: '11px', fontWeight: '700', color: '#059669', backgroundColor: '#ECFDF5', padding: '2px 8px', borderRadius: '999px' }}>
-                              Open Now
-                            </span>
-                          )}
-                        </div>
-
-                        {c.distance !== null && c.distance !== undefined && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--color-primary)', fontWeight: '700', marginTop: '10px' }}>
-                            <Activity size={12} />
-                            <span>{parseFloat(c.distance).toFixed(1)} km away</span>
+                        {c.phone && (
+                          <div className="vet-meta-row">
+                            <Phone size={14} />
+                            <a
+                              href={`tel:${c.phone}`}
+                              style={{ color: '#0F172A', fontWeight: 600, textDecoration: 'none' }}
+                            >
+                              {c.phone}
+                            </a>
                           </div>
                         )}
-
-                        {c.providesEmergency && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#EF4444', backgroundColor: '#FEF2F2', padding: '4px 8px', borderRadius: '6px', marginTop: '8px', width: 'fit-content', fontWeight: '700' }}>
-                            <ShieldAlert size={12} />
-                            <span>Emergency Room Available</span>
+                        {Array.isArray(c.weekdayDescriptions) && c.weekdayDescriptions.length > 0 && (
+                          <div className="vet-meta-row">
+                            <Clock size={14} />
+                            <span>{c.weekdayDescriptions[0]}</span>
                           </div>
                         )}
-
-                        <Separator style={{ margin: '14px 0' }} />
-
-                        <div className="pet-card-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <div>
-                            {c.connected ? (
-                              <>
-                                <span style={{ fontSize: '11px', color: '#64748B', textTransform: 'uppercase', display: 'block' }}>Consultation Fee</span>
-                                <strong style={{ fontSize: '16px', color: '#0f172a' }}>{c.startingFee} PKR</strong>
-                              </>
-                            ) : (
-                              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                                {c.phone && (
-                                  <a href={`tel:${c.phone}`} style={{ color: '#334155', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: '600', textDecoration: 'none' }} title={`Call ${c.phone}`}>
-                                    <Phone size={15} />
-                                    <span>Call</span>
-                                  </a>
-                                )}
-                                {c.latitude && c.longitude && (
-                                  <button
-                                    type="button"
-                                    onClick={() => { setFocusedClinic(c); setShowLiveMap(true); }}
-                                    style={{ border: 'none', background: 'none', color: '#2563EB', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', padding: 0 }}
-                                    title="Pin on live map"
-                                  >
-                                    <MapIcon size={15} />
-                                    <span>Map</span>
-                                  </button>
-                                )}
-                                <a href={directionsHref} target="_blank" rel="noopener noreferrer" style={{ color: '#64748B', display: 'flex', alignItems: 'center' }} title="Get Directions">
-                                  <Navigation size={15} />
-                                </a>
-                                {c.website && (
-                                  <a href={c.website} target="_blank" rel="noopener noreferrer" style={{ color: '#64748B', display: 'flex', alignItems: 'center' }} title="Visit Website">
-                                    <Globe size={15} />
-                                  </a>
-                                )}
-                              </div>
-                            )}
+                        {c.website && (
+                          <div className="vet-meta-row">
+                            <Globe size={14} />
+                            <a
+                              href={c.website}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ color: '#0066CC', fontWeight: 600, textDecoration: 'none', wordBreak: 'break-all' }}
+                            >
+                              Visit Website
+                            </a>
                           </div>
+                        )}
+                      </div>
 
-                          <button 
-                            className="btn btn-primary"
-                            onClick={() => onViewDetails(c.googlePlaceId)}
-                            style={{ padding: '8px 16px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      {/* Actions: Get Directions (Map) + Google Reviews & Details + Red Pin Jump */}
+                      <div className="vet-card-actions">
+                        <a
+                          href={directionsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="vet-btn-directions"
+                        >
+                          <Navigation size={13} />
+                          <span>Get Directions</span>
+                        </a>
+
+                        <a
+                          href={googleReviewsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="vet-btn-reviews"
+                        >
+                          <span>Google Reviews</span>
+                          <ExternalLink size={12} />
+                        </a>
+
+                        {hasCoords && (
+                          <button
+                            type="button"
+                            className="vet-btn-pin"
+                            onClick={() => handleFocusOnMap(c)}
+                            title="View red pin on interactive map"
                           >
-                            <span>{c.connected ? 'View & Book' : 'Details'}</span>
-                            <Eye size={12} />
+                            <MapPin size={15} />
                           </button>
-                        </div>
-                      </CardContent>
-                    </Card>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            )}
             </div>
-          </div>
-        </div>
-      ) : (
-        /* User Appointments Tab layout */
-        <div className={`clinics-appointments-pane ${activeApptChat ? 'with-chat' : ''}`}>
-          <div>
-            <h3 style={{ fontSize: '16px', fontWeight: '700', marginBottom: '16px' }}>My Clinic Appointments</h3>
-            {appointments.length === 0 ? (
-              <div style={{ padding: '48px', border: '1px dashed #CBD5E1', borderRadius: '12px', backgroundColor: '#FFFFFF', textAlign: 'center' }}>
-                <Calendar size={32} color="#94A3B8" />
-                <p style={{ marginTop: '12px', color: '#64748B' }}>No veterinary appointments scheduled yet.</p>
+          ) : (
+            /* VIEW 2: INTERACTIVE RED-PIN MAP VIEW (HOVER RED PIN TO SEE DETAILS) */
+            <div className="vet-map-stage">
+              <div className="vet-map-hint-bar">
+                <MapPin size={13} color="#EF4444" />
+                <span>Hover any red pin to preview vet details • Click to lock</span>
               </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {appointments.map(a => (
-                  <Card key={a.id} style={{ border: '1px solid #E2E8F0' }}>
-                    <CardContent style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-                      <div>
-                        <h4 style={{ margin: '0 0 4px 0', fontSize: '15px', fontWeight: '700' }}>{a.clinicName}</h4>
-                        <p style={{ margin: 0, fontSize: '12px', color: '#64748B' }}>{a.clinicAddress}, {a.clinicCity}</p>
-                        
-                        <div style={{ display: 'flex', gap: '16px', marginTop: '10px' }}>
-                          <span style={{ fontSize: '13px' }}><strong>Pet:</strong> {a.petName}</span>
-                          <span style={{ fontSize: '13px' }}><strong>Service:</strong> {a.serviceName}</span>
-                          {a.doctorName && <span style={{ fontSize: '13px' }}><strong>Doctor:</strong> {a.doctorName}</span>}
-                        </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px', fontSize: '12px', color: '#475569' }}>
-                          <Clock size={12} />
-                          <span>{new Date(a.appointmentDate).toLocaleDateString()} at {a.appointmentTime}</span>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
-                        <Badge variant={
-                          a.status === 'Confirmed' ? 'success' :
-                          a.status === 'Pending' ? 'warning' :
-                          a.status === 'Cancelled' ? 'secondary' : 'default'
-                        }>
-                          {a.status}
-                        </Badge>
-                        <strong style={{ fontSize: '14px', color: '#0F172A' }}>{a.servicePrice || 1000} PKR</strong>
-
-                        <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                          <button 
-                            onClick={() => loadChat(a)}
-                            style={{ padding: '6px 12px', backgroundColor: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                          >
-                            <MessageSquare size={12} />
-                            <span>Message</span>
-                          </button>
-                          {['Pending', 'Confirmed'].includes(a.status) && (
-                            <button 
-                              onClick={() => handleCancelAppointment(a.id)}
-                              style={{ padding: '6px 12px', backgroundColor: '#FEF2F2', border: '1px solid #FCA5A5', color: '#EF4444', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Chat Window */}
-          {activeApptChat && (
-            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', display: 'flex', flexDirection: 'column', height: '500px' }}>
-              <div style={{ padding: '16px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '700' }}>Chat with {activeApptChat.clinicName}</h4>
-                  <small style={{ color: '#64748B' }}>Regarding appointment for {activeApptChat.petName}</small>
+              {mapLoadError ? (
+                <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', textAlign: 'center', backgroundColor: '#F8FAFC' }}>
+                  <AlertCircle size={32} color="#DC2626" />
+                  <p style={{ marginTop: '10px', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                    Interactive map tiles could not load
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cards')}
+                    style={{ marginTop: '10px', padding: '8px 16px', borderRadius: '8px', border: 'none', backgroundColor: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Back to Cards View
+                  </button>
                 </div>
-                <button onClick={() => setActiveApptChat(null)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={16} /></button>
-              </div>
+              ) : !leafletReady ? (
+                <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' }}>
+                  <RefreshCw size={26} className="spinner-loader" style={{ color: '#0066CC' }} />
+                  <p style={{ marginTop: '10px', fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>
+                    Loading interactive vet map...
+                  </p>
+                </div>
+              ) : (
+                <div ref={mapContainerRef} className="vet-leaflet-canvas" />
+              )}
 
-              <div style={{ flex: 1, padding: '16px', overflowY: 'auto', backgroundColor: '#F8FAFC', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {chatMessages.length === 0 ? (
-                  <p style={{ textAlign: 'center', color: '#94A3B8', fontSize: '12px', marginTop: '24px' }}>No messages exchanged yet.</p>
-                ) : (
-                  chatMessages.map(m => (
-                    <div key={m.id} style={{
-                      maxWidth: '70%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      fontSize: '13px',
-                      alignSelf: m.senderId === user._id ? 'flex-end' : 'flex-start',
-                      backgroundColor: m.senderId === user._id ? 'var(--color-primary)' : '#FFFFFF',
-                      color: m.senderId === user._id ? '#FFFFFF' : '#1E293B',
-                      border: m.senderId === user._id ? 'none' : '1px solid #E2E8F0'
-                    }}>
-                      <p style={{ margin: 0 }}>{m.message}</p>
-                      <small style={{ display: 'block', fontSize: '10px', textAlign: 'right', marginTop: '4px', opacity: 0.8 }}>
-                        {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </small>
+              {/* Floating Detail Card for Hovered / Selected Red Pin */}
+              {activeMapClinic && (
+                <div className="vet-map-floating-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div className={`vet-monogram ${activeMapClinic.providesEmergency ? 'emergency' : activeMapClinic.connected ? 'connected' : ''}`} style={{ width: '38px', height: '38px', fontSize: '12.5px' }}>
+                        {getClinicInitials(activeMapClinic.name)}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
+                          {activeMapClinic.name}
+                        </h4>
+                        <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748B', lineHeight: 1.3 }}>
+                          {activeMapClinic.formattedAddress}
+                        </p>
+                      </div>
                     </div>
-                  ))
-                )}
-              </div>
 
-              <div style={{ padding: '16px', borderTop: '1px solid #F1F5F9', display: 'flex', gap: '12px' }}>
-                <input 
-                  type="text" 
-                  value={newMessage} 
-                  onChange={(e) => setNewMessage(e.target.value)} 
-                  placeholder="Type a message..." 
-                  style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', outline: 'none' }}
-                />
-                <button onClick={handleSendMessage} style={{ padding: '10px 20px', backgroundColor: 'var(--color-primary)', color: '#FFFFFF', border: 'none', borderRadius: '8px', fontWeight: '700', fontSize: '13px', cursor: 'pointer' }}>
-                  Send
-                </button>
-              </div>
+                    {activeMapClinic.distance !== null && activeMapClinic.distance !== undefined && (
+                      <span className="vet-chip distance" style={{ flexShrink: 0 }}>
+                        {parseFloat(activeMapClinic.distance).toFixed(1)} km
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {activeMapClinic.phone && (
+                      <a
+                        href={`tel:${activeMapClinic.phone}`}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 700, color: '#0F172A', backgroundColor: '#F1F5F9', padding: '6px 10px', borderRadius: '8px', textDecoration: 'none' }}
+                      >
+                        <Phone size={13} />
+                        <span>{activeMapClinic.phone}</span>
+                      </a>
+                    )}
+                    <a
+                      href={buildDirectionsUrl(activeMapClinic)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="vet-btn-directions"
+                      style={{ height: '32px', flex: '0 1 auto', padding: '0 12px' }}
+                    >
+                      <Navigation size={13} />
+                      <span>Get Directions</span>
+                    </a>
+                    <a
+                      href={buildGoogleReviewsUrl(activeMapClinic)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="vet-btn-reviews"
+                      style={{ height: '32px', flex: '0 1 auto', padding: '0 12px' }}
+                    >
+                      <span>Google Reviews &amp; Details</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -505,7 +505,6 @@
 .pets-directory-list.grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: auto;
   align-items: stretch;
   align-content: start;
   gap: 16px;
@@ -555,8 +554,8 @@
   display: flex;
   flex-direction: column;
   position: relative;
-  height: 100%;
-  min-height: 0;
+  height: auto;
+  min-height: 390px;
   min-width: 0;
   box-sizing: border-box;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
@@ -566,7 +565,7 @@
 .card-body-column {
   display: flex;
   flex-direction: column;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-width: 0;
   background-color: var(--color-white);
   box-sizing: border-box;
@@ -1298,8 +1297,8 @@
     grid-auto-rows: auto;
   }
   .marketplace-pet-card {
-    min-height: 0;
-    height: 100%;
+    min-height: 380px;
+    height: auto;
   }
   .card-media-wrapper {
     height: 165px;
@@ -1323,12 +1322,157 @@
 }
 
 /* ====================================================
-   NEARBY CLINICS & SHELTER VIEWPORT-LOCKED LAYOUTS
+   FIND VET / NEARBY CLINICS REDESIGNED WORKSPACE
+   (Cards View + Interactive Red-Pin Map View)
    ==================================================== */
+.vet-finder-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.vet-finder-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  padding: 12px 16px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.vet-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vet-header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vet-header-title {
+  font-size: clamp(17px, 1.6vw, 20px);
+  font-weight: 800;
+  color: #0F172A;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.vet-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #047857;
+  background-color: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.vet-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #10B981;
+}
+
+.vet-header-subtitle {
+  font-size: 12px;
+  color: #64748B;
+  margin: 0;
+  font-weight: 500;
+}
+
+.vet-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vet-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background-color: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.vet-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: none;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.vet-mode-btn:hover {
+  color: #0F172A;
+}
+
+.vet-mode-btn.active {
+  background-color: #0066CC;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 102, 204, 0.22);
+}
+
+.vet-gps-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #CBD5E1;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.vet-gps-btn:hover {
+  border-color: #0066CC;
+  color: #0066CC;
+  background-color: #F8FAFC;
+}
+
+.vet-gps-btn.active {
+  background-color: #EFF6FF;
+  border-color: #93C5FD;
+  color: #0066CC;
+}
+
 .clinics-work-layout {
   display: grid;
   grid-template-columns: 245px minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -1338,12 +1482,15 @@
 .clinics-filter-sidebar {
   background-color: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 12px;
-  padding: 14px 16px;
+  border-radius: 14px;
+  padding: 14px;
   height: 100%;
   max-height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .clinics-results-pane {
@@ -1353,6 +1500,7 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
+  gap: 10px;
 }
 
 .clinics-cards-scroll {
@@ -1366,24 +1514,321 @@
 
 .clinics-results-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr));
   gap: 14px;
+  align-items: stretch;
   align-content: start;
 }
 
-.clinics-appointments-pane {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-  padding-bottom: 16px;
+/* Clean Typographic Vet Clinic Card (No Stock / AI Photos) */
+.vet-clinic-card {
+  background-color: #FFFFFF;
+  border: 1.5px solid #E2E8F0;
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-.clinics-appointments-pane.with-chat {
-  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+.vet-clinic-card:hover {
+  transform: translateY(-2px);
+  border-color: #93C5FD;
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.07);
+}
+
+.vet-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.vet-monogram {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%);
+  border: 1px solid #BFDBFE;
+  color: #0066CC;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.vet-monogram.emergency {
+  background: linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%);
+  border-color: #FECACA;
+  color: #DC2626;
+}
+
+.vet-monogram.connected {
+  background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
+  border-color: #A7F3D0;
+  color: #059669;
+}
+
+.vet-card-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.vet-card-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0F172A;
+  margin: 0;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.vet-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.vet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+
+.vet-chip.distance {
+  background-color: #EFF6FF;
+  color: #0066CC;
+}
+
+.vet-chip.emergency {
+  background-color: #FEF2F2;
+  color: #DC2626;
+}
+
+.vet-chip.open {
+  background-color: #ECFDF5;
+  color: #059669;
+}
+
+.vet-chip.partner {
+  background-color: #F0FDF4;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.vet-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #F1F5F9;
+  font-size: 12.5px;
+  color: #475569;
+  flex: 1;
+}
+
+.vet-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.4;
+}
+
+.vet-meta-row svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #64748B;
+}
+
+.vet-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid #F1F5F9;
+}
+
+.vet-btn-directions {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #0066CC;
+  background-color: #0066CC;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.vet-btn-directions:hover {
+  background-color: #0052A3;
+  border-color: #0052A3;
+}
+
+.vet-btn-reviews {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #CBD5E1;
+  background-color: #F8FAFC;
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.vet-btn-reviews:hover {
+  border-color: #0066CC;
+  color: #0066CC;
+  background-color: #EFF6FF;
+}
+
+.vet-btn-pin {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid #FECACA;
+  background-color: #FEF2F2;
+  color: #DC2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.vet-btn-pin:hover {
+  background-color: #DC2626;
+  color: #FFFFFF;
+}
+
+/* Interactive Red-Pin Map View */
+.vet-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid #CBD5E1;
+  background-color: #E2E8F0;
+}
+
+.vet-leaflet-canvas {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.vet-red-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.vet-red-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.35));
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: bottom center;
+}
+
+.vet-red-pin:hover,
+.vet-red-pin.active {
+  transform: scale(1.22);
+}
+
+.vet-user-gps-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: #2563EB;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.25);
+}
+
+.vet-map-tooltip.leaflet-tooltip {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.28);
+  font-family: var(--font-sans);
+  max-width: 240px;
+  white-space: normal;
+}
+
+.vet-map-tooltip.leaflet-tooltip-top::before {
+  border-top-color: #0F172A;
+}
+
+.vet-map-floating-card {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  max-width: 520px;
+  background-color: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid #CBD5E1;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.18);
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vet-map-hint-bar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background-color: rgba(15, 23, 42, 0.86);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  z-index: 450;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
 }
 
 .shelter-results-scroll {
@@ -1398,7 +1843,7 @@
 @media (max-width: 1366px) {
   .clinics-work-layout {
     grid-template-columns: 220px minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
 
   .clinics-filter-sidebar {
@@ -1407,6 +1852,10 @@
 }
 
 @media (max-width: 991px) {
+  .vet-finder-shell {
+    overflow-y: auto;
+  }
+
   .clinics-work-layout {
     grid-template-columns: 1fr;
     flex: 0 0 auto;
@@ -1425,7 +1874,8 @@
     overflow: visible;
   }
 
-  .clinics-appointments-pane.with-chat {
-    grid-template-columns: 1fr;
+  .vet-map-stage {
+    height: 440px;
+    flex: none;
   }
 }

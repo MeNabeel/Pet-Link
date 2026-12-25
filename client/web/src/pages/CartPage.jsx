@@ -1,3 +1,4 @@
+import API_URL from '@/config';
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   ShoppingCart, ArrowLeft, Trash2, Plus, Minus, 
@@ -27,6 +28,7 @@ export default function CartPage({
   const [isOrderPlaced, setIsOrderPlaced] = useState(false);
   const [orderReference, setOrderReference] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
 
   // Checkout Form State (pre-filled with current user profile if available)
   const [customerName, setCustomerName] = useState(user?.name || '');
@@ -118,24 +120,74 @@ export default function CartPage({
     setIsCheckoutOpen(true);
   };
 
-  // Confirm and Place Order
-  const handlePlaceOrder = (e) => {
+  // Confirm and Place Order (Safepay Online Card/Wallet OR Cash on Delivery)
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (selectedItems.length === 0) return;
 
     setIsSubmitting(true);
+    setCheckoutError('');
 
-    setTimeout(() => {
-      // Generate standard order reference ID
-      const refId = `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-      setOrderReference(refId);
+    try {
+      const payloadItems = selectedItems.map(item => ({
+        productId: item._id || item.id,
+        cartItemId: item.cartItemId || `${item._id || item.id}-${item.selectedVariant || 'default'}`,
+        name: item.name,
+        quantity: Math.max(1, Number(item.selectedQuantity || item.quantity || 1)),
+        selectedVariant: typeof item.selectedVariant === 'string' ? item.selectedVariant : item.selectedVariant?.name || null
+      }));
 
-      // Remove ONLY the selected checked-out items from the cart (unselected items remain!)
+      const authHeaders = { 'Content-Type': 'application/json' };
+      const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+      if (token) authHeaders['Authorization'] = `Bearer ${token}`;
+      const userId = user?._id || user?.id || localStorage.getItem('userId');
+      if (userId) authHeaders['x-requester-id'] = userId;
+
+      const shippingAddress = {
+        fullName: customerName.trim(),
+        phone: customerPhone.trim(),
+        streetAddress: customerAddress.trim(),
+        city: customerCity.trim()
+      };
+
+      const returnBaseUrl = `${window.location.origin}/#/shop`;
+
+      const res = await fetch(`${API_URL}/api/checkout/create-session`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: payloadItems,
+          paymentMethod: paymentMethod === 'card' ? 'safepay' : 'cod',
+          customerEmail: user?.email || '',
+          customerName: customerName.trim() || user?.name || '',
+          shippingAddress,
+          successUrl: returnBaseUrl,
+          cancelUrl: returnBaseUrl
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Unable to process checkout. Please try again.');
+      }
+
+      if (paymentMethod === 'card' && data.url) {
+        // Save pending selected items so Dashboard clears them on Safepay success return
+        sessionStorage.setItem('petlink_pending_checkout_items', JSON.stringify(selectedItemIds));
+        window.location.href = data.url;
+        return;
+      }
+
+      // Cash on Delivery confirmed
+      setOrderReference(data.orderReference || data.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
       clearCart(selectedItemIds);
-
       setIsSubmitting(false);
       setIsOrderPlaced(true);
-    }, 800);
+    } catch (err) {
+      console.error('CartPage checkout error:', err);
+      setCheckoutError(err.message || 'Network error during checkout.');
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -496,10 +548,16 @@ export default function CartPage({
                         onClick={() => setPaymentMethod('card')}
                       >
                         <CreditCard size={18} />
-                        <span>Card / Online Pay</span>
+                        <span>Card / Online (Safepay)</span>
                       </div>
                     </div>
                   </div>
+
+                  {checkoutError && (
+                    <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '12.5px', fontWeight: 600, marginBottom: '12px' }}>
+                      {checkoutError}
+                    </div>
+                  )}
 
                   {/* Total banner */}
                   <div className="cart-checkout-total-banner">

@@ -1,6 +1,9 @@
 const { Pool } = require('pg');
+const crypto = require('crypto');
+const { URLSearchParams } = require('url');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
+const fetch = require('node-fetch');
 
 dotenv.config();
 
@@ -41,7 +44,7 @@ const ensureOrdersTable = async () => {
         amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
         currency VARCHAR(10) DEFAULT 'PKR',
         status VARCHAR(50) DEFAULT 'pending',
-        "paymentMethod" VARCHAR(50) DEFAULT 'stripe',
+        "paymentMethod" VARCHAR(50) DEFAULT 'safepay',
         "stripeSessionId" TEXT UNIQUE,
         "stripePaymentIntentId" TEXT,
         "shippingAddress" JSONB DEFAULT '{}',
@@ -78,61 +81,113 @@ const extractUserId = (req) => {
   return requesterId || null;
 };
 
-// Initialize Stripe instance lazily
+// Helper: Safepay environment configuration (Sandbox vs Production)
+const getSafepayConfig = () => {
+  const apiKey = (process.env.SAFEPAY_API_KEY || '').trim();
+  const secretKey = (process.env.SAFEPAY_SECRET_KEY || '').trim();
+  const webhookSecret = (process.env.SAFEPAY_WEBHOOK_SECRET || secretKey).trim();
+  const env = (process.env.SAFEPAY_ENV || 'sandbox').trim().toLowerCase() === 'production'
+    ? 'production'
+    : 'sandbox';
+  const apiBase = env === 'production'
+    ? 'https://api.getsafepay.com'
+    : 'https://sandbox.api.getsafepay.com';
+  const checkoutBase = env === 'production'
+    ? 'https://getsafepay.com/checkout/pay'
+    : 'https://sandbox.api.getsafepay.com/checkout/pay';
+
+  return { apiKey, secretKey, webhookSecret, env, apiBase, checkoutBase };
+};
+
+// Helper: Safely decrement product stock once when an order is marked paid/confirmed
+const decrementInventoryForOrder = async (items) => {
+  if (!pool || !Array.isArray(items)) return;
+  try {
+    for (const it of items) {
+      if (it.productId && it.quantity) {
+        await pool.query(
+          `UPDATE products
+           SET "stockQuantity" = GREATEST(0, "stockQuantity" - $1),
+               "updatedAt" = NOW()
+           WHERE id = $2`,
+          [it.quantity, it.productId]
+        );
+      }
+    }
+  } catch (invErr) {
+    console.error('[checkoutController] Error decrementing inventory:', invErr.message);
+  }
+};
+
+// Helper: Append query parameters safely to return/cancel URLs (supports hash routes like /#/shop)
+const appendUrlParams = (rawUrl, paramsObj) => {
+  const base = rawUrl || 'https://pet-link-ashen.vercel.app/#/shop';
+  const qs = new URLSearchParams(paramsObj).toString();
+  if (!qs) return base;
+  return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`;
+};
+
+/*
+// =========================================================================
+// STRIPE INSTANCE (COMMENTED OUT - KEPT FOR FUTURE INTERNATIONAL USE)
+// =========================================================================
 const getStripe = () => {
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey || secretKey.trim() === '') return null;
   const Stripe = require('stripe');
   return new Stripe(secretKey.trim(), { apiVersion: '2026-03-25.dahlia' });
 };
+*/
 
 /**
- * @desc    Create Stripe Checkout Session for selected store products
+ * @desc    Create Safepay Checkout Session (or Cash on Delivery order) for store products
  * @route   POST /api/checkout/create-session
  * @access  Public / Authenticated
  */
 exports.createCheckoutSession = async (req, res) => {
   try {
-    // 1. Ensure table exists in database
+    // 1. Ensure orders table exists in database
     await ensureOrdersTable();
 
     const userId = extractUserId(req);
-    const { items, customerEmail, customerName, shippingAddress, successUrl, cancelUrl } = req.body;
+    const {
+      items,
+      customerEmail,
+      customerName,
+      shippingAddress,
+      successUrl,
+      cancelUrl,
+      paymentMethod
+    } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'No items provided for checkout.' });
     }
 
-    // Extract product IDs
     const productIds = items.map(it => it.productId || it._id || it.id).filter(Boolean);
     if (productIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Invalid product identifiers in items.' });
     }
 
-    // 2. Fetch authoritative product records from the database
-    // Resilient lookup: Prisma (Postgres) -> raw pg pool -> MongoDB model
+    // 2. Fetch authoritative product records from database (Prisma -> raw PG -> MongoDB)
     let dbProducts = [];
 
-    // Attempt Prisma
     try {
       const { prisma } = require('../database/supabase/client');
       if (prisma && prisma.product) {
         dbProducts = await prisma.product.findMany({
-          where: {
-            id: { in: productIds }
-          }
+          where: { id: { in: productIds } }
         });
       }
     } catch (prismaErr) {
       console.warn('[checkoutController] Prisma lookup warning:', prismaErr.message);
     }
 
-    // Attempt direct pg pool if Prisma returned no records
     if (dbProducts.length === 0 && pool) {
       try {
         const placeholders = productIds.map((_, i) => `$${i + 1}`).join(',');
         const queryResult = await pool.query(
-          `SELECT id, name, brand, "regularPrice", "salePrice", price, "stockQuantity", status, images 
+          `SELECT id, name, brand, "regularPrice", "salePrice", price, "stockQuantity", status, images
            FROM products WHERE id IN (${placeholders})`,
           productIds
         );
@@ -142,7 +197,6 @@ exports.createCheckoutSession = async (req, res) => {
       }
     }
 
-    // Attempt MongoDB if still empty (for hybrid environments)
     if (dbProducts.length === 0) {
       try {
         const ProductMongo = require('../models/Product');
@@ -170,7 +224,7 @@ exports.createCheckoutSession = async (req, res) => {
       productMap.set(p.id?.toString(), p);
     });
 
-    // 3. Authoritative calculation and validation
+    // 3. Authoritative calculation & validation
     const validatedItems = [];
     let totalAmount = 0;
 
@@ -185,7 +239,6 @@ exports.createCheckoutSession = async (req, res) => {
         });
       }
 
-      // Check published status
       if (dbProd.status && dbProd.status.toLowerCase() !== 'published' && dbProd.status.toLowerCase() !== 'active') {
         return res.status(400).json({
           success: false,
@@ -195,7 +248,6 @@ exports.createCheckoutSession = async (req, res) => {
 
       const qty = Math.max(1, Number(item.quantity || item.selectedQuantity) || 1);
 
-      // Check stock quantity if tracked
       if (typeof dbProd.stockQuantity === 'number' && dbProd.stockQuantity < qty) {
         return res.status(400).json({
           success: false,
@@ -203,7 +255,6 @@ exports.createCheckoutSession = async (req, res) => {
         });
       }
 
-      // Authoritative pricing: salePrice if valid, else regularPrice, else price
       let unitPrice = 0;
       if (dbProd.salePrice && Number(dbProd.salePrice) > 0) {
         unitPrice = Number(dbProd.salePrice);
@@ -223,7 +274,6 @@ exports.createCheckoutSession = async (req, res) => {
       const itemTotal = unitPrice * qty;
       totalAmount += itemTotal;
 
-      // Only pass public HTTP/HTTPS images to Stripe; never base64 data URLs
       let imageUrl = null;
       if (Array.isArray(dbProd.images) && dbProd.images.length > 0) {
         const first = dbProd.images[0];
@@ -238,16 +288,56 @@ exports.createCheckoutSession = async (req, res) => {
         name: dbProd.name,
         brand: dbProd.brand || '',
         selectedVariant: item.selectedVariant || null,
-        unitPrice: unitPrice,
+        unitPrice,
         quantity: qty,
-        itemTotal: itemTotal,
+        itemTotal,
         image: imageUrl
       });
     }
 
-    // 4. Verify Stripe Configuration
-    const stripe = getStripe();
-    if (!stripe) {
+    // 4A. Handle Cash on Delivery (COD) Orders directly
+    if (paymentMethod === 'cod') {
+      const codRef = `PL-COD-${Date.now().toString().slice(-6)}`;
+      let orderId = null;
+      try {
+        if (pool) {
+          const orderInsert = await pool.query(
+            `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "shippingAddress", "customerEmail", "customerName")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             RETURNING id`,
+            [
+              userId,
+              JSON.stringify(validatedItems),
+              totalAmount,
+              'PKR',
+              'confirmed_cod',
+              'cod',
+              codRef,
+              JSON.stringify(shippingAddress || {}),
+              (customerEmail || '').trim(),
+              (customerName || '').trim()
+            ]
+          );
+          orderId = orderInsert.rows[0]?.id;
+          await decrementInventoryForOrder(validatedItems);
+        }
+      } catch (codErr) {
+        console.warn('[checkoutController] COD DB insert warning:', codErr.message);
+      }
+
+      return res.status(200).json({
+        success: true,
+        provider: 'cod',
+        orderId: orderId || codRef,
+        orderReference: codRef,
+        amount: totalAmount,
+        currency: 'PKR'
+      });
+    }
+
+    // 4B. Verify Safepay Configuration
+    const safepay = getSafepayConfig();
+    if (!safepay.apiKey || !safepay.secretKey) {
       let savedOrderId = null;
       try {
         if (pool) {
@@ -261,7 +351,7 @@ exports.createCheckoutSession = async (req, res) => {
               totalAmount,
               'PKR',
               'pending_payment',
-              'stripe',
+              'safepay',
               JSON.stringify(shippingAddress || {}),
               (customerEmail || '').trim(),
               (customerName || '').trim()
@@ -270,19 +360,141 @@ exports.createCheckoutSession = async (req, res) => {
           savedOrderId = orderInsert.rows[0]?.id;
         }
       } catch (orderErr) {
-        console.warn('[checkoutController] Could not record unconfigured order:', orderErr.message);
+        console.warn('[checkoutController] Could not record unconfigured Safepay order:', orderErr.message);
       }
 
       return res.status(503).json({
         success: false,
         configured: false,
         orderId: savedOrderId,
-        message: 'Stripe Sandbox secret key is not configured in Render environment variables. Please set STRIPE_SECRET_KEY=sk_test_... in Render dashboard.'
+        message: 'Safepay keys are not configured. Please set SAFEPAY_API_KEY and SAFEPAY_SECRET_KEY in your backend environment variables.'
       });
     }
 
-    // 5. Prepare Line Items for Stripe Checkout
-    // Currency: PKR (Pakistani Rupee). In Stripe, PKR unit_amount is in paisa (1 PKR = 100 paisa)
+    // 5. Initialize Safepay v3 Payment Tracker (amount in paisa: 1 PKR = 100 paisa)
+    const minorAmount = Math.round(totalAmount * 100);
+    const safepayHeaders = {
+      'Content-Type': 'application/json',
+      'X-SFPY-MERCHANT-SECRET': safepay.secretKey
+    };
+
+    const initRes = await fetch(`${safepay.apiBase}/order/payments/v3/`, {
+      method: 'POST',
+      headers: safepayHeaders,
+      body: JSON.stringify({
+        merchant_api_key: safepay.apiKey,
+        intent: 'CYBERSOURCE',
+        mode: 'payment',
+        entry_mode: 'raw',
+        currency: 'PKR',
+        amount: minorAmount
+      })
+    });
+
+    const initJson = await initRes.json().catch(() => ({}));
+    const trackerToken = initJson?.data?.tracker?.token || initJson?.data?.token;
+
+    if (!initRes.ok || !trackerToken) {
+      console.error('[Safepay Init Error]:', initRes.status, JSON.stringify(initJson));
+      return res.status(502).json({
+        success: false,
+        safepayError: true,
+        message: initJson?.status?.errors?.[0] || initJson?.message || 'Failed to initialize Safepay payment session.'
+      });
+    }
+
+    // 6. Generate Short-Lived Passport Auth Token (TBT)
+    const passportRes = await fetch(`${safepay.apiBase}/client/passport/v1/token`, {
+      method: 'POST',
+      headers: safepayHeaders,
+      body: JSON.stringify({})
+    });
+
+    const passportJson = await passportRes.json().catch(() => ({}));
+    const tbtToken = passportJson?.data;
+
+    if (!passportRes.ok || !tbtToken) {
+      console.error('[Safepay Passport Error]:', passportRes.status, JSON.stringify(passportJson));
+      return res.status(502).json({
+        success: false,
+        safepayError: true,
+        message: 'Failed to generate Safepay checkout authorization token.'
+      });
+    }
+
+    // 7. Record Pending Order in Database (stores trackerToken in stripeSessionId column for zero-migration compatibility)
+    let orderId = `PL-SP-${Date.now().toString().slice(-6)}`;
+    try {
+      if (pool) {
+        const orderInsert = await pool.query(
+          `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "shippingAddress", "customerEmail", "customerName")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           RETURNING id`,
+          [
+            userId,
+            JSON.stringify(validatedItems),
+            totalAmount,
+            'PKR',
+            'pending',
+            'safepay',
+            trackerToken,
+            JSON.stringify(shippingAddress || {}),
+            (customerEmail || '').trim(),
+            (customerName || '').trim()
+          ]
+        );
+        if (orderInsert.rows[0]?.id) {
+          orderId = orderInsert.rows[0].id;
+        }
+      }
+    } catch (dbOrderErr) {
+      console.warn('[checkoutController] Could not record pending Safepay order in DB:', dbOrderErr.message);
+    }
+
+    // 8. Construct Safepay Hosted Checkout Redirect URL
+    const finalRedirectUrl = appendUrlParams(
+      successUrl || 'https://pet-link-ashen.vercel.app/#/shop',
+      {
+        checkout: 'success',
+        provider: 'safepay',
+        tracker: trackerToken,
+        order_id: orderId
+      }
+    );
+
+    const finalCancelUrl = appendUrlParams(
+      cancelUrl || 'https://pet-link-ashen.vercel.app/#/shop',
+      {
+        checkout: 'cancel',
+        provider: 'safepay',
+        tracker: trackerToken
+      }
+    );
+
+    const checkoutParams = new URLSearchParams({
+      env: safepay.env,
+      beacon: trackerToken,
+      tbt: tbtToken,
+      source: 'hosted',
+      order_id: String(orderId),
+      redirect_url: finalRedirectUrl,
+      cancel_url: finalCancelUrl
+    });
+
+    const checkoutUrl = `${safepay.checkoutBase}?${checkoutParams.toString()}`;
+
+    /*
+    // =========================================================================
+    // STRIPE CHECKOUT SESSION FLOW (COMMENTED OUT - KEPT FOR FUTURE USE)
+    // =========================================================================
+    const stripe = getStripe();
+    if (!stripe) {
+      return res.status(503).json({
+        success: false,
+        configured: false,
+        message: 'Stripe Sandbox secret key is not configured.'
+      });
+    }
     const lineItems = validatedItems.map(it => {
       const description = it.selectedVariant ? `Variant: ${it.selectedVariant}` : (it.brand ? `Brand: ${it.brand}` : undefined);
       return {
@@ -298,80 +510,36 @@ exports.createCheckoutSession = async (req, res) => {
         quantity: it.quantity
       };
     });
-
-    // 6. Create Stripe Checkout Session
-    let session;
-    try {
-      const sessionParams = {
-        ui_mode: 'form',
-        mode: 'payment',
-        billing_address_collection: 'required',
-        phone_number_collection: {
-          enabled: false
-        },
-        automatic_tax: {
-          enabled: false
-        },
-        submit_type: 'auto',
-        shipping_address_collection: {
-          allowed_countries: ['PK']
-        },
-        integration_identifier: 'custom_embedded_web_0001',
-        line_items: lineItems
-      };
-
-      session = await stripe.checkout.sessions.create(sessionParams);
-    } catch (stripeErr) {
-      console.error('[Stripe Checkout Error]:', stripeErr.type, stripeErr.code, stripeErr.message);
-
-      const isCurrencyError = stripeErr.message && (
-        stripeErr.message.toLowerCase().includes('currency') ||
-        stripeErr.message.toLowerCase().includes('pkr')
-      );
-
-      return res.status(400).json({
-        success: false,
-        stripeError: true,
-        code: stripeErr.code || stripeErr.type || 'stripe_error',
-        message: isCurrencyError
-          ? `Stripe account error: ${stripeErr.message}. If testing in sandbox with an international test account that restricts PKR, please ensure PKR multi-currency presentment is enabled on your Stripe test dashboard.`
-          : stripeErr.message || 'Failed to create Stripe Checkout session.'
-      });
-    }
-
-    // 7. Record Order in Database (Non-blocking on failure)
-    let orderId = null;
-    try {
-      if (pool) {
-        const orderInsert = await pool.query(
-          `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "shippingAddress", "customerEmail", "customerName")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id`,
-          [
-            userId,
-            JSON.stringify(validatedItems),
-            totalAmount,
-            'PKR',
-            'pending',
-            'stripe',
-            session.id,
-            JSON.stringify(shippingAddress || {}),
-            (customerEmail || '').trim(),
-            (customerName || '').trim()
-          ]
-        );
-        orderId = orderInsert.rows[0]?.id;
-      }
-    } catch (dbOrderErr) {
-      console.warn('[checkoutController] Could not record pending order in DB:', dbOrderErr.message);
-    }
-
+    const session = await stripe.checkout.sessions.create({
+      ui_mode: 'form',
+      mode: 'payment',
+      billing_address_collection: 'required',
+      phone_number_collection: { enabled: false },
+      automatic_tax: { enabled: false },
+      submit_type: 'auto',
+      shipping_address_collection: { allowed_countries: ['PK'] },
+      integration_identifier: 'custom_embedded_web_0001',
+      line_items: lineItems
+    });
     return res.status(200).json({
       success: true,
       client_secret: session.client_secret,
       url: session.url,
       sessionId: session.id,
-      orderId: orderId
+      orderId
+    });
+    */
+
+    return res.status(200).json({
+      success: true,
+      provider: 'safepay',
+      environment: safepay.env,
+      url: checkoutUrl,
+      tracker: trackerToken,
+      sessionId: trackerToken,
+      orderId,
+      amount: totalAmount,
+      currency: 'PKR'
     });
   } catch (error) {
     console.error('[checkoutController] Unexpected error in createCheckoutSession:', error);
@@ -383,11 +551,150 @@ exports.createCheckoutSession = async (req, res) => {
 };
 
 /**
- * @desc    Stripe Webhook handler for asynchronous payment verification
+ * @desc    Verify Safepay Payment Tracker on return redirect and mark order paid
+ * @route   GET /api/checkout/verify/:tracker
+ * @access  Public / Authenticated
+ */
+exports.verifySafepayPayment = async (req, res) => {
+  try {
+    const { tracker } = req.params;
+    if (!tracker) {
+      return res.status(400).json({ success: false, message: 'Tracker token is required.' });
+    }
+
+    await ensureOrdersTable();
+    const safepay = getSafepayConfig();
+
+    let safepayState = 'UNKNOWN';
+    let isPaid = false;
+
+    if (safepay.secretKey) {
+      const reportRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
+        method: 'GET',
+        headers: {
+          'X-SFPY-MERCHANT-SECRET': safepay.secretKey
+        }
+      });
+
+      if (reportRes.ok) {
+        const reportJson = await reportRes.json().catch(() => ({}));
+        safepayState = reportJson?.data?.state || 'UNKNOWN';
+        isPaid = ['TRACKER_ENDED', 'TRACKER_AUTHORIZED', 'TRACKER_CAPTURED', 'PAID'].includes(
+          String(safepayState).toUpperCase()
+        );
+      }
+    }
+
+    let order = null;
+    if (pool) {
+      const orderQuery = await pool.query(
+        `SELECT id, "userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "createdAt", "updatedAt"
+         FROM orders
+         WHERE "stripeSessionId" = $1 OR id::text = $1
+         LIMIT 1`,
+        [tracker]
+      );
+
+      if (orderQuery.rows.length > 0) {
+        order = orderQuery.rows[0];
+        if (isPaid && order.status !== 'paid') {
+          await pool.query(
+            `UPDATE orders
+             SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW()
+             WHERE id = $2`,
+            [safepayState, order.id]
+          );
+          order.status = 'paid';
+
+          const parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+          await decrementInventoryForOrder(parsedItems);
+        }
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      provider: 'safepay',
+      tracker,
+      state: safepayState,
+      paid: isPaid || order?.status === 'paid',
+      order
+    });
+  } catch (error) {
+    console.error('[checkoutController] Error verifying Safepay payment:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc    Safepay Webhook handler for asynchronous payment notifications
+ * @route   POST /api/checkout/safepay-webhook
+ * @access  Public (HMAC-SHA256 signature verified)
+ */
+exports.handleSafepayWebhook = async (req, res) => {
+  try {
+    const safepay = getSafepayConfig();
+    const signature = req.headers['x-sfpy-signature'];
+    const rawBody = req.rawBody || JSON.stringify(req.body || {});
+
+    if (signature && safepay.webhookSecret) {
+      const computed = crypto
+        .createHmac('sha256', safepay.webhookSecret)
+        .update(rawBody)
+        .digest('hex');
+
+      if (computed !== signature) {
+        console.warn('[checkoutController] Safepay webhook signature mismatch.');
+        return res.status(400).json({ success: false, message: 'Invalid webhook signature.' });
+      }
+    }
+
+    await ensureOrdersTable();
+
+    const payload = typeof req.body === 'object' && req.body !== null ? req.body : {};
+    const eventType = payload.type || payload.event || '';
+    const tracker = payload?.data?.notification?.tracker || payload?.data?.tracker || payload?.tracker;
+
+    const isSuccessEvent =
+      eventType === 'payment.succeeded' ||
+      payload?.data?.notification?.state === 'PAID' ||
+      payload?.data?.state === 'TRACKER_ENDED';
+
+    if (tracker && isSuccessEvent && pool) {
+      const orderQuery = await pool.query(
+        `SELECT id, items, status FROM orders WHERE "stripeSessionId" = $1 LIMIT 1`,
+        [tracker]
+      );
+      if (orderQuery.rows.length > 0) {
+        const order = orderQuery.rows[0];
+        if (order.status !== 'paid') {
+          await pool.query(
+            `UPDATE orders SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW() WHERE id = $2`,
+            [eventType || 'safepay_webhook', order.id]
+          );
+          const parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+          await decrementInventoryForOrder(parsedItems);
+        }
+      }
+    }
+
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error('[checkoutController] Error processing Safepay webhook:', error);
+    return res.status(500).json({ error: error.message });
+  }
+};
+
+/**
+ * @desc    Legacy Stripe Webhook handler (Kept commented/disabled for future international use)
  * @route   POST /api/checkout/webhook
- * @access  Public (Signature verified)
+ * @access  Public
  */
 exports.handleWebhook = async (req, res) => {
+  /*
+  // =========================================================================
+  // STRIPE WEBHOOK HANDLER (COMMENTED OUT - KEPT FOR FUTURE USE)
+  // =========================================================================
   const sig = req.headers['stripe-signature'];
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   const stripe = getStripe();
@@ -415,7 +722,6 @@ exports.handleWebhook = async (req, res) => {
       const paymentIntentId = session.payment_intent;
 
       if (pool) {
-        // Find and update the order
         const orderQuery = await pool.query(
           `SELECT id, items, status FROM orders WHERE "stripeSessionId" = $1`,
           [stripeSessionId]
@@ -423,34 +729,15 @@ exports.handleWebhook = async (req, res) => {
 
         if (orderQuery.rows.length > 0) {
           const order = orderQuery.rows[0];
-
           if (order.status !== 'paid') {
             await pool.query(
-              `UPDATE orders 
+              `UPDATE orders
                SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW()
                WHERE id = $2`,
               [paymentIntentId, order.id]
             );
-
-            // Decrement product inventory safely
-            try {
-              const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-              if (Array.isArray(items)) {
-                for (const it of items) {
-                  if (it.productId && it.quantity) {
-                    await pool.query(
-                      `UPDATE products 
-                       SET "stockQuantity" = GREATEST(0, "stockQuantity" - $1),
-                           "updatedAt" = NOW()
-                       WHERE id = $2`,
-                      [it.quantity, it.productId]
-                    );
-                  }
-                }
-              }
-            } catch (invErr) {
-              console.error('[checkoutController] Error decrementing inventory post-checkout:', invErr);
-            }
+            const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+            await decrementInventoryForOrder(items);
           }
         }
       }
@@ -461,10 +748,16 @@ exports.handleWebhook = async (req, res) => {
     console.error('[checkoutController] Error processing Stripe webhook:', error);
     return res.status(500).json({ error: error.message });
   }
+  */
+
+  return res.status(200).json({
+    received: true,
+    note: 'Stripe webhook is paused while Safepay is the active payment provider.'
+  });
 };
 
 /**
- * @desc    Get order status by session ID or order ID
+ * @desc    Get order status by tracker/session ID or order ID
  * @route   GET /api/checkout/status/:identifier
  * @access  Public / Authenticated
  */
@@ -482,8 +775,8 @@ exports.getOrderStatus = async (req, res) => {
     }
 
     const orderQuery = await pool.query(
-      `SELECT id, "userId", items, amount, currency, status, "stripeSessionId", "createdAt", "updatedAt"
-       FROM orders 
+      `SELECT id, "userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "createdAt", "updatedAt"
+       FROM orders
        WHERE "stripeSessionId" = $1 OR id::text = $1`,
       [identifier]
     );

@@ -128,15 +128,73 @@ export default function CartDrawer({
     }, 0);
   }, [selectedItems]);
 
-  // Handle proceeding to embedded checkout
-  const handleProceedToCheckout = () => {
+  // Handle proceeding to Safepay Hosted Checkout (Pakistan - PKR Visa/Mastercard/Raast)
+  const handleProceedToCheckout = async () => {
+    if (selectedItems.length === 0) return;
+    setErrorMessage(null);
+    setIsCheckingOut(true);
+
+    try {
+      const payloadItems = selectedItems.map(item => ({
+        productId: item._id || item.id,
+        cartItemId: item.cartItemId || `${item._id || item.id}-${item.selectedVariant || 'default'}`,
+        name: item.name,
+        quantity: Math.max(1, Number(item.selectedQuantity || item.quantity || 1)),
+        selectedVariant: typeof item.selectedVariant === 'string' ? item.selectedVariant : item.selectedVariant?.name || null
+      }));
+
+      const selectedItemKeys = selectedItems.map(item => item.cartItemId || item._id || item.id);
+      sessionStorage.setItem('petlink_pending_checkout_items', JSON.stringify(selectedItemKeys));
+
+      const authHeaders = { 'Content-Type': 'application/json' };
+      const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+      if (token) {
+        authHeaders['Authorization'] = `Bearer ${token}`;
+      }
+      const userId = user?._id || user?.id || localStorage.getItem('userId');
+      if (userId) {
+        authHeaders['x-requester-id'] = userId;
+      }
+
+      const returnBaseUrl = `${window.location.origin}/#/shop`;
+      const response = await fetch(`${API_URL}/api/checkout/create-session`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: payloadItems,
+          paymentMethod: 'safepay',
+          customerEmail: user?.email || '',
+          customerName: user?.name || '',
+          successUrl: returnBaseUrl,
+          cancelUrl: returnBaseUrl
+        })
+      });
+
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.url) {
+        throw new Error(json.message || 'Failed to initialize Safepay payment session.');
+      }
+
+      // Redirect to Safepay Hosted Checkout page
+      window.location.href = json.url;
+    } catch (err) {
+      console.error('Safepay checkout error:', err);
+      setIsCheckingOut(false);
+      setErrorMessage(err.message || 'Connection error while communicating with Safepay checkout server.');
+    }
+  };
+
+  /*
+  // =========================================================================
+  // STRIPE DAHLIA EMBEDDED CHECKOUT (COMMENTED OUT - KEPT FOR FUTURE USE)
+  // =========================================================================
+  const handleProceedToStripeCheckout = () => {
     if (selectedItems.length === 0) return;
     setErrorMessage(null);
     setIsCheckingOut(true);
     setShowEmbeddedCheckout(true);
   };
 
-  // Mount Stripe Dahlia Embedded Form when entering embedded checkout
   useEffect(() => {
     if (!showEmbeddedCheckout) return;
 
@@ -157,17 +215,11 @@ export default function CartDrawer({
         const selectedItemKeys = selectedItems.map(item => item.cartItemId || item._id || item.id);
         sessionStorage.setItem('petlink_pending_checkout_items', JSON.stringify(selectedItemKeys));
 
-        const authHeaders = {
-          'Content-Type': 'application/json'
-        };
+        const authHeaders = { 'Content-Type': 'application/json' };
         const token = localStorage.getItem('token') || localStorage.getItem('authToken');
-        if (token) {
-          authHeaders['Authorization'] = `Bearer ${token}`;
-        }
+        if (token) authHeaders['Authorization'] = `Bearer ${token}`;
         const userId = user?._id || user?.id || localStorage.getItem('userId');
-        if (userId) {
-          authHeaders['x-requester-id'] = userId;
-        }
+        if (userId) authHeaders['x-requester-id'] = userId;
 
         const clientSecret = fetch(`${API_URL}/api/checkout/create-session`, {
           method: 'POST',
@@ -194,19 +246,19 @@ export default function CartDrawer({
         const stripe = window.Stripe(publishableKey);
 
         const appearance = {
-          "theme": "stripe",
-          "labels": "auto",
-          "inputs": "spaced",
-          "variables": {
-            "borderRadius": "4px",
-            "colorBackground": "#ffffff",
-            "colorDanger": "#df1b41",
-            "colorPrimary": "#0570de",
-            "colorSuccess": "#00c853",
-            "colorText": "#30313d",
-            "fontFamily": "default",
-            "fontSizeBase": "16px",
-            "spacingUnit": "4px"
+          theme: 'stripe',
+          labels: 'auto',
+          inputs: 'spaced',
+          variables: {
+            borderRadius: '4px',
+            colorBackground: '#ffffff',
+            colorDanger: '#df1b41',
+            colorPrimary: '#0570de',
+            colorSuccess: '#00c853',
+            colorText: '#30313d',
+            fontFamily: 'default',
+            fontSizeBase: '16px',
+            spacingUnit: '4px'
           }
         };
 
@@ -223,10 +275,7 @@ export default function CartDrawer({
           if (loadActionsResult.type === 'success' && !isCancelled) {
             form.on('confirm', async (event) => {
               try {
-                await loadActionsResult.actions.confirm({ 
-                  formConfirmEvent: event,
-                  returnUrl 
-                });
+                await loadActionsResult.actions.confirm({ formConfirmEvent: event, returnUrl });
               } catch (error) {
                 console.error('Payment confirmation error:', error);
                 setErrorMessage(error.message || 'Payment confirmation failed.');
@@ -250,12 +299,11 @@ export default function CartDrawer({
     return () => {
       isCancelled = true;
       if (formInstance && typeof formInstance.unmount === 'function') {
-        try {
-          formInstance.unmount();
-        } catch { }
+        try { formInstance.unmount(); } catch {}
       }
     };
   }, [showEmbeddedCheckout]);
+  */
 
   const handleOpenProduct = (productId) => {
     if (onViewProductDetails) {
@@ -552,7 +600,7 @@ export default function CartDrawer({
 
               <div className="cart-drawer-trust-badge">
                 <ShieldCheck size={14} />
-                <span>Powered by Stripe • 256-bit Encrypted Checkout</span>
+                <span>Powered by Safepay Pakistan • Visa, Mastercard &amp; Raast</span>
               </div>
             </footer>
           </>

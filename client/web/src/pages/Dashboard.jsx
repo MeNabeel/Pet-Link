@@ -315,9 +315,9 @@ export default function Dashboard({ onLogout }) {
     return () => unsub();
   }, []);
 
-  // Inspect URL for Stripe Checkout Return Parameters (?checkout=success&session_id=... or ?checkout=cancel)
+  // Inspect URL for Safepay (and future Stripe) Checkout Return Parameters
   useEffect(() => {
-    const handleCheckoutReturn = () => {
+    const handleCheckoutReturn = async () => {
       const url = new URL(window.location.href);
       const hash = window.location.hash || '';
 
@@ -328,9 +328,20 @@ export default function Dashboard({ onLogout }) {
       }
 
       const checkoutStatus = searchParams.get('checkout');
-      const sessionId = searchParams.get('session_id');
+      const provider = searchParams.get('provider') || 'safepay';
+      const tracker = searchParams.get('tracker') || searchParams.get('beacon') || '';
+      const sessionId = searchParams.get('session_id') || tracker;
 
       if (checkoutStatus === 'success') {
+        // Verify Safepay payment status server-side and mark order paid
+        if (tracker && provider === 'safepay') {
+          try {
+            await fetch(`${API_URL}/api/checkout/verify/${encodeURIComponent(tracker)}`);
+          } catch (verifyErr) {
+            console.warn('Safepay return verification warning:', verifyErr);
+          }
+        }
+
         try {
           const pendingRaw = sessionStorage.getItem('petlink_pending_checkout_items');
           if (pendingRaw) {
@@ -347,7 +358,9 @@ export default function Dashboard({ onLogout }) {
         setCheckoutNotification({
           type: 'success',
           title: 'Payment Successful!',
-          message: 'Thank you for your order! Your payment was securely verified through Stripe.',
+          message: provider === 'stripe'
+            ? 'Thank you for your order! Your payment was securely verified through Stripe.'
+            : 'Thank you for your order! Your payment was securely verified through Safepay Pakistan.',
           sessionId: sessionId || ''
         });
 

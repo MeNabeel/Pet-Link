@@ -663,27 +663,42 @@ export default function ClinicsServices({ user }) {
           )}
 
           {loading ? (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-              <RefreshCw size={28} className="spinner-loader" style={{ color: '#0066CC' }} />
-              <p style={{ marginTop: '12px', color: '#64748B', fontSize: '13px', fontWeight: 600 }}>
-                Finding veterinary clinics {locationSummary}...
-              </p>
+            <div className="vet-pin-loader-stage" role="status" aria-live="polite">
+              <div className="vet-pin-loader-visual">
+                <svg className="vet-pin-loader-svg" viewBox="0 0 36 46" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <path
+                    className="vet-pin-loader-path"
+                    d="M18 1C8.6 1 1 8.6 1 18c0 12.2 17 26.5 17 26.5S35 30.2 35 18C35 8.6 27.4 1 18 1z"
+                    stroke="#FFFFFF"
+                    strokeWidth="2"
+                  />
+                  <circle cx="18" cy="17.5" r="6" fill="#FFFFFF" />
+                </svg>
+                <div className="vet-pin-loader-shadow" />
+                <div className="vet-pin-loader-ripple" />
+              </div>
+              <p className="vet-pin-loader-title">Locating nearby veterinary clinics...</p>
+              <p className="vet-pin-loader-sub">Scanning live clinics {locationSummary}</p>
+              <div className="vet-pin-skeleton-row" aria-hidden="true">
+                <div className="vet-pin-skeleton-card" />
+                <div className="vet-pin-skeleton-card" />
+                <div className="vet-pin-skeleton-card" />
+              </div>
             </div>
           ) : clinics.length === 0 ? (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', border: '1px dashed #CBD5E1', borderRadius: '14px', backgroundColor: '#FFFFFF', padding: '32px' }}>
-              <Stethoscope size={34} color="#94A3B8" />
-              <p style={{ marginTop: '10px', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                No veterinary clinics matched your filters
-              </p>
-              <p style={{ marginTop: '4px', fontSize: '12.5px', color: '#64748B' }}>
-                Try increasing the radius or choosing a nearby city.
-              </p>
+            <div className="petlink-empty-state">
+              <div className="petlink-empty-icon-badge">
+                <Stethoscope size={26} />
+              </div>
+              <h4>No veterinary clinics found</h4>
+              <p>No clinics match your current filter settings {locationSummary}. Reset filters or widen the radius to discover nearby vets.</p>
               <button
                 type="button"
+                className="empty-reset-btn"
                 onClick={handleResetFilters}
-                style={{ marginTop: '12px', padding: '8px 16px', borderRadius: '9px', border: 'none', backgroundColor: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
               >
-                Reset Filters
+                <RefreshCw size={14} />
+                <span>Reset Filters</span>
               </button>
             </div>
           ) : viewMode === 'cards' ? (

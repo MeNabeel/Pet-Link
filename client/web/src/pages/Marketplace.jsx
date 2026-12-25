@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Search, Heart, Bookmark, Eye, MapPin, Sparkles, AlertTriangle, 
   RefreshCw, LayoutGrid, List, SlidersHorizontal, Filter, ShieldCheck, 
-  User, Calendar, Smile, ShieldAlert, X
+  User, Calendar, ShieldAlert, X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -535,23 +535,28 @@ export default function Marketplace({ user, onViewDetails, onOpenChat, onEditPet
               </button>
             </div>
           ) : displayedPets.length === 0 ? (
-            <div className="marketplace-empty-state">
-              <Smile size={48} className="empty-icon" />
+            <div className="marketplace-empty-state petlink-empty-state">
+              <div className="petlink-empty-icon-badge">
+                <Search size={26} />
+              </div>
               <h4 className="empty-title">
-                {activeFilterTab === 'favorites' 
-                  ? 'No favorite companions found' 
-                  : activeFilterTab === 'saved' 
-                  ? 'No saved companions found' 
-                  : 'No listings found'}
+                {activeFilterTab === 'favorites'
+                  ? 'No favorite companions found'
+                  : activeFilterTab === 'saved'
+                  ? 'No saved companions found'
+                  : 'No pets match your filters'}
               </h4>
               <p className="empty-desc">
                 {activeFilterTab === 'favorites'
-                  ? 'Click the heart icon on any pet listing to save it to your favorites.'
+                  ? 'Tap the heart icon on any pet listing to save it to your favorites.'
                   : activeFilterTab === 'saved'
-                  ? 'Click the bookmark icon on any pet listing to save it for later.'
-                  : 'No furry friends match your filter settings. Reset filters to load available marketplace pets.'}
+                  ? 'Tap the bookmark icon on any pet listing to save it for later.'
+                  : 'No companions match the selected filter criteria. Clear your filters to browse all available pets.'}
               </p>
-              <button className="empty-reset-btn" onClick={handleResetFilters}>Reset Filters</button>
+              <button type="button" className="empty-reset-btn" onClick={handleResetFilters}>
+                <RefreshCw size={14} />
+                <span>Reset Filters</span>
+              </button>
             </div>
           ) : (
             <div className={`pets-directory-list ${viewMode}`}>

@@ -165,10 +165,28 @@ export default function ShelterServices({ user, onViewDetails }) {
           <p style={{ marginTop: '16px', color: '#64748B', fontWeight: 600 }}>Discovering matching shelters in your city...</p>
         </div>
       ) : shelters.length === 0 ? (
-        <div className="market-empty-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '64px', color: '#64748B', backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px' }}>
-          <Building2 size={48} color="#94A3B8" />
-          <p style={{ marginTop: '16px', fontSize: '16px', fontWeight: '700', color: '#111827' }}>No shelters matching your filters found.</p>
-          <p style={{ marginTop: '4px', fontSize: '13.5px', color: '#64748B' }}>Try adjusting your search query, city, or price filters.</p>
+        <div className="petlink-empty-state">
+          <div className="petlink-empty-icon-badge">
+            <Building2 size={26} />
+          </div>
+          <h4>No shelters match your filters</h4>
+          <p>Try adjusting your search query, city, animal type, or maximum daily rate.</p>
+          {(searchTerm || cityFilter || speciesFilter || pickupFilter || maxPrice < 10000) && (
+            <button
+              type="button"
+              className="empty-reset-btn"
+              onClick={() => {
+                setSearchTerm('');
+                setCityFilter('');
+                setSpeciesFilter('');
+                setPickupFilter(false);
+                setMaxPrice(10000);
+              }}
+            >
+              <RefreshCw size={14} />
+              <span>Reset Filters</span>
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

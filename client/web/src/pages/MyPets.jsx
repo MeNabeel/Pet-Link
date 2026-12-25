@@ -121,10 +121,25 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
       ) : (
         <>
           {filteredPets.length === 0 ? (
-            <div className="pet-empty-container">
-              <Sparkles size={48} color="var(--color-muted)" />
-              <h4 className="pet-empty-title">No companions found</h4>
-              <span className="pet-empty-subtitle">Get started by clicking the "Add Pet" button above.</span>
+            <div className="petlink-empty-state">
+              <div className="petlink-empty-icon-badge">
+                {searchQuery.trim() ? <Search size={26} /> : <Sparkles size={26} />}
+              </div>
+              <h4>{searchQuery.trim() ? 'No companions match your search' : 'No companions added yet'}</h4>
+              <p>
+                {searchQuery.trim()
+                  ? `No pets found for "${searchQuery}". Try a different name or clear the search.`
+                  : 'Get started by clicking the "+" button above to register your first pet.'}
+              </p>
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  className="empty-reset-btn"
+                  onClick={() => setSearchQuery('')}
+                >
+                  Clear Search
+                </button>
+              )}
             </div>
           ) : (
             <div className="pets-grid">

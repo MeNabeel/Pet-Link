@@ -549,10 +549,26 @@ export default function StorePage({
                 })}
 
                 {filteredProducts.length === 0 && (
-                  <div className="store-empty-state">
-                    <Package size={48} color="var(--color-muted)" />
-                    <h4>No Store Products Found</h4>
-                    <p>Try modifying your search keywords or category filters.</p>
+                  <div className="store-empty-state petlink-empty-state" style={{ gridColumn: '1 / -1' }}>
+                    <div className="petlink-empty-icon-badge">
+                      <Package size={26} />
+                    </div>
+                    <h4>No store products match your filters</h4>
+                    <p>Try adjusting your search keywords, category, pet species, or price range.</p>
+                    {(search || selectedCategory !== 'all' || selectedPetType !== 'all' || priceRange !== 'all') && (
+                      <button
+                        type="button"
+                        className="empty-reset-btn"
+                        onClick={() => {
+                          setSearch('');
+                          setSelectedCategory('all');
+                          setSelectedPetType('all');
+                          setPriceRange('all');
+                        }}
+                      >
+                        Reset Filters
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

@@ -1112,7 +1112,7 @@ export default function Dashboard({ onLogout }) {
         </aside>
 
         {/* Content Area */}
-        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''} ${activeTab === 'overview' ? 'overview-mode' : ''}`}>
+        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''} ${activeTab === 'overview' ? 'overview-mode' : ''} ${activeTab === 'profile' ? 'profile-mode' : ''}`}>
           {activeTab === 'overview' && (
             <>
               {/* ROW 1: REDESIGNED SOFT LIGHT-BLUE WELCOME HERO CARD WITH ACETERNITY BEAMS & ENCRYPTED TEXT */}

@@ -671,7 +671,8 @@
   flex-direction: column;
 }
 
-.dash-content.overview-mode {
+.dash-content.overview-mode,
+.dash-content.profile-mode {
   overflow: hidden;
 }
 
@@ -1802,6 +1803,11 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 12px;
+  }
+
+  .dash-content.profile-mode {
+    overflow: hidden;
+    padding: 8px 10px;
   }
 
   .dash-main-3col-grid {

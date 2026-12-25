@@ -3,7 +3,8 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { 
   Settings, ShoppingBag, LogOut, ChevronRight, Mail, Phone, Camera, MapPin, 
   Calendar, BadgeCheck, PawPrint, Heart, Bookmark, Bell, Shield,
-  ShieldCheck, HeartHandshake, Sliders, LifeBuoy, X, Eye, Sparkles, Trash2
+  ShieldCheck, HeartHandshake, Sliders, LifeBuoy, X, Eye, Sparkles, Trash2,
+  Package, Truck, CheckCircle2, Clock
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import PetImage from '../components/PetImage';
@@ -16,22 +17,26 @@ export default function Profile({
   onLogout, 
   onUpdateUser, 
   onNavigateToAddresses,
+  onNavigateToNotifications,
+  onNavigateToPrivacy,
   onViewPetDetails
 }) {
   const profileInputRef = useRef(null);
 
-  // Favorites, Saved & Registered Data State
+  // Favorites, Saved, Registered Pets & Orders Data State
   const [favoritesList, setFavoritesList] = useState([]);
   const [savedList, setSavedList] = useState([]);
   const [registeredPetsList, setRegisteredPetsList] = useState([]);
+  const [ordersList, setOrdersList] = useState([]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
 
-  // Active Overlay Modal ('none' | 'favorites' | 'saved' | 'pets')
+  // Active Overlay Modal ('none' | 'favorites' | 'saved' | 'pets' | 'orders')
   const [activeModal, setActiveModal] = useState('none');
   const [quickViewPet, setQuickViewPet] = useState(null);
 
   const userId = user && (user._id || user.id);
+  const userEmail = user?.email || '';
 
   // Fetch User Favorites, Saved Items & Registered Pets
   const loadUserData = useCallback(async () => {
@@ -97,13 +102,33 @@ export default function Profile({
         console.error('Error fetching user registered pets:', err);
         setRegisteredPetsList([]);
       }
+
+      // 4. Fetch User Orders Dynamically (Safepay + COD)
+      try {
+        const headers = { 'x-requester-id': userId };
+        const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const ordersRes = await fetch(
+          `${API_URL}/api/checkout/orders/user${userEmail ? `?email=${encodeURIComponent(userEmail)}` : ''}`,
+          { headers }
+        );
+        if (ordersRes.ok) {
+          const ordersData = await ordersRes.json();
+          setOrdersList(Array.isArray(ordersData.orders) ? ordersData.orders : []);
+        } else {
+          setOrdersList([]);
+        }
+      } catch (err) {
+        console.error('Error fetching user orders:', err);
+        setOrdersList([]);
+      }
     } catch (err) {
       console.error('Error fetching user profile stats data:', err);
     } finally {
       setLoadingItems(false);
       setInitialLoading(false);
     }
-  }, [userId]);
+  }, [userId, userEmail]);
 
   useEffect(() => {
     loadUserData();
@@ -196,6 +221,97 @@ export default function Profile({
     month: 'short',
     year: 'numeric'
   }) : 'May 2024';
+
+  const getOrderStepIndex = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s === 'delivered' || s === 'completed') return 3;
+    if (s === 'shipped' || s === 'dispatched' || s === 'in_transit') return 2;
+    if (s === 'paid' || s === 'confirmed_cod' || s === 'confirmed' || s === 'processing') return 1;
+    return 0;
+  };
+
+  const getOrderStatusLabel = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s === 'paid') return { text: 'Paid', bg: '#ECFDF5', color: '#059669' };
+    if (s === 'confirmed_cod') return { text: 'Confirmed (COD)', bg: '#EFF6FF', color: '#0066CC' };
+    if (s === 'shipped' || s === 'dispatched') return { text: 'Shipped', bg: '#F5F3FF', color: '#7C3AED' };
+    if (s === 'delivered' || s === 'completed') return { text: 'Delivered', bg: '#DCFCE7', color: '#15803D' };
+    if (s === 'cancelled') return { text: 'Cancelled', bg: '#FEF2F2', color: '#DC2626' };
+    return { text: 'Pending Payment', bg: '#FFFBEB', color: '#B45309' };
+  };
+
+  if (initialLoading) {
+    return (
+      <div className="profile-container">
+        <div className="profile-card-wrapper">
+          {/* Header Skeleton */}
+          <div className="profile-horizontal-header-card">
+            <div className="profile-header-left">
+              <Skeleton width="56px" height="56px" style={{ borderRadius: '50%', flexShrink: 0 }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+                <Skeleton width="150px" height="18px" style={{ borderRadius: '6px' }} />
+                <Skeleton width="110px" height="12px" style={{ borderRadius: '4px' }} />
+              </div>
+            </div>
+            <div className="profile-header-middle" style={{ gap: '8px' }}>
+              <Skeleton width="180px" height="12px" style={{ borderRadius: '4px' }} />
+              <Skeleton width="140px" height="12px" style={{ borderRadius: '4px' }} />
+              <Skeleton width="160px" height="12px" style={{ borderRadius: '4px' }} />
+            </div>
+            <Skeleton width="140px" height="48px" style={{ borderRadius: '12px' }} />
+          </div>
+
+          {/* Stats Skeleton */}
+          <div className="profile-stats-grid">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="profile-stat-card">
+                <Skeleton width="32px" height="32px" style={{ borderRadius: '8px', flexShrink: 0 }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', flex: 1 }}>
+                  <Skeleton width="80px" height="10px" style={{ borderRadius: '4px' }} />
+                  <Skeleton width="34px" height="16px" style={{ borderRadius: '4px' }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Two Main Cards Skeleton */}
+          <div className="profile-two-cards-grid">
+            <div className="profile-large-card" style={{ gap: '10px' }}>
+              <Skeleton width="170px" height="16px" style={{ borderRadius: '5px' }} />
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '4px 0' }}>
+                  <Skeleton width="30px" height="30px" style={{ borderRadius: '8px', flexShrink: 0 }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+                    <Skeleton width="130px" height="13px" style={{ borderRadius: '4px' }} />
+                    <Skeleton width="180px" height="10px" style={{ borderRadius: '4px' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="profile-large-card" style={{ gap: '10px' }}>
+              <Skeleton width="130px" height="16px" style={{ borderRadius: '5px' }} />
+              <div className="profile-quick-actions-grid">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} width="100%" height="52px" style={{ borderRadius: '10px' }} />
+                ))}
+              </div>
+              <Skeleton width="100%" height="40px" style={{ borderRadius: '10px', marginTop: 'auto' }} />
+            </div>
+          </div>
+
+          {/* Trust Bar Skeleton */}
+          <div className="profile-trust-card">
+            <Skeleton width="200px" height="14px" style={{ borderRadius: '4px' }} />
+            <div className="profile-trust-grid">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} width="100%" height="44px" style={{ borderRadius: '10px' }} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="profile-container">
@@ -290,17 +406,18 @@ export default function Profile({
             </div>
             <div className="profile-stat-info">
               <span className="profile-stat-label">REGISTERED PETS</span>
-              <span className="profile-stat-value">{initialLoading ? '...' : registeredPetsList.length}</span>
+              <span className="profile-stat-value">{registeredPetsList.length}</span>
             </div>
           </div>
 
-          <div className="profile-stat-card">
+          {/* DYNAMIC ORDERS TRACKED STAT CARD */}
+          <div className="profile-stat-card clickable" onClick={() => setActiveModal('orders')}>
             <div className="profile-stat-icon-box" style={{ backgroundColor: 'rgba(22, 163, 74, 0.08)', color: '#16A34A' }}>
               <ShoppingBag size={18} />
             </div>
             <div className="profile-stat-info">
               <span className="profile-stat-label">ORDERS TRACKED</span>
-              <span className="profile-stat-value">0</span>
+              <span className="profile-stat-value">{ordersList.length}</span>
             </div>
           </div>
 
@@ -311,7 +428,7 @@ export default function Profile({
             </div>
             <div className="profile-stat-info">
               <span className="profile-stat-label">FAVORITES</span>
-              <span className="profile-stat-value">{initialLoading ? '...' : favoritesList.length}</span>
+              <span className="profile-stat-value">{favoritesList.length}</span>
             </div>
           </div>
 
@@ -322,7 +439,7 @@ export default function Profile({
             </div>
             <div className="profile-stat-info">
               <span className="profile-stat-label">SAVED ITEMS</span>
-              <span className="profile-stat-value">{initialLoading ? '...' : savedList.length}</span>
+              <span className="profile-stat-value">{savedList.length}</span>
             </div>
           </div>
         </div>
@@ -364,7 +481,7 @@ export default function Profile({
                 <ChevronRight size={16} color="var(--color-muted)" />
               </div>
 
-              <div className="profile-pref-item" onClick={() => handleMenuClick('Notification Preferences')}>
+              <div className="profile-pref-item" onClick={onNavigateToNotifications || (() => handleMenuClick('Notification Preferences'))}>
                 <div className="profile-pref-left">
                   <div className="profile-pref-icon-box" style={{ backgroundColor: 'rgba(234, 179, 8, 0.08)', color: '#EAB308' }}>
                     <Bell size={18} />
@@ -377,7 +494,7 @@ export default function Profile({
                 <ChevronRight size={16} color="var(--color-muted)" />
               </div>
 
-              <div className="profile-pref-item" onClick={() => handleMenuClick('Privacy & Security')}>
+              <div className="profile-pref-item" onClick={onNavigateToPrivacy || (() => handleMenuClick('Privacy & Security'))}>
                 <div className="profile-pref-left">
                   <div className="profile-pref-icon-box" style={{ backgroundColor: 'rgba(139, 92, 246, 0.08)', color: '#8B5CF6' }}>
                     <Shield size={18} />
@@ -400,13 +517,13 @@ export default function Profile({
             </div>
 
             <div className="profile-quick-actions-grid">
-              <div className="profile-quick-action-card" onClick={() => handleMenuClick('My Orders')}>
+              <div className="profile-quick-action-card" onClick={() => setActiveModal('orders')}>
                 <div className="profile-quick-icon-box" style={{ backgroundColor: 'rgba(22, 163, 74, 0.08)', color: '#16A34A' }}>
                   <ShoppingBag size={17} />
                 </div>
                 <div className="profile-quick-text-group">
                   <span className="profile-quick-title">My Orders</span>
-                  <span className="profile-quick-desc">View order history</span>
+                  <span className="profile-quick-desc">Track orders ({ordersList.length})</span>
                 </div>
               </div>
 
@@ -518,13 +635,18 @@ export default function Profile({
 
       </div>
 
-      {/* FAVORITES, SAVED OR REGISTERED PETS OVERLAY MODAL */}
+      {/* FAVORITES, SAVED, REGISTERED PETS OR DYNAMIC ORDERS OVERLAY MODAL */}
       {activeModal !== 'none' && (
         <div className="pet-details-drawer-overlay" onClick={() => setActiveModal('none')}>
           <div className="pet-details-drawer" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '780px', maxHeight: '85vh' }}>
             <div className="pet-drawer-header">
               <h3 className="pet-drawer-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {activeModal === 'favorites' ? (
+                {activeModal === 'orders' ? (
+                  <>
+                    <ShoppingBag size={20} color="#16A34A" />
+                    <span>My Orders &amp; Tracking ({ordersList.length})</span>
+                  </>
+                ) : activeModal === 'favorites' ? (
                   <>
                     <Heart size={20} color="#EF4444" fill="#EF4444" />
                     <span>My Favorite Companions ({favoritesList.length})</span>
@@ -547,7 +669,91 @@ export default function Profile({
             </div>
 
             <div className="profile-items-scroll-grid">
-              {loadingItems ? (
+              {activeModal === 'orders' ? (
+                loadingItems ? (
+                  <div className="profile-orders-list">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="profile-order-card">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+                          <Skeleton width="160px" height="16px" style={{ borderRadius: '4px' }} />
+                          <Skeleton width="80px" height="22px" style={{ borderRadius: '999px' }} />
+                        </div>
+                        <Skeleton width="100%" height="12px" style={{ borderRadius: '4px', marginBottom: '8px' }} />
+                        <Skeleton width="70%" height="12px" style={{ borderRadius: '4px' }} />
+                      </div>
+                    ))}
+                  </div>
+                ) : ordersList.length === 0 ? (
+                  <div className="petlink-empty-state" style={{ minHeight: '200px' }}>
+                    <div className="petlink-empty-icon-badge">
+                      <Package size={24} />
+                    </div>
+                    <h4>No store orders yet</h4>
+                    <p>Orders you place via Safepay or Cash on Delivery will appear here with live tracking.</p>
+                  </div>
+                ) : (
+                  <div className="profile-orders-list">
+                    {ordersList.map((order) => {
+                      const badge = getOrderStatusLabel(order.status);
+                      const stepIdx = getOrderStepIndex(order.status);
+                      const steps = ['Placed', 'Confirmed', 'Shipped', 'Delivered'];
+                      const itemsArr = Array.isArray(order.items) ? order.items : [];
+                      return (
+                        <div key={order.id} className="profile-order-card">
+                          <div className="profile-order-top">
+                            <div>
+                              <span className="profile-order-id">
+                                Order #{String(order.referenceId || order.id).slice(-8).toUpperCase()}
+                              </span>
+                              <span className="profile-order-meta">
+                                <Clock size={11} />
+                                {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
+                                {' • '}
+                                {order.paymentMethod === 'cod' ? 'Cash on Delivery' : (order.paymentMethod === 'safepay' ? 'Safepay Pakistan' : 'Online Card')}
+                              </span>
+                            </div>
+                            <span
+                              className="profile-order-status-pill"
+                              style={{ backgroundColor: badge.bg, color: badge.color }}
+                            >
+                              {badge.text}
+                            </span>
+                          </div>
+
+                          {/* 4-Step Visual Order Progress Bar */}
+                          <div className="order-track-steps">
+                            {steps.map((label, i) => (
+                              <div key={label} className={`order-track-step ${i <= stepIdx ? 'done' : ''}`}>
+                                <div className="order-track-dot">
+                                  {i <= stepIdx ? <CheckCircle2 size={12} /> : <Truck size={11} />}
+                                </div>
+                                <span>{label}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Items Summary */}
+                          <div className="profile-order-items">
+                            {itemsArr.map((it, idx) => (
+                              <div key={idx} className="profile-order-item-row">
+                                <span>
+                                  <strong>{it.name}</strong> × {it.quantity || 1}
+                                </span>
+                                <span>{Number(it.itemTotal || (it.unitPrice || 0) * (it.quantity || 1)).toLocaleString()} PKR</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="profile-order-footer">
+                            <span>Total Paid / Payable</span>
+                            <strong>{Number(order.amount || 0).toLocaleString()} {order.currency || 'PKR'}</strong>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : loadingItems ? (
                 <div className="profile-pets-grid">
                   {Array.from({ length: 4 }).map((_, idx) => (
                     <div key={idx} className="profile-mini-pet-card" style={{ padding: '0 0 10px 0' }}>

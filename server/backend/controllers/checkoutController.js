@@ -800,3 +800,48 @@ exports.getOrderStatus = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
+/**
+ * @desc    Get all store orders for the authenticated user (Safepay + COD)
+ * @route   GET /api/checkout/orders/user
+ * @access  Private
+ */
+exports.getUserOrders = async (req, res) => {
+  try {
+    await ensureOrdersTable();
+    const userId = extractUserId(req);
+    const email = (req.query.email || '').trim();
+
+    if (!userId && !email) {
+      return res.status(401).json({ success: false, message: 'User identification required.' });
+    }
+
+    if (!pool) {
+      return res.status(200).json({ success: true, orders: [] });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT id, "userId", items, amount, currency, status, "paymentMethod",
+              "stripeSessionId" AS "referenceId", "shippingAddress",
+              "customerEmail", "customerName", "createdAt", "updatedAt"
+       FROM orders
+       WHERE ($1 <> '' AND "userId"::text = $1)
+          OR ($2 <> '' AND LOWER("customerEmail") = LOWER($2))
+       ORDER BY "createdAt" DESC
+       LIMIT 50`,
+      [userId ? String(userId) : '', email]
+    );
+
+    const mapped = rows.map((row) => ({
+      ...row,
+      amount: Number(row.amount || 0),
+      items: typeof row.items === 'string' ? JSON.parse(row.items) : (row.items || []),
+      shippingAddress: typeof row.shippingAddress === 'string' ? JSON.parse(row.shippingAddress) : (row.shippingAddress || {})
+    }));
+
+    return res.status(200).json({ success: true, orders: mapped });
+  } catch (error) {
+    console.error('[checkoutController] Error fetching user orders:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};

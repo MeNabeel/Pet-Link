@@ -19,6 +19,8 @@ import './Dashboard.css';
 import Profile from './Profile';
 import AccountSettings from './AccountSettings';
 import UserAddresses from './UserAddresses';
+import NotificationPreferences from './NotificationPreferences';
+import PrivacySecurity from './PrivacySecurity';
 import StorePage from './StorePage';
 import ProductDetails from './ProductDetails';
 import CartPage from './CartPage';
@@ -624,6 +626,8 @@ export default function Dashboard({ onLogout }) {
       case 'profile': return 'My Profile';
       case 'settings': return 'Account Settings';
       case 'addresses': return 'Addresses';
+      case 'notification-preferences': return 'Notification Preferences';
+      case 'privacy-security': return 'Privacy & Security';
       case 'pets': return petSubView === 'form' ? 'Add New Pet' : petSubView === 'details' ? 'Pet Medical & Profile Details' : 'My Registered Pets';
       case 'shop': return 'Pet Products Store';
       case 'product-details': return 'Product Details';
@@ -971,7 +975,7 @@ export default function Dashboard({ onLogout }) {
           </span>
 
           <span
-            className={`dash-side-link ${activeTab === 'profile' || activeTab === 'settings' ? 'active' : ''}`}
+            className={`dash-side-link ${['profile', 'settings', 'addresses', 'notification-preferences', 'privacy-security'].includes(activeTab) ? 'active' : ''}`}
             onClick={() => { setActiveTab('profile'); setIsMobileOpen(false); }}
             tabIndex={0}
             title="My Profile"
@@ -1529,6 +1533,8 @@ export default function Dashboard({ onLogout }) {
               user={user}
               onNavigateToSettings={() => setActiveTab('settings')}
               onNavigateToAddresses={() => setActiveTab('addresses')}
+              onNavigateToNotifications={() => setActiveTab('notification-preferences')}
+              onNavigateToPrivacy={() => setActiveTab('privacy-security')}
               onLogout={onLogout}
               onUpdateUser={handleUpdateUser}
               onViewPetDetails={(id) => {
@@ -1542,6 +1548,21 @@ export default function Dashboard({ onLogout }) {
             <UserAddresses
               user={user}
               onBack={() => setActiveTab('profile')}
+            />
+          )}
+
+          {activeTab === 'notification-preferences' && (
+            <NotificationPreferences
+              user={user}
+              onBack={() => setActiveTab('profile')}
+            />
+          )}
+
+          {activeTab === 'privacy-security' && (
+            <PrivacySecurity
+              user={user}
+              onBack={() => setActiveTab('profile')}
+              onLogout={() => setIsSignoutOpen(true)}
             />
           )}
 

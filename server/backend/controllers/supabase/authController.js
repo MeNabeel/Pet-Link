@@ -294,6 +294,54 @@ exports.resetPassword = async (req, res) => {
   }
 };
 
+// @desc    Change password for logged-in user (verifies current password)
+// @route   PUT /api/auth/change-password
+// @access  Private
+exports.changePassword = async (req, res) => {
+  try {
+    const { userId, currentPassword, newPassword } = req.body;
+    const targetId = userId || req.headers['x-requester-id'];
+
+    if (!targetId || !currentPassword || !newPassword) {
+      return res.status(400).json({ message: 'Current password and new password are required' });
+    }
+
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters long' });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: targetId } });
+    if (!user) {
+      return res.status(404).json({ message: 'User account not found' });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    if (!isMatch) {
+      return res.status(400).json({ message: 'Current password is incorrect' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    if (supabase) {
+      try {
+        await supabase.auth.admin.updateUserById(user.id, { password: newPassword });
+      } catch (authErr) {
+        console.warn('Supabase Auth password sync warning:', authErr.message);
+      }
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashedPassword }
+    });
+
+    return res.status(200).json({ success: true, message: 'Password updated successfully' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Error updating password', error: error.message });
+  }
+};
+
 // @desc    Get user profile details by ID
 // @route   GET /api/auth/profile/:userId
 // @access  Public

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import ProductDetails from './ProductDetails';
 import AddToCartPopup from '../components/AddToCartPopup';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { addToCart, getCart, subscribeToCart, openCartDrawer } from '../utils/cartManager';
 import { logUserActivity } from '../utils/activityTracker';
 import './StorePage.css';
@@ -408,7 +409,32 @@ export default function StorePage({
         {/* Products Grid Content */}
         <main className="store-products-main">
           {loading ? (
-            <div className="cat-loading" style={{ gridColumn: '1/-1' }}>Fetching store products...</div>
+            <>
+              <div className="products-grid-meta">
+                <Skeleton width="170px" height="14px" style={{ borderRadius: '6px' }} />
+              </div>
+              <div className="products-responsive-grid">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="store-product-card" style={{ pointerEvents: 'none' }}>
+                    <div className="card-media-wrapper" style={{ padding: 0 }}>
+                      <Skeleton width="100%" height="100%" style={{ borderRadius: '14px 14px 0 0' }} />
+                    </div>
+                    <div className="card-meta-body" style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '14px' }}>
+                      <Skeleton width="35%" height="11px" style={{ borderRadius: '4px' }} />
+                      <Skeleton width="85%" height="16px" style={{ borderRadius: '5px' }} />
+                      <Skeleton width="45%" height="12px" style={{ borderRadius: '4px' }} />
+                      <Skeleton width="100%" height="11px" style={{ borderRadius: '4px' }} />
+                      <Skeleton width="78%" height="11px" style={{ borderRadius: '4px' }} />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                        <Skeleton width="75px" height="18px" style={{ borderRadius: '5px' }} />
+                        <Skeleton width="64px" height="18px" style={{ borderRadius: '6px' }} />
+                      </div>
+                      <Skeleton width="100%" height="36px" style={{ borderRadius: '10px', marginTop: '6px' }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <>
               <div className="products-grid-meta">

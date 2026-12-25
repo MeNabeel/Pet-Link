@@ -5,7 +5,8 @@ const {
   verifySafepayPayment,
   handleSafepayWebhook,
   handleWebhook,
-  getOrderStatus
+  getOrderStatus,
+  getUserOrders
 } = require('../controllers/checkoutController');
 
 // Safepay checkout session creation (also supports Cash on Delivery)
@@ -19,6 +20,9 @@ router.post('/safepay-webhook', handleSafepayWebhook);
 
 // Legacy Stripe webhook handler (paused/commented internally, kept for future use)
 router.post('/webhook', handleWebhook);
+
+// Get logged-in user's order history (for Profile Order Tracking)
+router.get('/orders/user', getUserOrders);
 
 // Check order status by order ID or tracker/session ID
 router.get('/status/:identifier', getOrderStatus);

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import ProductDetails from './ProductDetails';
 import AddToCartPopup from '../components/AddToCartPopup';
-import { addToCart, getCart, getCartCount, subscribeToCart, openCartDrawer } from '../utils/cartManager';
+import { addToCart, getCart, subscribeToCart, openCartDrawer } from '../utils/cartManager';
 import { logUserActivity } from '../utils/activityTracker';
 import './StorePage.css';
 
@@ -44,9 +44,6 @@ export default function StorePage({
   const [localCart, setLocalCart] = useState(() => getCart());
   const cart = propCart !== undefined ? propCart : localCart;
   const setCart = propSetCart || setLocalCart;
-
-  // Real-time cart units count (sum of quantities)
-  const totalCartUnits = getCartCount(cart);
 
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [isPopupOpen, setIsPopupOpen] = useState(false);
@@ -347,31 +344,6 @@ export default function StorePage({
       <div className="store-welcome-banner">
         <div className="banner-left">
           <h1>PetLink E-Commerce Store</h1>
-          <p>Find the healthiest foods, safest toys, and verified accessories for your beloved pets. Read directly from our real database catalog.</p>
-        </div>
-        <div 
-          className="cart-preview-summary clickable"
-          onClick={() => {
-            openCartDrawer();
-            if (onViewCart) onViewCart();
-          }}
-          role="button"
-          tabIndex={0}
-          title="View Shopping Cart"
-          style={{ position: 'relative' }}
-        >
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <ShoppingCart size={24} color="var(--color-primary)" />
-            {totalCartUnits > 0 && (
-              <span className="cart-banner-badge" aria-label={`Shopping cart, ${totalCartUnits} items`}>
-                {totalCartUnits > 99 ? '99+' : totalCartUnits}
-              </span>
-            )}
-          </div>
-          <div>
-            <span className="cart-total-label">My Shopping Cart</span>
-            <span className="cart-total-value">{totalCartUnits} {totalCartUnits === 1 ? 'item' : 'items'}</span>
-          </div>
         </div>
       </div>
 

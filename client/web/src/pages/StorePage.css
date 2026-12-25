@@ -235,21 +235,21 @@
   align-items: center;
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 20px;
-  padding: 24px 32px;
-  margin-bottom: 24px;
+  border-radius: 16px;
+  padding: 14px 22px;
+  margin-bottom: 16px;
   box-shadow: var(--shadow-sm);
 }
 
 .banner-left {
-  max-width: 60%;
+  max-width: 100%;
 }
 
 .banner-left h1 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: var(--color-dark);
-  margin-bottom: 6px;
+  margin: 0;
 }
 
 .banner-left p {

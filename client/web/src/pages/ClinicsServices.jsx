@@ -484,23 +484,31 @@ export default function ClinicsServices({ user }) {
 
   return (
     <div className="vet-finder-shell">
-      {/* Clean Modern Header with 2 View Modes (Cards | Map) */}
+      {/* Clean Single-Row Top Toolbar: Search Bar (Left) + Refresh / GPS / Cards & Map Switch (Right) */}
       <div className="vet-finder-header">
-        <div className="vet-header-left">
-          <div className="vet-header-title-row">
-            <Stethoscope size={20} color="#0066CC" />
-            <h2 className="vet-header-title">Find Nearby Veterinary Clinics</h2>
-            <span className="vet-live-pill">
-              <span className="vet-live-dot" />
-              {loading ? 'Searching...' : `${clinics.length} Live ${clinics.length === 1 ? 'Clinic' : 'Clinics'}`}
-            </span>
-          </div>
-          <p className="vet-header-subtitle">
-            Browse real veterinary clinics {locationSummary} as cards or explore red pins directly on the live map.
-          </p>
+        <div className="vet-header-search-wrap">
+          <Search size={16} className="vet-header-search-icon" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search clinics by name, road, or phone number..."
+            className="vet-header-search-input"
+          />
         </div>
 
         <div className="vet-header-controls">
+          <button
+            type="button"
+            className="vet-gps-btn"
+            onClick={fetchClinics}
+            disabled={loading}
+            title="Refresh live clinics"
+          >
+            <RefreshCw size={14} className={loading ? 'spinner-loader' : ''} />
+            <span>Refresh</span>
+          </button>
+
           <button
             type="button"
             className={`vet-gps-btn ${locPermission === 'granted' && !cityFilter ? 'active' : ''}`}
@@ -646,31 +654,8 @@ export default function ClinicsServices({ user }) {
           </div>
         </aside>
 
-        {/* Results Pane (Search Bar + Cards Grid OR Red-Pin Interactive Map) */}
+        {/* Results Pane (Cards Grid OR Red-Pin Interactive Map) */}
         <div className="clinics-results-pane">
-          {/* Quick Search & Refresh Bar */}
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
-            <div className="market-search-box" style={{ flex: 1, minWidth: '180px', marginBottom: 0 }}>
-              <Search size={16} />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search clinics by name, road, or phone number..."
-                style={{ width: '100%' }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={fetchClinics}
-              disabled={loading}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 13px', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-            >
-              <RefreshCw size={14} className={loading ? 'spinner-loader' : ''} />
-              <span>Refresh</span>
-            </button>
-          </div>
-
           {errorMsg && (
             <div style={{ padding: '10px 14px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B', fontSize: '12.5px', flexShrink: 0 }}>
               {errorMsg}

@@ -62,85 +62,79 @@ export default function ShelterServices({ user, onViewDetails }) {
 
   return (
     <div className="marketplace-container">
-      {/* Top Banner */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '14px 20px', color: '#FFFFFF', flexShrink: 0 }}>
-        <div className="market-hero-content">
-          <Badge className="market-hero-badge" style={{ backgroundColor: 'rgba(0, 102, 204, 0.2)', color: '#60A5FA', border: '1px solid rgba(96, 165, 250, 0.3)', marginBottom: '6px' }}>
-            Boarding & Temporary Lodging
-          </Badge>
-          <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.8vw, 22px)', fontWeight: '800', margin: '0 0 4px 0', color: '#FFFFFF' }}>Find Temporary Care For Your Pets</h2>
-          <p className="market-hero-subtitle" style={{ fontSize: '12.5px', color: '#CBD5E1', margin: 0 }}>
-            Secure lodging services across Pakistan with verified Shelter Providers.
-          </p>
-        </div>
-      </div>
+      {/* Unified Top Banner with Embedded Search & Filters */}
+      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '14px 18px', color: '#FFFFFF', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.7vw, 21px)', fontWeight: '800', margin: 0, color: '#FFFFFF' }}>
+          Find Temporary Care For Your Pets
+        </h2>
 
-      {/* Horizontal Filter Toolbar */}
-      <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '14px', padding: '12px 14px', flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
-        {/* Search */}
-        <div className="market-search-box" style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
-          <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
-          <input 
-            type="text" 
-            value={searchTerm} 
-            onChange={(e) => setSearchTerm(e.target.value)} 
-            placeholder="Search by shelter name or location..." 
-            style={{ width: '100%', padding: '10px 14px 10px 36px', borderRadius: '10px', border: '1px solid #E5E7EB', fontSize: '13px', outline: 'none', backgroundColor: '#F8FAFC' }}
-          />
-        </div>
+        {/* Embedded Horizontal Filter Toolbar */}
+        <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
+          {/* Search */}
+          <div className="market-search-box" style={{ flex: '1 1 220px', minWidth: '180px', position: 'relative' }}>
+            <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
+            <input 
+              type="text" 
+              value={searchTerm} 
+              onChange={(e) => setSearchTerm(e.target.value)} 
+              placeholder="Search by shelter name or location..." 
+              style={{ width: '100%', padding: '9px 14px 9px 36px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '13px', outline: 'none', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+            />
+          </div>
 
-        {/* City Filter */}
-        <select 
-          value={cityFilter} 
-          onChange={(e) => setCityFilter(e.target.value)}
-          style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #E5E7EB', fontSize: '13px', backgroundColor: '#F8FAFC', color: '#111827', outline: 'none', cursor: 'pointer' }}
-        >
-          <option value="">All Cities</option>
-          <option value="Lahore">Lahore</option>
-          <option value="Karachi">Karachi</option>
-          <option value="Islamabad">Islamabad</option>
-          <option value="Faisalabad">Faisalabad</option>
-          <option value="Rawalpindi">Rawalpindi</option>
-          <option value="Multan">Multan</option>
-        </select>
+          {/* City Filter */}
+          <select 
+            value={cityFilter} 
+            onChange={(e) => setCityFilter(e.target.value)}
+            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Cities</option>
+            <option value="Lahore">Lahore</option>
+            <option value="Karachi">Karachi</option>
+            <option value="Islamabad">Islamabad</option>
+            <option value="Faisalabad">Faisalabad</option>
+            <option value="Rawalpindi">Rawalpindi</option>
+            <option value="Multan">Multan</option>
+          </select>
 
-        {/* Species Filter */}
-        <select 
-          value={speciesFilter} 
-          onChange={(e) => setSpeciesFilter(e.target.value)}
-          style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #E5E7EB', fontSize: '13px', backgroundColor: '#F8FAFC', color: '#111827', outline: 'none', cursor: 'pointer' }}
-        >
-          <option value="">All Animals</option>
-          <option value="Dog">Dogs</option>
-          <option value="Cat">Cats</option>
-          <option value="Bird">Birds</option>
-          <option value="Rabbit">Rabbits</option>
-        </select>
+          {/* Species Filter */}
+          <select 
+            value={speciesFilter} 
+            onChange={(e) => setSpeciesFilter(e.target.value)}
+            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Animals</option>
+            <option value="Dog">Dogs</option>
+            <option value="Cat">Cats</option>
+            <option value="Bird">Birds</option>
+            <option value="Rabbit">Rabbits</option>
+          </select>
 
-        {/* Pickup checkbox */}
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: '600', color: '#111827', userSelect: 'none', padding: '8px 12px', backgroundColor: '#F8FAFC', border: '1px solid #E5E7EB', borderRadius: '10px' }}>
-          <input 
-            type="checkbox" 
-            checked={pickupFilter} 
-            onChange={(e) => setPickupFilter(e.target.checked)} 
-            style={{ width: '16px', height: '16px', accentColor: '#0066CC', cursor: 'pointer' }}
-          />
-          <span>Pickup Available</span>
-        </label>
+          {/* Pickup checkbox */}
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', cursor: 'pointer', fontSize: '12.5px', fontWeight: '600', color: '#0F172A', userSelect: 'none', padding: '8px 12px', backgroundColor: '#FFFFFF', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '10px' }}>
+            <input 
+              type="checkbox" 
+              checked={pickupFilter} 
+              onChange={(e) => setPickupFilter(e.target.checked)} 
+              style={{ width: '15px', height: '15px', accentColor: '#0066CC', cursor: 'pointer' }}
+            />
+            <span>Pickup Available</span>
+          </label>
 
-        {/* Price filter */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#475569', backgroundColor: '#F8FAFC', padding: '8px 14px', border: '1px solid #E5E7EB', borderRadius: '10px' }}>
-          <span style={{ fontWeight: '600' }}>Max Price:</span>
-          <input 
-            type="range" 
-            min="500" 
-            max="10000" 
-            step="100" 
-            value={maxPrice} 
-            onChange={(e) => setMaxPrice(parseInt(e.target.value))} 
-            style={{ width: '100px', accentColor: '#0066CC', cursor: 'pointer' }}
-          />
-          <strong style={{ color: '#0066CC', fontWeight: '700' }}>{maxPrice} PKR</strong>
+          {/* Price filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#334155', backgroundColor: '#FFFFFF', padding: '8px 12px', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '10px' }}>
+            <span style={{ fontWeight: '600' }}>Max Price:</span>
+            <input 
+              type="range" 
+              min="500" 
+              max="10000" 
+              step="100" 
+              value={maxPrice} 
+              onChange={(e) => setMaxPrice(parseInt(e.target.value, 10))} 
+              style={{ width: '92px', accentColor: '#0066CC', cursor: 'pointer' }}
+            />
+            <strong style={{ color: '#0066CC', fontWeight: '800', whiteSpace: 'nowrap' }}>{maxPrice} PKR</strong>
+          </div>
         </div>
       </div>
 

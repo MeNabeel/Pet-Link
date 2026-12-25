@@ -93,8 +93,8 @@ const getSafepayConfig = () => {
     ? 'https://api.getsafepay.com'
     : 'https://sandbox.api.getsafepay.com';
   const checkoutBase = env === 'production'
-    ? 'https://getsafepay.com/checkout/pay'
-    : 'https://sandbox.api.getsafepay.com/checkout/pay';
+    ? 'https://getsafepay.com/embedded/'
+    : 'https://sandbox.api.getsafepay.com/embedded/';
 
   return { apiKey, secretKey, webhookSecret, env, apiBase, checkoutBase };
 };
@@ -472,8 +472,8 @@ exports.createCheckoutSession = async (req, res) => {
     );
 
     const checkoutParams = new URLSearchParams({
-      env: safepay.env,
-      beacon: trackerToken,
+      environment: safepay.env,
+      tracker: trackerToken,
       tbt: tbtToken,
       source: 'hosted',
       order_id: String(orderId),

@@ -68,7 +68,7 @@ const getNotifications = async (req, res) => {
   }
 };
 
-// @desc    Mark a single notification as read
+// @desc    Mark a single notification as read (or toggle unread via body.isRead)
 // @route   PUT /api/notifications/:id/read
 // @access  Private
 const markNotificationRead = async (req, res) => {
@@ -79,13 +79,19 @@ const markNotificationRead = async (req, res) => {
       return res.status(401).json({ message: 'Unauthorized' });
     }
 
+    const nextIsRead = req.body && typeof req.body.isRead === 'boolean' ? req.body.isRead : true;
+
     await pool.query(`
       UPDATE notifications 
-      SET "isRead" = true 
-      WHERE id = $1 AND "userId" = $2
-    `, [id, userId]);
+      SET "isRead" = $1 
+      WHERE id = $2 AND "userId"::text = $3::text
+    `, [nextIsRead, id, String(userId)]);
 
-    return res.status(200).json({ success: true, message: 'Notification marked as read' });
+    return res.status(200).json({
+      success: true,
+      isRead: nextIsRead,
+      message: nextIsRead ? 'Notification marked as read' : 'Notification marked as unread'
+    });
   } catch (err) {
     return res.status(500).json({ message: 'Error updating notification', error: err.message });
   }
@@ -104,8 +110,8 @@ const markAllRead = async (req, res) => {
     await pool.query(`
       UPDATE notifications 
       SET "isRead" = true 
-      WHERE "userId" = $1
-    `, [userId]);
+      WHERE "userId"::text = $1::text
+    `, [String(userId)]);
 
     return res.status(200).json({ success: true, message: 'All notifications marked as read' });
   } catch (err) {
@@ -126,8 +132,8 @@ const dismissNotification = async (req, res) => {
 
     await pool.query(`
       DELETE FROM notifications 
-      WHERE id = $1 AND "userId" = $2
-    `, [id, userId]);
+      WHERE id = $1 AND "userId"::text = $2::text
+    `, [id, String(userId)]);
 
     return res.status(200).json({ success: true, message: 'Notification dismissed' });
   } catch (err) {

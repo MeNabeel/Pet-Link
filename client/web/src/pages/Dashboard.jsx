@@ -37,6 +37,7 @@ import ShelterDetails from './ShelterDetails';
 import ClinicsServices from './ClinicsServices';
 import ClinicDetails from './ClinicDetails';
 import PetChat from './PetChat';
+import NotificationsPage from './NotificationsPage';
 
 class ShelterErrorBoundary extends React.Component {
   constructor(props) {
@@ -643,7 +644,11 @@ export default function Dashboard({ onLogout }) {
       case 'cart': return 'Shopping Cart';
       case 'marketplace': return 'Pet Marketplace';
       case 'clinics': return 'Find Clinics & Services';
-      case 'shelters': return 'Find Animal Shelters';
+      case 'shelter':
+      case 'shelter-details':
+      case 'shelters': return 'Shelter Boarding';
+      case 'notifications': return 'Notifications';
+      case 'chat':
       case 'messages': return 'Messages & Communication';
       case 'support': return 'Support Desk';
       case 'admin-users': return 'System Users Manager';
@@ -657,8 +662,21 @@ export default function Dashboard({ onLogout }) {
   // Calculate unread notifications count
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
-  const handleMarkAllNotificationsRead = () => {
+  const handleMarkAllNotificationsRead = async () => {
     setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+    try {
+      const userId = user?._id || user?.id;
+      if (!userId) return;
+      await fetch(`${API_URL}/api/notifications/read-all`, {
+        method: 'PUT',
+        headers: {
+          'x-requester-id': userId,
+          'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
+        }
+      });
+    } catch (e) {
+      console.error('Error marking all notifications read:', e);
+    }
   };
 
   const formatRelativeTime = (isoString) => {
@@ -892,7 +910,7 @@ export default function Dashboard({ onLogout }) {
                   <span
                     className="dash-notif-footer-link"
                     onClick={() => {
-                      setActiveTab('clinics');
+                      setActiveTab('notifications');
                       setIsNotifDropdownOpen(false);
                     }}
                   >
@@ -1102,13 +1120,28 @@ export default function Dashboard({ onLogout }) {
           )}
 
           <span
-            className={`dash-side-link`}
-            onClick={() => { setActiveTab('clinics'); setIsMobileOpen(false); }}
+            className={`dash-side-link ${activeTab === 'notifications' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('notifications'); setIsMobileOpen(false); }}
             tabIndex={0}
             title="Notifications"
           >
             <Bell size={18} />
             <span className="dash-side-link-text">Notifications</span>
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  backgroundColor: '#EF4444',
+                  color: '#FFFFFF',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: '999px'
+                }}
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
             <span className="dash-side-tooltip" role="tooltip">Notifications</span>
           </span>
 
@@ -1823,6 +1856,25 @@ export default function Dashboard({ onLogout }) {
               onNavigateToAddPet={() => {
                 setActiveTab('pets');
                 setPetSubView('form');
+              }}
+            />
+          )}
+
+          {activeTab === 'notifications' && (
+            <NotificationsPage
+              user={user}
+              notifications={notifications}
+              setNotifications={setNotifications}
+              onRefreshNotifications={fetchNotifications}
+              onNavigateTarget={(target) => {
+                if (target === 'shelter-stays') {
+                  setShelterInitialTab('my-stays');
+                  setActiveTab('shelter');
+                } else if (target === 'chat') {
+                  setActiveTab('chat');
+                } else if (target === 'profile') {
+                  setActiveTab('profile');
+                }
               }}
             />
           )}

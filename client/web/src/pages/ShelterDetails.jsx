@@ -58,7 +58,7 @@ const formatReadableDate = (ymdStr) => {
   });
 };
 
-export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) {
+export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, onTrackStays }) {
   const [shelter, setShelter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [userPets, setUserPets] = useState([]);
@@ -943,6 +943,19 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
                 </div>
                 <div className="sb-modal-footer">
                   <div className="sb-footer-right">
+                    {onTrackStays && (
+                      <button
+                        type="button"
+                        className="sb-btn-secondary"
+                        onClick={() => {
+                          closeBookingModal();
+                          onTrackStays();
+                        }}
+                      >
+                        <PawPrint size={14} />
+                        <span>Track Sheltered Pet</span>
+                      </button>
+                    )}
                     <button type="button" className="sb-btn-primary" onClick={closeBookingModal}>
                       Done
                     </button>

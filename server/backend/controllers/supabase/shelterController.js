@@ -183,6 +183,39 @@ const ensureShelterTables = async () => {
         UNIQUE("userId", "shelterId")
       );
     `);
+
+    await pool.query(`
+      ALTER TABLE shelter_bookings
+        ADD COLUMN IF NOT EXISTS "pickupDriverName" VARCHAR(150) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "pickupDriverPhone" VARCHAR(50) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "pickupVehicle" VARCHAR(120) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "pickupLocationNote" TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "pickupEta" VARCHAR(80) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "pickupUpdatedAt" TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS "currentLocation" VARCHAR(150) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "currentMood" VARCHAR(80) DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "lastFedAt" TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS "lastMealNote" TEXT DEFAULT '';
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS shelter_care_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        "bookingId" UUID NOT NULL REFERENCES shelter_bookings(id) ON DELETE CASCADE,
+        "shelterId" UUID NOT NULL REFERENCES shelter_profiles(id) ON DELETE CASCADE,
+        "petId" TEXT NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+        "authorId" TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        category VARCHAR(50) NOT NULL DEFAULT 'General',
+        title VARCHAR(200) NOT NULL DEFAULT '',
+        details TEXT NOT NULL DEFAULT '',
+        "foodItem" VARCHAR(200) DEFAULT '',
+        "locationNote" VARCHAR(200) DEFAULT '',
+        mood VARCHAR(80) DEFAULT '',
+        photo TEXT DEFAULT '',
+        "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `);
+
     tablesChecked = true;
   } catch (err) {
     console.warn('ensureShelterTables warning:', err.message);
@@ -670,7 +703,7 @@ exports.getShelterBookings = async (req, res) => {
     const { rows: bookings } = await pool.query(
       `SELECT b.*,
               u.name AS "ownerName", u.email AS "ownerEmail", u.phone AS "ownerPhone",
-              p.name AS "petName", p.breed AS "petBreed", p.species AS "petSpecies", p.image AS "petImage",
+              p.name AS "petName", p.breed AS "petBreed", p.species AS "petSpecies", p.image AS "petImage", p."activeStatus" AS "petActiveStatus",
               s.name AS "serviceName"
        FROM shelter_bookings b
        LEFT JOIN users u ON b."ownerId" = u.id
@@ -681,7 +714,46 @@ exports.getShelterBookings = async (req, res) => {
       [profiles[0].id]
     );
 
-    return res.status(200).json(bookings);
+    const bookingIds = bookings.map(b => b.id);
+    const logsByBooking = new Map();
+    if (bookingIds.length > 0) {
+      const { rows: careLogs } = await pool.query(
+        `SELECT * FROM shelter_care_logs
+         WHERE "bookingId" = ANY($1::uuid[])
+         ORDER BY "createdAt" DESC`,
+        [bookingIds]
+      );
+      careLogs.forEach(log => {
+        const key = String(log.bookingId);
+        if (!logsByBooking.has(key)) logsByBooking.set(key, []);
+        logsByBooking.get(key).push(log);
+      });
+    }
+
+    const enriched = bookings.map(b => ({
+      ...b,
+      pet: {
+        id: b.petId,
+        name: b.petName || 'Pet',
+        breed: b.petBreed || 'Unknown breed',
+        species: b.petSpecies || 'Pet',
+        image: b.petImage || '',
+        activeStatus: b.petActiveStatus || 'IN_SHELTER'
+      },
+      owner: {
+        id: b.ownerId,
+        name: b.ownerName || 'Owner',
+        email: b.ownerEmail || '',
+        phone: b.ownerPhone || 'N/A'
+      },
+      service: {
+        id: b.serviceId,
+        name: b.serviceName || 'Boarding'
+      },
+      careLogs: logsByBooking.get(String(b.id)) || []
+    }));
+
+    return res.status(200).json(enriched);
   } catch (error) {
     console.error('Error retrieving bookings:', error);
     return res.status(500).json({ message: 'Error retrieving bookings', error: error.message });
@@ -1020,8 +1092,10 @@ exports.getUserBookings = async (req, res) => {
 
     const { rows } = await pool.query(
       `SELECT b.*,
-              s.name AS "shelterName", s.logo AS "shelterLogo", s.address AS "shelterAddress", s.phone AS "shelterPhone",
-              p.name AS "petName", p.species AS "petSpecies", p.breed AS "petBreed", p.image AS "petImage",
+              s.name AS "shelterName", s.logo AS "shelterLogo", s.address AS "shelterAddress",
+              s.city AS "shelterCity", s.phone AS "shelterPhone", s."userId" AS "shelterOwnerId",
+              p.name AS "petName", p.species AS "petSpecies", p.breed AS "petBreed",
+              p.image AS "petImage", p.age AS "petAge", p."activeStatus" AS "petActiveStatus",
               serv.name AS "serviceName"
        FROM shelter_bookings b
        LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
@@ -1032,7 +1106,28 @@ exports.getUserBookings = async (req, res) => {
       [requesterId]
     );
 
-    return res.status(200).json(rows);
+    const bookingIds = rows.map(b => b.id);
+    const logsByBooking = new Map();
+    if (bookingIds.length > 0) {
+      const { rows: careLogs } = await pool.query(
+        `SELECT * FROM shelter_care_logs
+         WHERE "bookingId" = ANY($1::uuid[])
+         ORDER BY "createdAt" DESC`,
+        [bookingIds]
+      );
+      careLogs.forEach(log => {
+        const key = String(log.bookingId);
+        if (!logsByBooking.has(key)) logsByBooking.set(key, []);
+        logsByBooking.get(key).push(log);
+      });
+    }
+
+    const enriched = rows.map(b => ({
+      ...b,
+      careLogs: logsByBooking.get(String(b.id)) || []
+    }));
+
+    return res.status(200).json(enriched);
   } catch (error) {
     console.error('Error retrieving user bookings:', error);
     return res.status(500).json({ message: 'Error retrieving user bookings', error: error.message });
@@ -1272,5 +1367,295 @@ exports.getWishlist = async (req, res) => {
   } catch (error) {
     console.error('Error retrieving wishlist:', error);
     return res.status(500).json({ message: 'Error retrieving wishlist', error: error.message });
+  }
+};
+
+// @desc    Get care logs & live tracking for a specific shelter booking (Owner or Shelter Provider)
+// @route   GET /api/shelter/bookings/:id/care-logs
+// @access  Private
+exports.getBookingCareLogs = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { id } = req.params;
+    const { rows: bookingRows } = await pool.query(
+      `SELECT b.*, s."userId" AS "shelterOwnerId", s.name AS "shelterName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       WHERE b.id = $1`,
+      [id]
+    );
+
+    if (bookingRows.length === 0) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    const booking = bookingRows[0];
+    if (String(booking.ownerId) !== String(requesterId) && String(booking.shelterOwnerId) !== String(requesterId)) {
+      return res.status(403).json({ message: 'Forbidden: You cannot view logs for this booking' });
+    }
+
+    const { rows: careLogs } = await pool.query(
+      `SELECT * FROM shelter_care_logs
+       WHERE "bookingId" = $1
+       ORDER BY "createdAt" DESC`,
+      [id]
+    );
+
+    return res.status(200).json({ booking, careLogs });
+  } catch (error) {
+    console.error('Error fetching booking care logs:', error);
+    return res.status(500).json({ message: 'Error fetching care logs', error: error.message });
+  }
+};
+
+// @desc    Add a daily care / meal / activity update for a sheltered pet (Shelter Provider)
+// @route   POST /api/shelter/bookings/:id/care-logs
+// @access  Private (Shelter Provider)
+exports.addBookingCareLog = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { id } = req.params;
+    const { rows: profiles } = await pool.query(
+      'SELECT id, name FROM shelter_profiles WHERE "userId" = $1',
+      [requesterId]
+    );
+
+    if (profiles.length === 0) {
+      return res.status(403).json({ message: 'Shelter provider profile not found' });
+    }
+
+    const { rows: bookingRows } = await pool.query(
+      `SELECT b.*, p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b.id = $1 AND b."shelterId" = $2`,
+      [id, profiles[0].id]
+    );
+
+    if (bookingRows.length === 0) {
+      return res.status(404).json({ message: 'Booking not found for this shelter' });
+    }
+
+    const booking = bookingRows[0];
+    const body = req.body || {};
+    const category = (body.category || 'General').trim();
+    const title = (body.title || `${category} Update`).trim();
+    const details = (body.details || '').trim();
+    const foodItem = (body.foodItem || '').trim();
+    const locationNote = (body.locationNote || '').trim();
+    const mood = (body.mood || '').trim();
+
+    if (!details && !foodItem && !locationNote) {
+      return res.status(400).json({ message: 'Please provide care details, meal info, or a location note.' });
+    }
+
+    const uploadedPhoto = body.photo
+      ? await ensureCloudinaryUrl(body.photo, 'petlink/shelter-care-logs')
+      : '';
+
+    const now = new Date().toISOString();
+    const { rows: inserted } = await pool.query(
+      `INSERT INTO shelter_care_logs (
+        "bookingId", "shelterId", "petId", "authorId",
+        category, title, details, "foodItem", "locationNote", mood, photo, "createdAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      RETURNING *`,
+      [
+        booking.id,
+        profiles[0].id,
+        booking.petId,
+        requesterId,
+        category,
+        title,
+        details,
+        foodItem,
+        locationNote,
+        mood,
+        uploadedPhoto,
+        now
+      ]
+    );
+
+    // Update quick summary fields on shelter_bookings
+    const updateClauses = ['"updatedAt" = $1'];
+    const updateValues = [now];
+
+    if (locationNote) {
+      updateValues.push(locationNote);
+      updateClauses.push(`"currentLocation" = $${updateValues.length}`);
+    }
+    if (mood) {
+      updateValues.push(mood);
+      updateClauses.push(`"currentMood" = $${updateValues.length}`);
+    }
+    if (category === 'Meal' || foodItem) {
+      updateValues.push(now);
+      updateClauses.push(`"lastFedAt" = $${updateValues.length}`);
+      updateValues.push(foodItem || details || title);
+      updateClauses.push(`"lastMealNote" = $${updateValues.length}`);
+    }
+
+    updateValues.push(booking.id);
+    await pool.query(
+      `UPDATE shelter_bookings SET ${updateClauses.join(', ')} WHERE id = $${updateValues.length}`,
+      updateValues
+    );
+
+    // Notify pet owner
+    try {
+      const petLabel = booking.petName || 'your pet';
+      await createNotificationInternal(
+        booking.ownerId,
+        `${category} Update for ${petLabel}`,
+        `${profiles[0].name}: ${title}${foodItem ? ` (${foodItem})` : ''}${details ? ` — ${details}` : ''}`,
+        'ShelterCareUpdate'
+      );
+    } catch (notifErr) {
+      console.error('Error sending care update notification:', notifErr.message);
+    }
+
+    return res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Error adding shelter care log:', error);
+    return res.status(500).json({ message: 'Error adding care update', error: error.message });
+  }
+};
+
+// @desc    Update live pickup / road tracking & current shelter location for a booking (Shelter Provider)
+// @route   PUT /api/shelter/bookings/:id/tracking
+// @access  Private (Shelter Provider)
+exports.updateBookingTracking = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { id } = req.params;
+    const { rows: profiles } = await pool.query(
+      'SELECT id, name FROM shelter_profiles WHERE "userId" = $1',
+      [requesterId]
+    );
+
+    if (profiles.length === 0) {
+      return res.status(403).json({ message: 'Shelter provider profile not found' });
+    }
+
+    const { rows: existingRows } = await pool.query(
+      `SELECT b.*, p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b.id = $1 AND b."shelterId" = $2`,
+      [id, profiles[0].id]
+    );
+
+    if (existingRows.length === 0) {
+      return res.status(404).json({ message: 'Booking not found for this shelter' });
+    }
+
+    const existing = existingRows[0];
+    const body = req.body || {};
+    const now = new Date().toISOString();
+
+    const nextPickupStatus = body.pickupStatus !== undefined ? body.pickupStatus : existing.pickupStatus;
+    const nextDriverName = body.pickupDriverName !== undefined ? body.pickupDriverName : existing.pickupDriverName;
+    const nextDriverPhone = body.pickupDriverPhone !== undefined ? body.pickupDriverPhone : existing.pickupDriverPhone;
+    const nextVehicle = body.pickupVehicle !== undefined ? body.pickupVehicle : existing.pickupVehicle;
+    const nextLocationNote = body.pickupLocationNote !== undefined ? body.pickupLocationNote : existing.pickupLocationNote;
+    const nextEta = body.pickupEta !== undefined ? body.pickupEta : existing.pickupEta;
+    const nextCurrentLocation = body.currentLocation !== undefined ? body.currentLocation : existing.currentLocation;
+    const nextCurrentMood = body.currentMood !== undefined ? body.currentMood : existing.currentMood;
+
+    const { rows: updatedRows } = await pool.query(
+      `UPDATE shelter_bookings SET
+        "pickupStatus" = $1,
+        "pickupDriverName" = $2,
+        "pickupDriverPhone" = $3,
+        "pickupVehicle" = $4,
+        "pickupLocationNote" = $5,
+        "pickupEta" = $6,
+        "pickupUpdatedAt" = $7,
+        "currentLocation" = $8,
+        "currentMood" = $9,
+        "updatedAt" = $10
+       WHERE id = $11 AND "shelterId" = $12
+       RETURNING *`,
+      [
+        nextPickupStatus || 'Requested',
+        nextDriverName || '',
+        nextDriverPhone || '',
+        nextVehicle || '',
+        nextLocationNote || '',
+        nextEta || '',
+        now,
+        nextCurrentLocation || '',
+        nextCurrentMood || '',
+        now,
+        id,
+        profiles[0].id
+      ]
+    );
+
+    // Automatically log transport / location milestone to the care timeline
+    if (body.addTimelineEntry !== false) {
+      const parts = [];
+      if (nextDriverName) parts.push(`Driver: ${nextDriverName}${nextDriverPhone ? ` (${nextDriverPhone})` : ''}`);
+      if (nextVehicle) parts.push(`Vehicle: ${nextVehicle}`);
+      if (nextLocationNote) parts.push(`Road/Location: ${nextLocationNote}`);
+      if (nextEta) parts.push(`ETA: ${nextEta}`);
+      if (nextCurrentLocation) parts.push(`Current Spot: ${nextCurrentLocation}`);
+
+      const logDetails = parts.length > 0
+        ? parts.join(' • ')
+        : `Status updated to ${nextPickupStatus || 'In Progress'}`;
+
+      await pool.query(
+        `INSERT INTO shelter_care_logs (
+          "bookingId", "shelterId", "petId", "authorId",
+          category, title, details, "locationNote", mood, "createdAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          existing.id,
+          profiles[0].id,
+          existing.petId,
+          requesterId,
+          'Pickup / Road',
+          nextPickupStatus ? `Pickup Status: ${nextPickupStatus}` : 'Location & Transit Update',
+          logDetails,
+          nextLocationNote || nextCurrentLocation || '',
+          nextCurrentMood || '',
+          now
+        ]
+      );
+    }
+
+    // Notify pet owner about live transit/location update
+    try {
+      const petLabel = existing.petName || 'your pet';
+      await createNotificationInternal(
+        existing.ownerId,
+        `Transit Update for ${petLabel}`,
+        `${profiles[0].name}: ${nextPickupStatus || 'Location Updated'}${nextLocationNote ? ` — ${nextLocationNote}` : ''}${nextEta ? ` (ETA: ${nextEta})` : ''}`,
+        'ShelterTrackingUpdate'
+      );
+    } catch (notifErr) {
+      console.error('Error sending tracking notification:', notifErr.message);
+    }
+
+    return res.status(200).json(updatedRows[0]);
+  } catch (error) {
+    console.error('Error updating booking tracking:', error);
+    return res.status(500).json({ message: 'Error updating pickup & location tracking', error: error.message });
   }
 };

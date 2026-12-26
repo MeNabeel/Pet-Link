@@ -5,8 +5,10 @@ import {
   MessageSquare, Star, Settings, Plus, Sparkles, Check, 
   AlertCircle, X, ChevronRight, ChevronDown, User, PawPrint, Truck, 
   DollarSign, Clock, ShieldCheck, Heart, AlertTriangle, LayoutDashboard,
-  CalendarDays, Bell, BellOff, LogOut, Menu, CheckCircle2, Activity
+  CalendarDays, Bell, BellOff, LogOut, Menu, CheckCircle2, Activity,
+  Utensils, Navigation, Upload
 } from 'lucide-react';
+import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import './ShelterProviderDashboard.css';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -156,6 +158,30 @@ function ShelterProviderContent({ user, onLogout }) {
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [selectedBookingId, setSelectedBookingId] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('Availability issue');
+
+  // Care Log Modal States (Meals, Walks, Meds, Grooming, Shelter Check-In)
+  const [careModalBooking, setCareModalBooking] = useState(null);
+  const [careCategory, setCareCategory] = useState('Meal');
+  const [careTitle, setCareTitle] = useState('');
+  const [careFoodItem, setCareFoodItem] = useState('');
+  const [careLocationNote, setCareLocationNote] = useState('');
+  const [careMood, setCareMood] = useState('Happy & Playful');
+  const [careDetails, setCareDetails] = useState('');
+  const [carePhoto, setCarePhoto] = useState('');
+  const [careUploading, setCareUploading] = useState(false);
+  const [careSubmitting, setCareSubmitting] = useState(false);
+
+  // Live Pickup & Road Tracking Modal States
+  const [trackingModalBooking, setTrackingModalBooking] = useState(null);
+  const [trackPickupStatus, setTrackPickupStatus] = useState('Driver Dispatched');
+  const [trackDriverName, setTrackDriverName] = useState('');
+  const [trackDriverPhone, setTrackDriverPhone] = useState('');
+  const [trackVehicle, setTrackVehicle] = useState('');
+  const [trackRoadLocation, setTrackRoadLocation] = useState('');
+  const [trackEta, setTrackEta] = useState('');
+  const [trackCurrentSpot, setTrackCurrentSpot] = useState('');
+  const [trackMood, setTrackMood] = useState('');
+  const [trackSubmitting, setTrackSubmitting] = useState(false);
 
   // Helper date/time formatters
   const formatDate = (dateStr) => {
@@ -457,6 +483,115 @@ function ShelterProviderContent({ user, onLogout }) {
       }
     } catch (err) {
       alert('Error transitioning booking status.');
+    }
+  };
+
+  // Open Care & Meal Log Modal
+  const openCareModal = (booking) => {
+    setCareModalBooking(booking);
+    setCareCategory('Meal');
+    setCareTitle('');
+    setCareFoodItem('');
+    setCareLocationNote(booking.currentLocation || '');
+    setCareMood(booking.currentMood || 'Happy & Playful');
+    setCareDetails('');
+    setCarePhoto('');
+  };
+
+  const handleCarePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCareUploading(true);
+    try {
+      const url = await uploadFileToCloudinary(file, 'petlink/shelter-care-logs');
+      if (url) setCarePhoto(url);
+    } catch (err) {
+      alert('Photo upload failed: ' + err.message);
+    } finally {
+      setCareUploading(false);
+    }
+  };
+
+  const handleSubmitCareLog = async () => {
+    if (!careModalBooking) return;
+    if (!careDetails.trim() && !careFoodItem.trim() && !careLocationNote.trim()) {
+      alert('Please enter meal details, care notes, or current location.');
+      return;
+    }
+    setCareSubmitting(true);
+    try {
+      const bookingId = careModalBooking.id || careModalBooking._id;
+      const res = await fetch(`${API_URL}/api/shelter/bookings/${bookingId}/care-logs`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          category: careCategory,
+          title: careTitle.trim() || `${careCategory} Update`,
+          foodItem: careFoodItem.trim(),
+          locationNote: careLocationNote.trim(),
+          mood: careMood,
+          details: careDetails.trim(),
+          photo: carePhoto
+        })
+      });
+      if (res.ok) {
+        await fetchBookings();
+        setCareModalBooking(null);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || 'Failed to save care update.');
+      }
+    } catch (err) {
+      alert('Error saving care update: ' + err.message);
+    } finally {
+      setCareSubmitting(false);
+    }
+  };
+
+  // Open Live Pickup & Location Tracking Modal
+  const openTrackingModal = (booking) => {
+    setTrackingModalBooking(booking);
+    setTrackPickupStatus(booking.pickupStatus || 'Driver Dispatched');
+    setTrackDriverName(booking.pickupDriverName || '');
+    setTrackDriverPhone(booking.pickupDriverPhone || '');
+    setTrackVehicle(booking.pickupVehicle || '');
+    setTrackRoadLocation(booking.pickupLocationNote || '');
+    setTrackEta(booking.pickupEta || '');
+    setTrackCurrentSpot(booking.currentLocation || '');
+    setTrackMood(booking.currentMood || '');
+  };
+
+  const handleSubmitTracking = async () => {
+    if (!trackingModalBooking) return;
+    setTrackSubmitting(true);
+    try {
+      const bookingId = trackingModalBooking.id || trackingModalBooking._id;
+      const res = await fetch(`${API_URL}/api/shelter/bookings/${bookingId}/tracking`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          pickupStatus: trackPickupStatus,
+          pickupDriverName: trackDriverName.trim(),
+          pickupDriverPhone: trackDriverPhone.trim(),
+          pickupVehicle: trackVehicle.trim(),
+          pickupLocationNote: trackRoadLocation.trim(),
+          pickupEta: trackEta.trim(),
+          currentLocation: trackCurrentSpot.trim(),
+          currentMood: trackMood.trim(),
+          addTimelineEntry: true
+        })
+      });
+      if (res.ok) {
+        await fetchBookings();
+        setTrackingModalBooking(null);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || 'Failed to update pickup & location tracking.');
+      }
+    } catch (err) {
+      alert('Error updating tracking: ' + err.message);
+    } finally {
+      setTrackSubmitting(false);
     }
   };
 
@@ -1324,11 +1459,29 @@ function ShelterProviderContent({ user, onLogout }) {
                               <td>
                                 <span className="stay-dates">{formatDate(b.checkInDate)} - {formatDate(b.checkOutDate)}</span>
                               </td>
-                              <td>{b.specialInstructions || 'None'}</td>
                               <td>
-                                <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Completed')}>
-                                  Complete Stay
-                                </button>
+                                <div style={{ fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                  <span><strong>Location:</strong> {b.currentLocation || 'Shelter Boarding'}</span>
+                                  <span><strong>Last Meal:</strong> {b.lastMealNote || 'Not logged yet'}</span>
+                                  {b.specialInstructions && (
+                                    <span style={{ color: '#64748B' }}><strong>Notes:</strong> {b.specialInstructions}</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                  <button className="dash-btn-outline" onClick={() => openCareModal(b)} title="Log meal, walk, or health update">
+                                    <Utensils size={13} />
+                                    <span>Care / Meal</span>
+                                  </button>
+                                  <button className="dash-btn-outline" onClick={() => openTrackingModal(b)} title="Update pet location or pickup road status">
+                                    <Truck size={13} />
+                                    <span>Track</span>
+                                  </button>
+                                  <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Completed')}>
+                                    Complete Stay
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1431,7 +1584,14 @@ function ShelterProviderContent({ user, onLogout }) {
                           {b.pickupOption && b.pickupOption !== 'No Pickup' && (
                             <p className="pickup-tag">
                               <Truck size={14} />
-                              <span>Pickup: {b.pickupOption} | {b.pickupAddress || 'Address specified'}</span>
+                              <span>Pickup: {b.pickupOption} ({b.pickupStatus || 'Requested'}) | {b.pickupAddress || 'Address specified'}</span>
+                            </p>
+                          )}
+                          {(b.currentLocation || b.lastMealNote || b.pickupLocationNote) && (
+                            <p style={{ fontSize: '12px', color: '#0369A1', fontWeight: 600, marginTop: '4px' }}>
+                              {b.currentLocation ? `Spot: ${b.currentLocation}` : ''}
+                              {b.lastMealNote ? `${b.currentLocation ? ' • ' : ''}Last Meal: ${b.lastMealNote}` : ''}
+                              {b.pickupLocationNote ? `${(b.currentLocation || b.lastMealNote) ? ' • ' : ''}Road: ${b.pickupLocationNote}` : ''}
                             </p>
                           )}
                           {b.specialInstructions && (
@@ -1465,14 +1625,34 @@ function ShelterProviderContent({ user, onLogout }) {
                             </>
                           )}
                           {b.status === 'Accepted' && (
-                            <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Active')}>
-                              Check-In Pet
-                            </button>
+                            <>
+                              <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Active')}>
+                                Check-In Pet
+                              </button>
+                              <button className="dash-btn-outline" onClick={() => openTrackingModal(b)}>
+                                <Truck size={13} />
+                                <span>Pickup / Road</span>
+                              </button>
+                              <button className="dash-btn-outline" onClick={() => openCareModal(b)}>
+                                <Utensils size={13} />
+                                <span>Log Care / Meal</span>
+                              </button>
+                            </>
                           )}
                           {b.status === 'Active' && (
-                            <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Completed')}>
-                              Complete Stay
-                            </button>
+                            <>
+                              <button className="dash-btn-outline" onClick={() => openCareModal(b)}>
+                                <Utensils size={13} />
+                                <span>Log Care / Meal</span>
+                              </button>
+                              <button className="dash-btn-outline" onClick={() => openTrackingModal(b)}>
+                                <Navigation size={13} />
+                                <span>Location / Pickup</span>
+                              </button>
+                              <button className="dash-btn-primary" onClick={() => handleUpdateBooking(b.id || b._id, 'Completed')}>
+                                Complete Stay
+                              </button>
+                            </>
                           )}
                         </div>
                       </CardContent>
@@ -1787,6 +1967,224 @@ function ShelterProviderContent({ user, onLogout }) {
               <button className="dash-btn-outline" onClick={() => setIsRejectOpen(false)}>Cancel</button>
               <button className="dash-btn-primary danger" onClick={() => handleUpdateBooking(selectedBookingId, 'Rejected', rejectionReason)}>
                 Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dialog: Post Daily Care / Meal Update for Sheltered Pet */}
+      {careModalBooking && (
+        <div className="dialog-overlay" onClick={() => !careSubmitting && setCareModalBooking(null)}>
+          <div className="dialog-box provider-care-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">
+              <h3>Log Care & Meal Update — {careModalBooking.pet?.name || careModalBooking.petName || 'Pet'}</h3>
+              <button onClick={() => !careSubmitting && setCareModalBooking(null)}><X size={16} /></button>
+            </div>
+            <div className="dialog-body">
+              <label>Update Category</label>
+              <div className="provider-cat-chips">
+                {['Meal', 'Walk & Play', 'Medication', 'Grooming', 'Shelter Check-In'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`provider-cat-chip ${careCategory === cat ? 'active' : ''}`}
+                    onClick={() => setCareCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <label style={{ marginTop: '12px' }}>Update Title</label>
+              <input
+                type="text"
+                value={careTitle}
+                onChange={(e) => setCareTitle(e.target.value)}
+                placeholder={careCategory === 'Meal' ? 'e.g. Morning Breakfast Served' : `e.g. ${careCategory} Completed`}
+              />
+
+              {careCategory === 'Meal' && (
+                <>
+                  <label style={{ marginTop: '12px' }}>What Pet Ate (Food / Water)</label>
+                  <input
+                    type="text"
+                    value={careFoodItem}
+                    onChange={(e) => setCareFoodItem(e.target.value)}
+                    placeholder="e.g. Boiled chicken, Royal Canin kibble & fresh water"
+                  />
+                </>
+              )}
+
+              <div className="provider-two-col" style={{ marginTop: '12px' }}>
+                <div>
+                  <label>Where Pet Is Right Now</label>
+                  <input
+                    type="text"
+                    value={careLocationNote}
+                    onChange={(e) => setCareLocationNote(e.target.value)}
+                    placeholder="e.g. Indoor Kennel #4 / Play Yard"
+                  />
+                </div>
+                <div>
+                  <label>Pet Mood / Condition</label>
+                  <select value={careMood} onChange={(e) => setCareMood(e.target.value)}>
+                    <option value="Happy & Playful">Happy & Playful</option>
+                    <option value="Eating Well">Eating Well</option>
+                    <option value="Resting Calmly">Resting Calmly</option>
+                    <option value="Active & Energetic">Active & Energetic</option>
+                    <option value="Needs Extra Care">Needs Extra Care</option>
+                  </select>
+                </div>
+              </div>
+
+              <label style={{ marginTop: '12px' }}>Care Details / Notes for Pet Owner</label>
+              <textarea
+                value={careDetails}
+                onChange={(e) => setCareDetails(e.target.value)}
+                placeholder="Share how the pet is doing, appetite, playtime, or medication details..."
+              />
+
+              <label style={{ marginTop: '12px' }}>Attach Photo (Optional)</label>
+              <div className="provider-photo-upload-row">
+                <label className="dash-btn-outline" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Upload size={14} />
+                  <span>{careUploading ? 'Uploading...' : carePhoto ? 'Change Photo' : 'Upload Photo'}</span>
+                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleCarePhotoUpload} disabled={careUploading} />
+                </label>
+                {carePhoto && (
+                  <img src={carePhoto} alt="Care update preview" className="provider-care-preview-thumb" />
+                )}
+              </div>
+
+              {Array.isArray(careModalBooking.careLogs) && careModalBooking.careLogs.length > 0 && (
+                <div className="provider-recent-logs">
+                  <span className="provider-recent-logs-title">Recent Updates Sent ({careModalBooking.careLogs.length})</span>
+                  {careModalBooking.careLogs.slice(0, 3).map((lg) => (
+                    <div key={lg.id} className="provider-recent-log-row">
+                      <strong>[{lg.category}] {lg.title}</strong>
+                      <span>{lg.foodItem ? `Fed: ${lg.foodItem}` : lg.details}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="dialog-footer">
+              <button className="dash-btn-outline" onClick={() => setCareModalBooking(null)} disabled={careSubmitting}>Cancel</button>
+              <button className="dash-btn-primary" onClick={handleSubmitCareLog} disabled={careSubmitting || careUploading}>
+                {careSubmitting ? 'Sending...' : 'Send Update to Owner'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dialog: Live Pickup, Road & Shelter Location Tracking */}
+      {trackingModalBooking && (
+        <div className="dialog-overlay" onClick={() => !trackSubmitting && setTrackingModalBooking(null)}>
+          <div className="dialog-box provider-care-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">
+              <h3>Live Pickup & Location Tracking — {trackingModalBooking.pet?.name || trackingModalBooking.petName || 'Pet'}</h3>
+              <button onClick={() => !trackSubmitting && setTrackingModalBooking(null)}><X size={16} /></button>
+            </div>
+            <div className="dialog-body">
+              <label>Pickup / Transport Stage</label>
+              <div className="provider-cat-chips">
+                {[
+                  'Requested',
+                  'Driver Dispatched',
+                  'On the Road',
+                  'Picked Up',
+                  'Arrived at Shelter',
+                  'Drop-off En Route',
+                  'Returned Home'
+                ].map((stage) => (
+                  <button
+                    key={stage}
+                    type="button"
+                    className={`provider-cat-chip ${trackPickupStatus === stage ? 'active' : ''}`}
+                    onClick={() => setTrackPickupStatus(stage)}
+                  >
+                    {stage}
+                  </button>
+                ))}
+              </div>
+
+              <div className="provider-two-col" style={{ marginTop: '12px' }}>
+                <div>
+                  <label>Driver Name</label>
+                  <input
+                    type="text"
+                    value={trackDriverName}
+                    onChange={(e) => setTrackDriverName(e.target.value)}
+                    placeholder="e.g. Ali Raza"
+                  />
+                </div>
+                <div>
+                  <label>Driver Phone</label>
+                  <input
+                    type="text"
+                    value={trackDriverPhone}
+                    onChange={(e) => setTrackDriverPhone(e.target.value)}
+                    placeholder="e.g. 0300-1234567"
+                  />
+                </div>
+              </div>
+
+              <div className="provider-two-col" style={{ marginTop: '12px' }}>
+                <div>
+                  <label>Vehicle Info</label>
+                  <input
+                    type="text"
+                    value={trackVehicle}
+                    onChange={(e) => setTrackVehicle(e.target.value)}
+                    placeholder="e.g. White Suzuki Van • LEA-4521"
+                  />
+                </div>
+                <div>
+                  <label>Estimated Arrival (ETA)</label>
+                  <input
+                    type="text"
+                    value={trackEta}
+                    onChange={(e) => setTrackEta(e.target.value)}
+                    placeholder="e.g. 15 mins / 4:30 PM"
+                  />
+                </div>
+              </div>
+
+              <label style={{ marginTop: '12px' }}>Current Road / Checkpoint Location</label>
+              <input
+                type="text"
+                value={trackRoadLocation}
+                onChange={(e) => setTrackRoadLocation(e.target.value)}
+                placeholder="e.g. Crossing Kalma Chowk, heading toward DHA Phase 5"
+              />
+
+              <div className="provider-two-col" style={{ marginTop: '12px' }}>
+                <div>
+                  <label>Pet's Current Spot in Shelter</label>
+                  <input
+                    type="text"
+                    value={trackCurrentSpot}
+                    onChange={(e) => setTrackCurrentSpot(e.target.value)}
+                    placeholder="e.g. Indoor Suite #2 / In Transit"
+                  />
+                </div>
+                <div>
+                  <label>Current Mood</label>
+                  <input
+                    type="text"
+                    value={trackMood}
+                    onChange={(e) => setTrackMood(e.target.value)}
+                    placeholder="e.g. Calm & comfortable"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="dialog-footer">
+              <button className="dash-btn-outline" onClick={() => setTrackingModalBooking(null)} disabled={trackSubmitting}>Cancel</button>
+              <button className="dash-btn-primary" onClick={handleSubmitTracking} disabled={trackSubmitting}>
+                {trackSubmitting ? 'Updating...' : 'Save & Notify Owner'}
               </button>
             </div>
           </div>

@@ -1,0 +1,531 @@
+import API_URL from '@/config';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  PawPrint,
+  MapPin,
+  Utensils,
+  Truck,
+  Heart,
+  Clock,
+  Phone,
+  MessageSquare,
+  RefreshCw,
+  Check,
+  Sparkles,
+  HeartPulse,
+  Building2,
+  Calendar,
+  Navigation,
+  ShieldCheck
+} from 'lucide-react';
+import './ShelteredPetTracker.css';
+
+const ACTIVE_STATUSES = ['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'];
+
+const PICKUP_STAGES = [
+  { key: 'Requested', label: 'Scheduled' },
+  { key: 'Driver Dispatched', label: 'Dispatched' },
+  { key: 'On the Road', label: 'On the Road' },
+  { key: 'Picked Up', label: 'Picked Up' },
+  { key: 'Arrived at Shelter', label: 'Arrived' }
+];
+
+const formatDateShort = (iso) => {
+  if (!iso) return 'N/A';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'N/A';
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const formatRelative = (iso) => {
+  if (!iso) return 'Not yet updated';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'Recently';
+  const diffMins = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMins < 1) return 'Just now';
+  if (diffMins < 60) return `${diffMins} min ago`;
+  const diffHrs = Math.floor(diffMins / 60);
+  if (diffHrs < 24) return `${diffHrs} hr ago`;
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) + ' • ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const getPickupStageIndex = (pickupStatus, bookingStatus) => {
+  const s = (pickupStatus || '').toLowerCase();
+  if (s.includes('returned') || s.includes('drop-off') || s.includes('arrived')) return 4;
+  if (s.includes('picked up')) return 3;
+  if (s.includes('road') || s.includes('transit') || s.includes('way') || s.includes('en route')) return 2;
+  if (s.includes('dispatch') || s.includes('assigned')) return 1;
+  if ((bookingStatus || '').toLowerCase() === 'active') return 4;
+  return 0;
+};
+
+const getLogCategoryMeta = (category) => {
+  const c = (category || '').toLowerCase();
+  if (c.includes('meal') || c.includes('food')) return { cls: 'meal', Icon: Utensils };
+  if (c.includes('pickup') || c.includes('road') || c.includes('transit')) return { cls: 'pickup', Icon: Truck };
+  if (c.includes('walk') || c.includes('play')) return { cls: 'walk', Icon: PawPrint };
+  if (c.includes('med') || c.includes('health')) return { cls: 'med', Icon: HeartPulse };
+  if (c.includes('groom') || c.includes('bath')) return { cls: 'groom', Icon: Sparkles };
+  return { cls: 'general', Icon: Building2 };
+};
+
+export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat, onBookingsCountChange }) {
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [filterMode, setFilterMode] = useState('active'); // 'active' | 'all'
+  const [selectedBookingId, setSelectedBookingId] = useState(null);
+  const [logCategoryFilter, setLogCategoryFilter] = useState('All');
+
+  const userId = user?._id || user?.id;
+
+  const fetchBookings = async (silent = false) => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    try {
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+
+      const res = await fetch(`${API_URL}/api/shelter/user/bookings`, {
+        headers: {
+          'x-requester-id': userId,
+          'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
+        }
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : [];
+        setBookings(list);
+
+        const activeCount = list.filter(b => ACTIVE_STATUSES.includes(b.status)).length;
+        if (onBookingsCountChange) onBookingsCountChange(activeCount);
+
+        setSelectedBookingId(prev => {
+          if (prev && list.some(b => String(b.id) === String(prev))) return prev;
+          const firstActive = list.find(b => ACTIVE_STATUSES.includes(b.status));
+          return firstActive ? firstActive.id : (list[0]?.id || null);
+        });
+      }
+    } catch (err) {
+      console.error('Error loading user shelter bookings:', err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBookings();
+    const onUpdated = () => fetchBookings(true);
+    window.addEventListener('petlink_pets_updated', onUpdated);
+    return () => window.removeEventListener('petlink_pets_updated', onUpdated);
+  }, [userId]);
+
+  const visibleBookings = useMemo(() => {
+    if (filterMode === 'active') {
+      return bookings.filter(b => ACTIVE_STATUSES.includes(b.status));
+    }
+    return bookings;
+  }, [bookings, filterMode]);
+
+  useEffect(() => {
+    if (visibleBookings.length === 0) {
+      setSelectedBookingId(null);
+      return;
+    }
+    if (!visibleBookings.some(b => String(b.id) === String(selectedBookingId))) {
+      setSelectedBookingId(visibleBookings[0].id);
+    }
+  }, [visibleBookings, selectedBookingId]);
+
+  const selectedBooking = useMemo(
+    () => visibleBookings.find(b => String(b.id) === String(selectedBookingId)) || visibleBookings[0] || null,
+    [visibleBookings, selectedBookingId]
+  );
+
+  const filteredCareLogs = useMemo(() => {
+    const logs = Array.isArray(selectedBooking?.careLogs) ? selectedBooking.careLogs : [];
+    if (logCategoryFilter === 'All') return logs;
+    return logs.filter(l => (l.category || '').toLowerCase().includes(logCategoryFilter.toLowerCase()));
+  }, [selectedBooking, logCategoryFilter]);
+
+  if (loading) {
+    return (
+      <div className="market-loading-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '56px' }}>
+        <div className="spinner-loader" style={{ borderColor: 'var(--color-primary)' }} />
+        <p style={{ marginTop: '14px', color: '#64748B', fontWeight: 600 }}>Loading your sheltered pets & live care updates...</p>
+      </div>
+    );
+  }
+
+  if (bookings.length === 0) {
+    return (
+      <div className="petlink-empty-state">
+        <div className="petlink-empty-icon-badge">
+          <PawPrint size={26} />
+        </div>
+        <h4>No sheltered pets yet</h4>
+        <p>When you book a shelter for your pet, you can track where your pet is, what they eat, and live pickup road updates right here.</p>
+        {onBrowseShelters && (
+          <button type="button" className="empty-reset-btn" onClick={onBrowseShelters}>
+            <Building2 size={14} />
+            <span>Explore Shelters</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const activeCount = bookings.filter(b => ACTIVE_STATUSES.includes(b.status)).length;
+  const stageIdx = selectedBooking ? getPickupStageIndex(selectedBooking.pickupStatus, selectedBooking.status) : 0;
+  const hasPickupService = selectedBooking && (
+    (selectedBooking.pickupOption && selectedBooking.pickupOption !== 'No Pickup') ||
+    selectedBooking.pickupDriverName ||
+    selectedBooking.pickupLocationNote
+  );
+
+  return (
+    <div className="spt-shell">
+      {/* LEFT PANEL: SHELTERED PETS LIST */}
+      <div className="spt-list-panel">
+        <div className="spt-list-header">
+          <div className="spt-list-top-row">
+            <h4 className="spt-list-title">My Shelter Stays ({bookings.length})</h4>
+            <button
+              type="button"
+              className="spt-icon-refresh-btn"
+              onClick={() => fetchBookings(true)}
+              disabled={refreshing}
+            >
+              <RefreshCw size={12} className={refreshing ? 'spin' : ''} />
+              <span>{refreshing ? 'Updating' : 'Refresh'}</span>
+            </button>
+          </div>
+
+          <div className="spt-filter-tabs">
+            <button
+              type="button"
+              className={`spt-filter-tab ${filterMode === 'active' ? 'active' : ''}`}
+              onClick={() => setFilterMode('active')}
+            >
+              Active ({activeCount})
+            </button>
+            <button
+              type="button"
+              className={`spt-filter-tab ${filterMode === 'all' ? 'active' : ''}`}
+              onClick={() => setFilterMode('all')}
+            >
+              All Stays ({bookings.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="spt-list-scroll">
+          {visibleBookings.length === 0 ? (
+            <div className="spt-empty-logs" style={{ marginTop: '6px' }}>
+              <PawPrint size={22} color="#94A3B8" />
+              <h5>No active stays right now</h5>
+              <p>Switch to "All Stays" to inspect completed stays.</p>
+            </div>
+          ) : (
+            visibleBookings.map((b) => {
+              const isSelected = selectedBooking && String(selectedBooking.id) === String(b.id);
+              const statusSlug = (b.status || 'Pending').toLowerCase().replace(/\s+/g, '-');
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  className={`spt-stay-card ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    setSelectedBookingId(b.id);
+                    setLogCategoryFilter('All');
+                  }}
+                >
+                  <div className="spt-stay-top">
+                    <img
+                      src={b.petImage || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
+                      alt={b.petName || 'Pet'}
+                      className="spt-stay-avatar"
+                    />
+                    <div className="spt-stay-meta">
+                      <div className="spt-stay-pet-name">{b.petName || 'Companion'}</div>
+                      <div className="spt-stay-shelter-name">{b.shelterName || 'Shelter'}</div>
+                    </div>
+                  </div>
+                  <div className="spt-stay-bottom">
+                    <span className={`spt-status-pill ${statusSlug}`}>{b.status || 'Pending'}</span>
+                    <span className="spt-stay-dates">
+                      {formatDateShort(b.checkInDate)} → {formatDateShort(b.checkOutDate)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: LIVE DETAILS, PICKUP TRACKING & CARE TIMELINE */}
+      <div className="spt-detail-panel">
+        {!selectedBooking ? (
+          <div className="spt-detail-scroll" style={{ justifyContent: 'center', alignItems: 'center' }}>
+            <div className="spt-empty-logs">
+              <PawPrint size={26} color="#94A3B8" />
+              <h5>Select a shelter stay</h5>
+              <p>Choose a pet stay from the left panel to view live meals, shelter location, and pickup updates.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="spt-detail-scroll">
+            {/* HERO BANNER */}
+            <div className="spt-hero-card">
+              <div className="spt-hero-left">
+                <img
+                  src={selectedBooking.petImage || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
+                  alt={selectedBooking.petName || 'Pet'}
+                  className="spt-hero-avatar"
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div className="spt-hero-title-row">
+                    <h3 className="spt-hero-name">{selectedBooking.petName || 'Your Pet'}</h3>
+                    <span className={`spt-status-pill ${(selectedBooking.status || 'Pending').toLowerCase().replace(/\s+/g, '-')}`}>
+                      {selectedBooking.status === 'Active' ? 'Staying in Shelter' : (selectedBooking.status || 'Pending')}
+                    </span>
+                  </div>
+                  <div className="spt-hero-sub">
+                    <span><Building2 size={12} style={{ verticalAlign: '-2px', marginRight: '4px' }} />{selectedBooking.shelterName || 'Shelter'}</span>
+                    <span><MapPin size={12} style={{ verticalAlign: '-2px', marginRight: '3px' }} />{selectedBooking.shelterAddress || selectedBooking.shelterCity || 'Pakistan'}</span>
+                    <span><Calendar size={12} style={{ verticalAlign: '-2px', marginRight: '3px' }} />{formatDateShort(selectedBooking.checkInDate)} – {formatDateShort(selectedBooking.checkOutDate)} ({selectedBooking.duration || 1} nights)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="spt-hero-actions">
+                {selectedBooking.shelterPhone && (
+                  <a href={`tel:${selectedBooking.shelterPhone}`} className="spt-call-btn">
+                    <Phone size={13} />
+                    <span>{selectedBooking.shelterPhone}</span>
+                  </a>
+                )}
+                {onOpenChat && (
+                  <button
+                    type="button"
+                    className="spt-chat-btn"
+                    onClick={() => onOpenChat({
+                      pet: null,
+                      owner: {
+                        _id: selectedBooking.shelterOwnerId || selectedBooking.shelterId,
+                        name: selectedBooking.shelterName || 'Shelter',
+                        role: 'shelter_provider',
+                        phone: selectedBooking.shelterPhone || ''
+                      }
+                    })}
+                  >
+                    <MessageSquare size={14} />
+                    <span>Chat with Shelter</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 3 LIVE SNAPSHOT CARDS */}
+            <div className="spt-snapshot-grid">
+              <div className="spt-snap-card">
+                <div className="spt-snap-label">
+                  <MapPin size={13} color="#0066CC" />
+                  <span>Where Pet Is Now</span>
+                </div>
+                <div className="spt-snap-value">
+                  {selectedBooking.currentLocation ||
+                    (selectedBooking.pickupLocationNote
+                      ? `In Transit • ${selectedBooking.pickupLocationNote}`
+                      : selectedBooking.status === 'Active'
+                        ? `${selectedBooking.shelterName || 'Shelter'} Boarding Area`
+                        : selectedBooking.status === 'Pending'
+                          ? 'Awaiting Shelter Approval'
+                          : `${selectedBooking.shelterName || 'Shelter'}`)}
+                </div>
+                <div className="spt-snap-sub">
+                  {selectedBooking.shelterCity || 'Verified PetLink Shelter'}
+                </div>
+              </div>
+
+              <div className="spt-snap-card">
+                <div className="spt-snap-label">
+                  <Utensils size={13} color="#EA580C" />
+                  <span>Last Meal / Diet</span>
+                </div>
+                <div className="spt-snap-value">
+                  {selectedBooking.lastMealNote || 'No meal logged yet'}
+                </div>
+                <div className="spt-snap-sub">
+                  {selectedBooking.lastFedAt ? `Fed ${formatRelative(selectedBooking.lastFedAt)}` : 'Provider updates meals daily'}
+                </div>
+              </div>
+
+              <div className="spt-snap-card">
+                <div className="spt-snap-label">
+                  <Heart size={13} color="#16A34A" />
+                  <span>Mood & Boarding Plan</span>
+                </div>
+                <div className="spt-snap-value">
+                  {selectedBooking.currentMood || (selectedBooking.status === 'Active' ? 'Settled & Supervised' : 'Scheduled Stay')}
+                </div>
+                <div className="spt-snap-sub">
+                  {selectedBooking.serviceName || 'Standard Boarding'} • {Number(selectedBooking.totalAmount || 0).toLocaleString()} PKR
+                </div>
+              </div>
+            </div>
+
+            {/* LIVE PICKUP & ROAD TRACKING */}
+            {hasPickupService && (
+              <div className="spt-section-card">
+                <div className="spt-section-header">
+                  <h4 className="spt-section-title">
+                    <Truck size={15} color="#0066CC" />
+                    <span>Live Pickup & Road Tracking ({selectedBooking.pickupOption})</span>
+                  </h4>
+                  <span className="spt-status-pill accepted">
+                    {selectedBooking.pickupStatus || 'Requested'}
+                  </span>
+                </div>
+
+                <div className="spt-pickup-steps">
+                  {PICKUP_STAGES.map((stage, idx) => {
+                    const isDone = idx < stageIdx;
+                    const isCurrent = idx === stageIdx;
+                    return (
+                      <div key={stage.key} className={`spt-pickup-step ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`}>
+                        <span className="spt-pickup-dot">
+                          {isDone ? <Check size={12} /> : idx + 1}
+                        </span>
+                        <span>{stage.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="spt-road-info-box">
+                  <div className="spt-road-item">
+                    <span className="spt-road-label">Current Road / Checkpoint</span>
+                    <span className="spt-road-val">
+                      <Navigation size={12} color="#0066CC" style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                      {selectedBooking.pickupLocationNote || 'Waiting for driver road update'}
+                    </span>
+                  </div>
+                  <div className="spt-road-item">
+                    <span className="spt-road-label">Estimated Arrival (ETA)</span>
+                    <span className="spt-road-val">
+                      <Clock size={12} color="#D97706" style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                      {selectedBooking.pickupEta || 'Not set yet'}
+                    </span>
+                  </div>
+                  <div className="spt-road-item">
+                    <span className="spt-road-label">Driver & Vehicle</span>
+                    <span className="spt-road-val">
+                      {selectedBooking.pickupDriverName
+                        ? `${selectedBooking.pickupDriverName}${selectedBooking.pickupDriverPhone ? ` (${selectedBooking.pickupDriverPhone})` : ''}${selectedBooking.pickupVehicle ? ` • ${selectedBooking.pickupVehicle}` : ''}`
+                        : 'Driver will be assigned before dispatch'}
+                    </span>
+                  </div>
+                  <div className="spt-road-item">
+                    <span className="spt-road-label">Pickup Address & Last Update</span>
+                    <span className="spt-road-val">
+                      {selectedBooking.pickupAddress || 'Owner address'} {selectedBooking.pickupUpdatedAt ? `• ${formatRelative(selectedBooking.pickupUpdatedAt)}` : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* DAILY CARE & MEAL UPDATES FEED */}
+            <div className="spt-section-card">
+              <div className="spt-section-header">
+                <h4 className="spt-section-title">
+                  <ShieldCheck size={15} color="#16A34A" />
+                  <span>Daily Care, Meals & Road Updates ({(selectedBooking.careLogs || []).length})</span>
+                </h4>
+                <div className="spt-cat-chips">
+                  {['All', 'Meal', 'Pickup', 'Walk', 'Medication', 'Grooming'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`spt-cat-chip ${logCategoryFilter === cat ? 'active' : ''}`}
+                      onClick={() => setLogCategoryFilter(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredCareLogs.length === 0 ? (
+                <div className="spt-empty-logs">
+                  <Utensils size={24} color="#94A3B8" />
+                  <h5>No care updates posted yet</h5>
+                  <p>
+                    {logCategoryFilter === 'All'
+                      ? `${selectedBooking.shelterName || 'The shelter'} hasn't posted meal, walk, or road updates yet. Click Refresh to check for new updates.`
+                      : `No "${logCategoryFilter}" updates have been logged yet.`}
+                  </p>
+                </div>
+              ) : (
+                <div className="spt-timeline">
+                  {filteredCareLogs.map((log) => {
+                    const { cls, Icon } = getLogCategoryMeta(log.category);
+                    return (
+                      <div key={log.id} className="spt-log-item">
+                        <div className={`spt-log-icon ${cls}`}>
+                          <Icon size={16} />
+                        </div>
+                        <div className="spt-log-body">
+                          <div className="spt-log-top">
+                            <span className="spt-log-title">{log.title || log.category}</span>
+                            <span className="spt-log-time">{formatRelative(log.createdAt)}</span>
+                          </div>
+                          <div className="spt-log-tags">
+                            <span className="spt-log-tag">{log.category}</span>
+                            {log.foodItem && (
+                              <span className="spt-log-tag">
+                                <Utensils size={11} color="#EA580C" />
+                                <span>Fed: {log.foodItem}</span>
+                              </span>
+                            )}
+                            {log.locationNote && (
+                              <span className="spt-log-tag">
+                                <MapPin size={11} color="#0066CC" />
+                                <span>{log.locationNote}</span>
+                              </span>
+                            )}
+                            {log.mood && (
+                              <span className="spt-log-tag">
+                                <Heart size={11} color="#16A34A" />
+                                <span>{log.mood}</span>
+                              </span>
+                            )}
+                          </div>
+                          {log.details && <p className="spt-log-details">{log.details}</p>}
+                          {log.photo && (
+                            <img
+                              src={log.photo}
+                              alt={log.title || 'Care update'}
+                              className="spt-log-photo"
+                              onClick={() => window.open(log.photo, '_blank', 'noopener,noreferrer')}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

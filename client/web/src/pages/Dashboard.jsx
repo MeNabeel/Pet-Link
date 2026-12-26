@@ -199,6 +199,7 @@ export default function Dashboard({ onLogout }) {
   const [petSubView, setPetSubView] = useState('list'); // 'list' | 'form' | 'details'
   const [selectedPetId, setSelectedPetId] = useState(null);
   const [selectedShelterId, setSelectedShelterId] = useState(null);
+  const [shelterInitialTab, setShelterInitialTab] = useState('explore');
   const [selectedClinicId, setSelectedClinicId] = useState(null);
   const [selectedProductId, setSelectedProductId] = useState(null);
   const [selectedChatPet, setSelectedChatPet] = useState(null);
@@ -1032,7 +1033,7 @@ export default function Dashboard({ onLogout }) {
 
           <span
             className={`dash-side-link ${['shelter', 'shelter-details'].includes(activeTab) ? 'active' : ''}`}
-            onClick={() => { setActiveTab('shelter'); setIsMobileOpen(false); }}
+            onClick={() => { setShelterInitialTab('explore'); setActiveTab('shelter'); setIsMobileOpen(false); }}
             tabIndex={0}
             title="Shelter Boarding"
           >
@@ -1212,7 +1213,17 @@ export default function Dashboard({ onLogout }) {
                                   </div>
                                   <span className="dash-pet-name">{pet.name}</span>
                                   {inShelter && (
-                                    <span className="dash-pet-shelter-pill">In Shelter</span>
+                                    <span
+                                      className="dash-pet-shelter-pill"
+                                      title="View live shelter care & pickup tracking"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setShelterInitialTab('my-stays');
+                                        setActiveTab('shelter');
+                                      }}
+                                    >
+                                      In Shelter
+                                    </span>
                                   )}
                                 </div>
                               );
@@ -1758,9 +1769,15 @@ export default function Dashboard({ onLogout }) {
             <ShelterErrorBoundary onReset={() => setActiveTab('shelter')}>
               <ShelterServices
                 user={user}
+                initialTab={shelterInitialTab}
                 onViewDetails={(id) => {
                   setSelectedShelterId(id);
                   setActiveTab('shelter-details');
+                }}
+                onOpenChat={({ pet, owner }) => {
+                  setSelectedChatPet(pet);
+                  setSelectedChatOwner(owner);
+                  setActiveTab('chat');
                 }}
               />
             </ShelterErrorBoundary>
@@ -1771,7 +1788,14 @@ export default function Dashboard({ onLogout }) {
               <ShelterDetails
                 user={user}
                 shelterId={selectedShelterId}
-                onBack={() => setActiveTab('shelter')}
+                onBack={() => {
+                  setShelterInitialTab('explore');
+                  setActiveTab('shelter');
+                }}
+                onTrackStays={() => {
+                  setShelterInitialTab('my-stays');
+                  setActiveTab('shelter');
+                }}
                 onOpenChat={({ pet, owner }) => {
                   setSelectedChatPet(pet);
                   setSelectedChatOwner(owner);

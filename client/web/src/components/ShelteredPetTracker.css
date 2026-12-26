@@ -1,0 +1,713 @@
+/* ============================================================
+   USER SHELTERED PETS LIVE CARE & PICKUP TRACKER
+   ============================================================ */
+
+.spt-shell {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Left List Column */
+.spt-list-panel {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.spt-list-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid #F1F5F9;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.spt-list-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spt-list-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.spt-icon-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spt-icon-refresh-btn:hover {
+  border-color: #0066CC;
+  background: #EFF6FF;
+  color: #0066CC;
+}
+
+.spt-filter-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #F1F5F9;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.spt-filter-tab {
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748B;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spt-filter-tab.active {
+  background: #FFFFFF;
+  color: #0066CC;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.spt-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spt-stay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #E2E8F0;
+  background: #FFFFFF;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: all 0.15s ease;
+}
+
+.spt-stay-card:hover {
+  border-color: #93C5FD;
+  background: #F8FAFC;
+}
+
+.spt-stay-card.selected {
+  border-color: #0066CC;
+  background: #EFF6FF;
+  box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.12);
+}
+
+.spt-stay-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spt-stay-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #E2E8F0;
+  flex-shrink: 0;
+  background: #F1F5F9;
+}
+
+.spt-stay-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.spt-stay-pet-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0F172A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spt-stay-shelter-name {
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.spt-stay-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spt-stay-dates {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+/* Status Pills */
+.spt-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.spt-status-pill.pending {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.spt-status-pill.accepted,
+.spt-status-pill.approved,
+.spt-status-pill.confirmed {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.spt-status-pill.active,
+.spt-status-pill.checked-in {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.spt-status-pill.completed {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.spt-status-pill.rejected,
+.spt-status-pill.cancelled {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+/* Right Detail Panel */
+.spt-detail-panel {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.spt-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Detail Hero */
+.spt-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 100%);
+  border: 1px solid #DBEAFE;
+  flex-wrap: wrap;
+}
+
+.spt-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.spt-hero-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
+}
+
+.spt-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.spt-hero-name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.spt-hero-sub {
+  margin: 3px 0 0 0;
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.spt-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.spt-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: none;
+  background: #0066CC;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spt-chat-btn:hover {
+  background: #0052A3;
+}
+
+.spt-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spt-call-btn:hover {
+  border-color: #0066CC;
+  color: #0066CC;
+}
+
+/* 3 Live Snapshot Cards */
+.spt-snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.spt-snap-card {
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spt-snap-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748B;
+}
+
+.spt-snap-value {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.35;
+}
+
+.spt-snap-sub {
+  font-size: 11px;
+  color: #64748B;
+  font-weight: 500;
+}
+
+/* Pickup & Road Tracking Card */
+.spt-section-card {
+  border-radius: 13px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  padding: 14px 16px;
+}
+
+.spt-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.spt-section-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0F172A;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.spt-pickup-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.spt-pickup-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  color: #94A3B8;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.spt-pickup-step.done {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+  color: #15803D;
+}
+
+.spt-pickup-step.current {
+  background: #EFF6FF;
+  border-color: #0066CC;
+  color: #0066CC;
+  box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.12);
+}
+
+.spt-pickup-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #E2E8F0;
+  color: #64748B;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spt-pickup-step.done .spt-pickup-dot {
+  background: #16A34A;
+  color: #FFFFFF;
+}
+
+.spt-pickup-step.current .spt-pickup-dot {
+  background: #0066CC;
+  color: #FFFFFF;
+}
+
+.spt-road-info-box {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  font-size: 12px;
+}
+
+.spt-road-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spt-road-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.spt-road-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+/* Care Feed Filter & Timeline */
+.spt-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spt-cat-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spt-cat-chip.active {
+  background: #0066CC;
+  border-color: #0066CC;
+  color: #FFFFFF;
+}
+
+.spt-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spt-log-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+.spt-log-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.spt-log-icon.meal { background: #FFEDD5; color: #EA580C; }
+.spt-log-icon.pickup { background: #DBEAFE; color: #0066CC; }
+.spt-log-icon.walk { background: #DCFCE7; color: #16A34A; }
+.spt-log-icon.med { background: #FEE2E2; color: #DC2626; }
+.spt-log-icon.groom { background: #F3E8FF; color: #9333EA; }
+.spt-log-icon.general { background: #E2E8F0; color: #334155; }
+
+.spt-log-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.spt-log-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.spt-log-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.spt-log-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.spt-log-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.spt-log-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.spt-log-details {
+  margin: 6px 0 0 0;
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.spt-log-photo {
+  margin-top: 8px;
+  max-width: 240px;
+  max-height: 160px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #E2E8F0;
+  cursor: pointer;
+}
+
+.spt-empty-logs {
+  text-align: center;
+  padding: 26px 16px;
+  border-radius: 12px;
+  border: 1.5px dashed #CBD5E1;
+  background: #F8FAFC;
+  color: #64748B;
+}
+
+.spt-empty-logs h5 {
+  margin: 8px 0 4px 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #334155;
+}
+
+.spt-empty-logs p {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Segmented Toggle in ShelterServices Top Banner */
+.shelter-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.shelter-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #CBD5E1;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.shelter-mode-tab:hover {
+  color: #FFFFFF;
+}
+
+.shelter-mode-tab.active {
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+}
+
+.shelter-mode-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #F59E0B;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+@media (max-width: 960px) {
+  .spt-shell {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .spt-list-panel {
+    max-height: 230px;
+  }
+  .spt-snapshot-grid {
+    grid-template-columns: 1fr;
+  }
+  .spt-pickup-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spt-road-info-box {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1656,3 +1656,100 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Provider Care Log & Live Pickup Tracking Modals */
+.shelter-provider-shell .provider-care-dialog {
+  max-width: 580px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.shelter-provider-shell .provider-care-dialog .dialog-body {
+  overflow-y: auto;
+  max-height: 68dvh;
+}
+
+.shelter-provider-shell .provider-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.shelter-provider-shell .provider-cat-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.shelter-provider-shell .provider-cat-chip:hover {
+  border-color: #0066CC;
+  color: #0066CC;
+}
+
+.shelter-provider-shell .provider-cat-chip.active {
+  background: #0066CC;
+  border-color: #0066CC;
+  color: #FFFFFF;
+}
+
+.shelter-provider-shell .provider-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.shelter-provider-shell .provider-photo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.shelter-provider-shell .provider-care-preview-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #CBD5E1;
+}
+
+.shelter-provider-shell .provider-recent-logs {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shelter-provider-shell .provider-recent-logs-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.shelter-provider-shell .provider-recent-log-row {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #334155;
+  padding-top: 4px;
+  border-top: 1px solid #E2E8F0;
+}
+
+@media (max-width: 600px) {
+  .shelter-provider-shell .provider-two-col {
+    grid-template-columns: 1fr;
+  }
+}

@@ -10,6 +10,9 @@ const {
   deleteShelterService,
   getShelterBookings,
   updateBookingStatus,
+  getBookingCareLogs,
+  addBookingCareLog,
+  updateBookingTracking,
   getPublicShelters,
   getPublicShelterDetails,
   createBookingRequest,
@@ -37,6 +40,9 @@ router.delete('/services/:id', deleteShelterService);
 // Bookings management
 router.get('/bookings', getShelterBookings);
 router.put('/bookings/:id/status', updateBookingStatus);
+router.get('/bookings/:id/care-logs', getBookingCareLogs);
+router.post('/bookings/:id/care-logs', addBookingCareLog);
+router.put('/bookings/:id/tracking', updateBookingTracking);
 
 // User specific bookings discovery
 router.get('/user/bookings', getUserBookings);

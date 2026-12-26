@@ -1,12 +1,16 @@
 import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Sparkles, Star, Truck, Heart, ArrowRight, Building2, RefreshCw, AlertCircle } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Search, MapPin, Star, Truck, ArrowRight, Building2, RefreshCw, AlertCircle, PawPrint } from 'lucide-react';
+import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
+import ShelteredPetTracker from '../components/ShelteredPetTracker';
 import './Marketplace.css';
 
-export default function ShelterServices({ user, onViewDetails }) {
+const ACTIVE_STAY_STATUSES = ['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'];
+
+export default function ShelterServices({ user, onViewDetails, onOpenChat, initialTab = 'explore' }) {
+  const [activeMode, setActiveMode] = useState(initialTab); // 'explore' | 'my-stays'
+  const [activeStaysCount, setActiveStaysCount] = useState(0);
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -15,6 +19,29 @@ export default function ShelterServices({ user, onViewDetails }) {
   const [speciesFilter, setSpeciesFilter] = useState('');
   const [pickupFilter, setPickupFilter] = useState(false);
   const [maxPrice, setMaxPrice] = useState(10000);
+
+  useEffect(() => {
+    setActiveMode(initialTab);
+  }, [initialTab]);
+
+  // Fetch user's active sheltered pets count for badge
+  useEffect(() => {
+    const uid = user?._id || user?.id;
+    if (!uid) return;
+    fetch(`${API_URL}/api/shelter/user/bookings`, {
+      headers: {
+        'x-requester-id': uid,
+        'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
+      }
+    })
+      .then(r => (r.ok ? r.json() : []))
+      .then(list => {
+        if (Array.isArray(list)) {
+          setActiveStaysCount(list.filter(b => ACTIVE_STAY_STATUSES.includes(b.status)).length);
+        }
+      })
+      .catch(() => {});
+  }, [user?._id, user?.id]);
 
   const fetchShelters = async () => {
     try {
@@ -62,13 +89,42 @@ export default function ShelterServices({ user, onViewDetails }) {
 
   return (
     <div className="marketplace-container">
-      {/* Unified Top Banner with Embedded Search & Filters */}
+      {/* Unified Top Banner with Mode Tabs & Embedded Search/Filters */}
       <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '14px 18px', color: '#FFFFFF', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.7vw, 21px)', fontWeight: '800', margin: 0, color: '#FFFFFF' }}>
-          Find Temporary Care For Your Pets
-        </h2>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+          <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.7vw, 21px)', fontWeight: '800', margin: 0, color: '#FFFFFF' }}>
+            {activeMode === 'my-stays' ? 'My Sheltered Pets & Live Care Tracker' : 'Find Temporary Care For Your Pets'}
+          </h2>
 
-        {/* Embedded Horizontal Filter Toolbar */}
+          <div className="shelter-mode-tabs" role="tablist" aria-label="Shelter views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMode === 'explore'}
+              className={`shelter-mode-tab ${activeMode === 'explore' ? 'active' : ''}`}
+              onClick={() => setActiveMode('explore')}
+            >
+              <Building2 size={14} />
+              <span>Explore Shelters</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMode === 'my-stays'}
+              className={`shelter-mode-tab ${activeMode === 'my-stays' ? 'active' : ''}`}
+              onClick={() => setActiveMode('my-stays')}
+            >
+              <PawPrint size={14} />
+              <span>My Sheltered Pets</span>
+              {activeStaysCount > 0 && (
+                <span className="shelter-mode-badge">{activeStaysCount}</span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Embedded Horizontal Filter Toolbar (only in Explore Shelters mode) */}
+        {activeMode === 'explore' && (
         <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
           {/* Search */}
           <div className="market-search-box" style={{ flex: '1 1 220px', minWidth: '180px', position: 'relative' }}>
@@ -136,9 +192,18 @@ export default function ShelterServices({ user, onViewDetails }) {
             <strong style={{ color: '#0066CC', fontWeight: '800', whiteSpace: 'nowrap' }}>{maxPrice} PKR</strong>
           </div>
         </div>
+        )}
       </div>
 
-      {/* Shelter Grid/List (scrolls internally inside locked viewport) */}
+      {/* Main Content Area: Either My Sheltered Pets Tracker or Shelter Discovery List */}
+      {activeMode === 'my-stays' ? (
+        <ShelteredPetTracker
+          user={user}
+          onBrowseShelters={() => setActiveMode('explore')}
+          onOpenChat={onOpenChat}
+          onBookingsCountChange={setActiveStaysCount}
+        />
+      ) : (
       <div className="shelter-results-scroll">
       {error ? (
         <div className="market-empty-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px', color: '#94A3B8', backgroundColor: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: '16px' }}>
@@ -262,6 +327,7 @@ export default function ShelterServices({ user, onViewDetails }) {
         </div>
       )}
       </div>
+      )}
     </div>
   );
 }

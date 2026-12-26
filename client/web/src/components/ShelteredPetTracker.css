@@ -693,6 +693,222 @@
   font-weight: 800;
 }
 
+/* Polished Shelter Discovery Cards */
+.shelter-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spt-shelter-card-v2 {
+  border-radius: 14px !important;
+  border: 1px solid #E2E8F0 !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.spt-shelter-card-v2:hover {
+  transform: translateY(-2px);
+  border-color: #93C5FD !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.07) !important;
+}
+
+.spt-verified-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #15803D;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spt-shelter-snippet {
+  margin: 4px 0 6px 0;
+  font-size: 12px;
+  color: #64748B;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.spt-capacity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.spt-capacity-pill.avail {
+  background: #F0FDF4;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.spt-capacity-pill.full {
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FECACA;
+}
+
+.spt-species-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.spt-view-shelter-btn {
+  padding: 9px 16px !important;
+  background: linear-gradient(135deg, #0066CC 0%, #0052A3 100%) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: 0 3px 10px rgba(0, 102, 204, 0.22);
+}
+
+.spt-view-shelter-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(0, 102, 204, 0.3);
+}
+
+/* Post-Stay Shelter Review Card */
+.spt-review-needed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+  color: #B45309;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.spt-review-card {
+  border-radius: 13px;
+  border: 1.5px solid #FDE68A;
+  background: linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 100%);
+  padding: 14px 16px;
+}
+
+.spt-static-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.spt-shelter-reply-box {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border-left: 3px solid #0066CC;
+  font-size: 12px;
+  color: #334155;
+}
+
+.spt-star-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.spt-star-picker-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.spt-star-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spt-star-btn {
+  border: none;
+  background: transparent;
+  padding: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease;
+}
+
+.spt-star-btn:hover {
+  transform: scale(1.16);
+}
+
+.spt-star-score-text {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #B45309;
+}
+
+.spt-review-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+  resize: vertical;
+}
+
+.spt-review-textarea:focus {
+  border-color: #0066CC;
+  box-shadow: 0 0 0 3px rgba(0, 102, 204, 0.12);
+}
+
+.spt-review-alert {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.spt-review-alert.error {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+}
+
+.spt-review-alert.success {
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #15803D;
+}
+
 @media (max-width: 960px) {
   .spt-shell {
     grid-template-columns: 1fr;

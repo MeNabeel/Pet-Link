@@ -537,9 +537,10 @@
 ---------------------------------------------------- */
 .shelter-provider-shell .dash-content {
   flex: 1;
-  padding: 16px 22px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  padding: 14px 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -548,14 +549,15 @@
 .shelter-provider-shell .dash-welcome-card {
   background-color: var(--color-bg-soft-blue);
   border: 1px solid rgba(0, 102, 204, 0.12);
-  border-radius: 18px;
-  padding: 18px 22px;
+  border-radius: 16px;
+  padding: 13px 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
   box-shadow: 0 2px 8px rgba(0, 102, 204, 0.04);
   position: relative;
   overflow: hidden;
@@ -567,32 +569,32 @@
 }
 
 .shelter-provider-shell .dash-welcome-title {
-  font-size: 20px;
+  font-size: clamp(17px, 1.5vw, 20px);
   font-weight: 800;
   color: var(--color-dark);
-  margin-bottom: 6px;
+  margin-bottom: 3px;
 }
 
 .dash-welcome-text {
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: var(--color-muted);
   font-weight: 500;
   max-width: 620px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .dash-welcome-address {
   display: inline-flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-top: 14px;
-  font-size: 12.5px;
+  margin-top: 8px;
+  font-size: 12px;
   color: var(--color-primary);
   font-weight: 600;
-  background-color: rgba(255, 255, 255, 0.85);
-  padding: 6px 14px;
-  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.88);
+  padding: 5px 12px;
+  border-radius: 9px;
   border: 1px solid rgba(0, 102, 204, 0.1);
 }
 
@@ -602,30 +604,38 @@
   gap: 6px;
 }
 
-/* Tab pane structure */
-.dash-tab-pane {
+/* Tab pane structure (viewport-locked; inner lists scroll) */
+.shelter-provider-shell .dash-tab-pane {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
-.dash-pane-header {
+.shelter-provider-shell .dash-pane-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .dash-pane-sub {
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: var(--color-muted);
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .section-title {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--color-dark);
-  margin-bottom: 16px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
 }
 
 /* Buttons */
@@ -687,18 +697,19 @@
 .dash-metrics-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
 }
 
 .metric-card {
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
-  padding: 18px 20px;
+  border-radius: 14px;
+  padding: 12px 14px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
@@ -711,9 +722,9 @@
 }
 
 .metric-icon-box {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -726,16 +737,16 @@
 }
 
 .metric-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--color-muted);
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .metric-value {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 800;
   color: var(--color-dark);
   line-height: 1;
@@ -747,18 +758,19 @@
 .dash-quick-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 28px;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
 }
 
 .dash-quick-card {
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
-  padding: 18px;
+  border-radius: 14px;
+  padding: 12px 14px;
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 11px;
   cursor: pointer;
   transition: all var(--transition-fast);
   box-shadow: var(--shadow-sm);
@@ -771,9 +783,9 @@
 }
 
 .dash-quick-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   background-color: rgba(0, 102, 204, 0.08);
   color: var(--color-primary);
   display: flex;
@@ -789,17 +801,17 @@
 }
 
 .dash-quick-text h4 {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-dark);
   margin: 0;
 }
 
 .dash-quick-text p {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--color-muted);
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 /* ----------------------------------------------------
@@ -808,9 +820,23 @@
 .dash-card {
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--shadow-sm);
   overflow: hidden;
+}
+
+.shelter-provider-shell .overview-stays-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shelter-provider-shell .overview-stays-card .stay-list-wrapper {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 !important;
 }
 
 .dash-empty-state {
@@ -818,7 +844,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 48px 24px;
+  padding: 28px 20px;
   text-align: center;
   color: var(--color-muted);
 }
@@ -918,42 +944,100 @@
   color: var(--color-primary);
 }
 
-/* Services Grid */
+/* Services Grid (scrolls internally inside locked viewport) */
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  padding: 2px 4px 12px 2px;
 }
 
 .service-card {
-  padding: 20px;
+  padding: 0;
+  border-top: 3px solid var(--color-primary);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.service-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
 }
 
 .service-title-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .service-desc {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--color-muted);
-  line-height: 1.5;
-  margin-top: 6px;
+  line-height: 1.45;
+  margin-top: 4px;
 }
 
 .service-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 12.5px;
   color: var(--color-dark);
 }
 
-/* Bookings List */
+.service-meta-box {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.service-meta-box span {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.service-meta-box strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0066CC;
+}
+
+/* Bookings List (scrolls internally inside locked viewport) */
 .bookings-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 4px 12px 2px;
+}
+
+.reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 4px 12px 2px;
+}
+
+.shelter-provider-shell .provider-profile-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
 }
 
 .booking-req-card {
@@ -1058,23 +1142,28 @@
   gap: 8px;
 }
 
-/* Messages split pane */
+/* Messages split pane (fills locked viewport cleanly) */
 .message-client-wrapper {
   display: grid;
   grid-template-columns: 280px 1fr;
-  gap: 20px;
+  gap: 0;
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
-  min-height: 520px;
+  border-radius: 14px;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   box-shadow: var(--shadow-sm);
 }
 
 .conversation-sidebar {
   border-right: 1px solid var(--color-border);
-  padding: 16px;
+  padding: 14px;
   background-color: var(--color-bg-light);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .conversation-sidebar h4 {

@@ -294,14 +294,24 @@ exports.getShelterProfile = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      'SELECT * FROM shelter_profiles WHERE "userId" = $1',
+      `SELECT sp.*,
+              COALESCE(ROUND(AVG(sr.rating)::numeric, 1), 0)::float AS "averageRating",
+              COUNT(sr.id)::int AS "reviewCount"
+       FROM shelter_profiles sp
+       LEFT JOIN shelter_reviews sr ON sr."shelterId" = sp.id
+       WHERE sp."userId" = $1
+       GROUP BY sp.id`,
       [requesterId]
     );
 
     if (rows.length === 0) {
       return res.status(200).json(null);
     }
-    return res.status(200).json(rows[0]);
+    const profileRow = rows[0];
+    return res.status(200).json({
+      ...profileRow,
+      rating: profileRow.reviewCount > 0 ? Number(profileRow.averageRating) : 0
+    });
   } catch (error) {
     console.error('Error retrieving shelter profile:', error);
     return res.status(500).json({ message: 'Error retrieving shelter profile', error: error.message });
@@ -876,22 +886,35 @@ exports.getPublicShelters = async (req, res) => {
     await ensureShelterTables();
     const { city, pickup } = req.query;
 
-    let queryText = 'SELECT * FROM shelter_profiles WHERE status IN (\'Active\', \'Published\')';
+    let queryText = `
+      SELECT sp.*,
+             COALESCE(ROUND(AVG(sr.rating)::numeric, 1), 0)::float AS "averageRating",
+             COUNT(sr.id)::int AS "reviewCount"
+      FROM shelter_profiles sp
+      LEFT JOIN shelter_reviews sr ON sr."shelterId" = sp.id
+      WHERE sp.status IN ('Active', 'Published')
+    `;
     const params = [];
 
     if (city) {
       params.push(`%${city}%`);
-      queryText += ` AND city ILIKE $${params.length}`;
+      queryText += ` AND sp.city ILIKE $${params.length}`;
     }
 
     if (pickup === 'true') {
-      queryText += ` AND "providesPickup" = TRUE`;
+      queryText += ` AND sp."providesPickup" = TRUE`;
     }
 
-    queryText += ' ORDER BY "createdAt" DESC';
+    queryText += ' GROUP BY sp.id ORDER BY "averageRating" DESC, sp."createdAt" DESC';
 
     const { rows } = await pool.query(queryText, params);
-    return res.status(200).json(rows);
+    const enriched = rows.map(row => ({
+      ...row,
+      rating: row.reviewCount > 0 ? Number(row.averageRating) : 0,
+      averageRating: row.reviewCount > 0 ? Number(row.averageRating) : 0,
+      reviewCount: Number(row.reviewCount) || 0
+    }));
+    return res.status(200).json(enriched);
   } catch (error) {
     console.error('Error discovering shelters:', error);
     return res.status(500).json({ message: 'Error discovering shelters', error: error.message });
@@ -920,7 +943,7 @@ exports.getPublicShelterDetails = async (req, res) => {
       [id]
     );
 
-    const { rows: reviews } = await pool.query(
+    const { rows: rawReviews } = await pool.query(
       `SELECT r.*, u.name AS "userName", u."profilePic" AS "userProfilePic"
        FROM shelter_reviews r
        LEFT JOIN users u ON r."userId" = u.id
@@ -928,10 +951,26 @@ exports.getPublicShelterDetails = async (req, res) => {
       [id]
     );
 
+    const reviews = (rawReviews || []).map(r => ({
+      ...r,
+      user: {
+        name: r.userName || 'Pet Owner',
+        profilePic: r.userProfilePic || ''
+      }
+    }));
+
+    const reviewCount = reviews.length;
+    const averageRating = reviewCount > 0
+      ? Number((reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviewCount).toFixed(1))
+      : 0;
+
     return res.status(200).json({
       ...shelters[0],
+      rating: averageRating,
+      averageRating,
+      reviewCount,
       services: services || [],
-      reviews: reviews || []
+      reviews
     });
   } catch (error) {
     console.error('Error retrieving shelter details:', error);
@@ -1096,11 +1135,14 @@ exports.getUserBookings = async (req, res) => {
               s.city AS "shelterCity", s.phone AS "shelterPhone", s."userId" AS "shelterOwnerId",
               p.name AS "petName", p.species AS "petSpecies", p.breed AS "petBreed",
               p.image AS "petImage", p.age AS "petAge", p."activeStatus" AS "petActiveStatus",
-              serv.name AS "serviceName"
+              serv.name AS "serviceName",
+              rev.id AS "reviewId", rev.rating AS "reviewRating", rev.comment AS "reviewComment",
+              rev.response AS "reviewResponse", rev."createdAt" AS "reviewCreatedAt"
        FROM shelter_bookings b
        LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
        LEFT JOIN pets p ON b."petId" = p.id
        LEFT JOIN shelter_services serv ON b."serviceId" = serv.id
+       LEFT JOIN shelter_reviews rev ON rev."bookingId" = b.id
        WHERE b."ownerId" = $1
        ORDER BY b."createdAt" DESC`,
       [requesterId]
@@ -1124,6 +1166,16 @@ exports.getUserBookings = async (req, res) => {
 
     const enriched = rows.map(b => ({
       ...b,
+      hasReviewed: Boolean(b.reviewId),
+      userReview: b.reviewId
+        ? {
+            id: b.reviewId,
+            rating: Number(b.reviewRating) || 0,
+            comment: b.reviewComment || '',
+            response: b.reviewResponse || '',
+            createdAt: b.reviewCreatedAt
+          }
+        : null,
       careLogs: logsByBooking.get(String(b.id)) || []
     }));
 
@@ -1154,14 +1206,22 @@ exports.getShelterReviews = async (req, res) => {
       [shelterId]
     );
 
-    return res.status(200).json(rows);
+    const enriched = rows.map(r => ({
+      ...r,
+      user: {
+        name: r.userName || 'Pet Owner',
+        profilePic: r.userProfilePic || ''
+      }
+    }));
+
+    return res.status(200).json(enriched);
   } catch (error) {
     console.error('Error retrieving shelter reviews:', error);
     return res.status(500).json({ message: 'Error retrieving shelter reviews', error: error.message });
   }
 };
 
-// @desc    Create a review for booking
+// @desc    Create a review for completed booking
 // @route   POST /api/shelter/reviews
 // @access  Private
 exports.createReview = async (req, res) => {
@@ -1173,17 +1233,35 @@ exports.createReview = async (req, res) => {
     }
 
     const { bookingId, rating, comment } = req.body || {};
-    if (!bookingId || !rating) {
-      return res.status(400).json({ message: 'BookingId and rating are required' });
+    const parsedRating = parseInt(rating, 10);
+    if (!bookingId || isNaN(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      return res.status(400).json({ message: 'Booking ID and a rating between 1 and 5 stars are required.' });
     }
 
     const { rows: bookings } = await pool.query(
-      'SELECT id, "shelterId" FROM shelter_bookings WHERE id = $1 AND "ownerId" = $2',
+      `SELECT b.id, b."shelterId", b.status, s."userId" AS "shelterOwnerId", s.name AS "shelterName", p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b.id = $1 AND b."ownerId" = $2`,
       [bookingId, requesterId]
     );
 
     if (bookings.length === 0) {
-      return res.status(404).json({ message: 'Booking not found or not owned by requester' });
+      return res.status(404).json({ message: 'Booking not found or not owned by requester.' });
+    }
+
+    const booking = bookings[0];
+    if ((booking.status || '').toLowerCase() !== 'completed') {
+      return res.status(400).json({ message: 'You can review a shelter only after the pet stay is marked Completed.' });
+    }
+
+    const { rows: existingReviews } = await pool.query(
+      'SELECT id FROM shelter_reviews WHERE "bookingId" = $1 LIMIT 1',
+      [bookingId]
+    );
+    if (existingReviews.length > 0) {
+      return res.status(400).json({ message: 'You have already reviewed this completed stay.' });
     }
 
     const now = new Date().toISOString();
@@ -1191,10 +1269,37 @@ exports.createReview = async (req, res) => {
       `INSERT INTO shelter_reviews ("shelterId", "bookingId", "userId", rating, comment, "createdAt", "updatedAt")
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [bookings[0].shelterId, bookingId, requesterId, parseInt(rating), comment || '', now, now]
+      [booking.shelterId, bookingId, requesterId, parsedRating, (comment || '').trim(), now, now]
     );
 
-    return res.status(201).json(rows[0]);
+    // Compute updated dynamic average rating for shelter
+    const { rows: aggRows } = await pool.query(
+      `SELECT COALESCE(ROUND(AVG(rating)::numeric, 1), 0)::float AS "averageRating",
+              COUNT(id)::int AS "reviewCount"
+       FROM shelter_reviews
+       WHERE "shelterId" = $1`,
+      [booking.shelterId]
+    );
+
+    // Notify shelter provider of new review
+    try {
+      if (booking.shelterOwnerId) {
+        await createNotificationInternal(
+          booking.shelterOwnerId,
+          `New ${parsedRating}-Star Review`,
+          `A pet owner reviewed ${booking.shelterName || 'your shelter'} (${parsedRating}/5 stars) after ${booking.petName || 'a pet'}'s stay.`,
+          'ShelterReview'
+        );
+      }
+    } catch (notifErr) {
+      console.error('Error notifying shelter of review:', notifErr.message);
+    }
+
+    return res.status(201).json({
+      ...rows[0],
+      shelterAverageRating: Number(aggRows[0]?.averageRating) || parsedRating,
+      shelterReviewCount: Number(aggRows[0]?.reviewCount) || 1
+    });
   } catch (error) {
     console.error('Error creating review:', error);
     return res.status(500).json({ message: 'Error creating review', error: error.message });

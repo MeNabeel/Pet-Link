@@ -1,6 +1,6 @@
 import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Star, Truck, ArrowRight, Building2, RefreshCw, AlertCircle, PawPrint } from 'lucide-react';
+import { Search, MapPin, Star, Truck, ArrowRight, Building2, RefreshCw, AlertCircle, PawPrint, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import ShelteredPetTracker from '../components/ShelteredPetTracker';
@@ -202,6 +202,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           onBrowseShelters={() => setActiveMode('explore')}
           onOpenChat={onOpenChat}
           onBookingsCountChange={setActiveStaysCount}
+          onReviewSubmitted={fetchShelters}
         />
       ) : (
       <div className="shelter-results-scroll">
@@ -248,11 +249,16 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           )}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div className="shelter-cards-list">
           {shelters.map(s => {
-            const spacesAvailable = Math.max(0, (s.capacity || 0) - (s.occupiedSpaces || 0));
+            const totalCapacity = Number(s.capacity) || 10;
+            const spacesAvailable = Math.max(0, totalCapacity - (Number(s.occupiedSpaces) || 0));
+            const reviewCount = Number(s.reviewCount) || 0;
+            const avgRating = reviewCount > 0 ? Number(s.averageRating || s.rating || 0) : 0;
+            const speciesList = Array.isArray(s.acceptedSpecies) ? s.acceptedSpecies.slice(0, 4) : [];
+
             return (
-              <Card key={s.id} className="shelter-horizontal-card">
+              <Card key={s.id} className="shelter-horizontal-card spt-shelter-card-v2">
                 <div className="shelter-card-image-box">
                   <img 
                     src={s.logo || 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&q=80&w=320'} 
@@ -264,58 +270,64 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
 
                 <div className="shelter-card-center">
                   <div className="shelter-card-title-row">
-                    <h3 className="shelter-name">{s.name}</h3>
-                    <div className="shelter-rating">
-                      <Star size={14} fill="#F59E0B" color="#F59E0B" />
-                      <span>4.8</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                      <h3 className="shelter-name">{s.name}</h3>
+                      <span className="spt-verified-chip">
+                        <ShieldCheck size={11} />
+                        <span>Verified</span>
+                      </span>
+                    </div>
+                    <div className={`shelter-rating ${reviewCount === 0 ? 'is-new' : ''}`} title={reviewCount > 0 ? `Based on ${reviewCount} verified stay reviews` : 'New shelter — no reviews yet'}>
+                      <Star size={13} fill={reviewCount > 0 ? '#F59E0B' : 'none'} color="#F59E0B" />
+                      {reviewCount > 0 ? (
+                        <span>
+                          {avgRating.toFixed(1)} <small style={{ fontWeight: 600, opacity: 0.75 }}>({reviewCount})</small>
+                        </span>
+                      ) : (
+                        <span>New</span>
+                      )}
                     </div>
                   </div>
 
                   <div className="shelter-location">
-                    <MapPin size={13} />
+                    <MapPin size={13} color="#0066CC" />
                     <span>{s.address || 'Location'}, {s.city || 'Pakistan'}</span>
                   </div>
 
+                  {s.description && (
+                    <p className="spt-shelter-snippet">{s.description}</p>
+                  )}
+
                   <div className="shelter-meta-row">
-                    <div className="shelter-spaces-info">
-                      <span className="meta-label">Spaces Available:</span>
-                      <strong className={spacesAvailable > 0 ? "spaces-avail" : "spaces-full"}>
-                        {spacesAvailable} / {s.capacity || 0}
-                      </strong>
+                    <div className={`spt-capacity-pill ${spacesAvailable > 0 ? 'avail' : 'full'}`}>
+                      <CheckCircle2 size={12} />
+                      <span>{spacesAvailable > 0 ? `${spacesAvailable} / ${totalCapacity} Spaces Open` : 'Fully Booked'}</span>
                     </div>
 
                     {s.providesPickup && (
                       <div className="pickup-badge">
                         <Truck size={12} />
-                        <span>Home Pickup Available</span>
+                        <span>Home Pickup</span>
                       </div>
                     )}
+
+                    {speciesList.map((sp) => (
+                      <span key={sp} className="spt-species-chip">{sp}</span>
+                    ))}
                   </div>
                 </div>
 
                 <div className="shelter-card-right">
                   <div className="shelter-pricing">
                     <span className="price-label">STARTING RATE</span>
-                    <strong className="price-val">{s.dailyRate || 0} PKR</strong>
+                    <strong className="price-val">
+                      {Number(s.dailyRate || 0).toLocaleString()} <small style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>PKR/day</small>
+                    </strong>
                   </div>
 
                   <button 
-                    className="dash-btn-primary"
+                    className="dash-btn-primary spt-view-shelter-btn"
                     onClick={() => onViewDetails(s.id)}
-                    style={{
-                      padding: '10px 18px',
-                      backgroundColor: 'var(--color-primary, #0066CC)',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '10px',
-                      fontSize: '13.5px',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      transition: 'all 0.15s ease-in-out'
-                    }}
                   >
                     <span>View Shelter</span>
                     <ArrowRight size={14} />

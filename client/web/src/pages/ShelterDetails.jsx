@@ -402,6 +402,21 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
   };
 
   const reviewsList = shelter.reviews || [];
+  const sortedReviews = [...reviewsList].sort((a, b) => {
+    if (reviewSort === 'highest') {
+      return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+    }
+    return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  });
+
+  const dynamicReviewCount = Number(shelter.reviewCount ?? reviewsList.length) || 0;
+  const dynamicRating = dynamicReviewCount > 0
+    ? Number(
+        shelter.averageRating ??
+        shelter.rating ??
+        (reviewsList.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / reviewsList.length)
+      )
+    : 0;
 
   return (
     <div className="marketplace-container fade-in" style={{ padding: '12px 16px', maxWidth: '1280px', margin: '0 auto' }}>
@@ -466,10 +481,16 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
 
             {/* Rating & Location */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '4px', fontSize: '12px', color: '#64748B', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                <Star size={13} fill="#F59E0B" color="#F59E0B" />
-                <span style={{ fontWeight: '700', color: '#0F172A' }}>{shelter.rating || '4.9'}</span>
-                <span>({reviewsList.length})</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Star size={13} fill={dynamicReviewCount > 0 ? '#F59E0B' : 'none'} color="#F59E0B" />
+                {dynamicReviewCount > 0 ? (
+                  <>
+                    <span style={{ fontWeight: '700', color: '#0F172A' }}>{dynamicRating.toFixed(1)}</span>
+                    <span>({dynamicReviewCount} {dynamicReviewCount === 1 ? 'review' : 'reviews'})</span>
+                  </>
+                ) : (
+                  <span style={{ fontWeight: '600', color: '#64748B' }}>New (No reviews yet)</span>
+                )}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
                 <MapPin size={13} color="#0066CC" />
@@ -810,12 +831,14 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {reviewsList.map((rev, idx) => (
+                  {sortedReviews.map((rev, idx) => {
+                    const reviewerName = rev.user?.name || rev.userName || 'Pet Owner';
+                    return (
                     <div 
                       key={rev.id || idx} 
                       style={{ 
-                        paddingBottom: idx < reviewsList.length - 1 ? '10px' : '0', 
-                        borderBottom: idx < reviewsList.length - 1 ? '1px solid #F1F5F9' : 'none' 
+                        paddingBottom: idx < sortedReviews.length - 1 ? '10px' : '0', 
+                        borderBottom: idx < sortedReviews.length - 1 ? '1px solid #F1F5F9' : 'none' 
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -835,11 +858,11 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
                               border: '1px solid #DBEAFE'
                             }}
                           >
-                            {(rev.user?.name || 'A').charAt(0).toUpperCase()}
+                            {reviewerName.charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <div style={{ fontSize: '12px', fontWeight: '700', color: '#0F172A' }}>
-                              {rev.user?.name || 'Anonymous Pet Owner'}
+                              {reviewerName}
                             </div>
                             <div style={{ fontSize: '10px', color: '#94A3B8' }}>
                               {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : 'Verified Stay'}
@@ -869,7 +892,8 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

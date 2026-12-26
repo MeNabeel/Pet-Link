@@ -1323,6 +1323,14 @@ function ShelterProviderContent({ user, onLogout }) {
                         <span>{profile.phone}</span>
                       </div>
                     )}
+                    <div className="dash-welcome-meta-item" style={{ color: '#B45309' }}>
+                      <Star size={14} fill={Number(profile?.reviewCount || 0) > 0 ? '#F59E0B' : 'none'} color="#F59E0B" />
+                      <span>
+                        {Number(profile?.reviewCount || 0) > 0
+                          ? `${Number(profile.averageRating || profile.rating || 0).toFixed(1)} (${profile.reviewCount} ${profile.reviewCount === 1 ? 'review' : 'reviews'})`
+                          : 'New • No reviews yet'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1415,8 +1423,8 @@ function ShelterProviderContent({ user, onLogout }) {
               </div>
 
               {/* Pets Currently in Shelter */}
-              <h3 className="section-title" style={{ marginTop: '28px' }}>Pets Currently in Shelter</h3>
-              <Card className="dash-card">
+              <h3 className="section-title" style={{ marginTop: '4px' }}>Pets Currently in Shelter</h3>
+              <Card className="dash-card overview-stays-card">
                 <CardContent className="stay-list-wrapper">
                   {safeBookings.filter(b => b && b.status === 'Active').length === 0 ? (
                     <div className="dash-empty-state">
@@ -1518,25 +1526,31 @@ function ShelterProviderContent({ user, onLogout }) {
                 ) : (
                   safeServices.map(s => (
                     <Card key={s.id || s._id} className="dash-card service-card">
-                      <CardHeader style={{ paddingBottom: '8px' }}>
+                      <CardHeader style={{ padding: '14px 16px 8px' }}>
                         <div className="service-title-row">
-                          <CardTitle style={{ fontSize: '16px', fontWeight: 700 }}>{s.name}</CardTitle>
+                          <CardTitle style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>{s.name}</CardTitle>
                           <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status || 'Active'}</Badge>
                         </div>
                       </CardHeader>
-                      <CardContent>
-                        <p className="service-desc">{s.description || 'No description provided.'}</p>
-                        <Separator style={{ margin: '12px 0' }} />
+                      <CardContent style={{ padding: '0 16px 16px' }}>
+                        <p className="service-desc">{s.description || 'Supervised daily boarding care, meals, and clean shelter facilities.'}</p>
+                        <Separator style={{ margin: '10px 0' }} />
                         <div className="service-meta">
-                          <span><strong>Rate:</strong> {s.dailyRate} PKR/day</span>
-                          <span><strong>Capacity:</strong> {s.maxCapacity} pets</span>
+                          <div className="service-meta-box">
+                            <span>Daily Rate</span>
+                            <strong>{Number(s.dailyRate || 0).toLocaleString()} PKR</strong>
+                          </div>
+                          <div className="service-meta-box">
+                            <span>Max Capacity</span>
+                            <strong style={{ color: '#0F172A' }}>{s.maxCapacity || 0} Pets</strong>
+                          </div>
                         </div>
-                        <div className="service-card-actions" style={{ marginTop: '14px' }}>
+                        <div className="service-card-actions" style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
                           <button 
-                            className="dash-btn-outline danger"
+                            className={`dash-btn-outline ${s.status === 'Active' ? 'danger' : ''}`}
                             onClick={() => handleUpdateServiceStatus(s.id || s._id, s.status === 'Active' ? 'Inactive' : 'Active')}
                           >
-                            {s.status === 'Active' ? 'Deactivate' : 'Activate'}
+                            {s.status === 'Active' ? 'Deactivate Service' : 'Activate Service'}
                           </button>
                         </div>
                       </CardContent>
@@ -1745,7 +1759,15 @@ function ShelterProviderContent({ user, onLogout }) {
               <div className="dash-pane-header">
                 <div>
                   <h3 className="section-title" style={{ margin: 0 }}>Client Reviews</h3>
-                  <p className="dash-pane-sub">Read feedback from pet owners and respond to reviews.</p>
+                  <p className="dash-pane-sub">Read verified post-stay feedback from pet owners and respond to reviews.</p>
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '10px', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', fontSize: '13px', fontWeight: 800, color: '#92400E' }}>
+                  <Star size={16} fill={safeReviews.length > 0 ? '#F59E0B' : 'none'} color="#F59E0B" />
+                  <span>
+                    {safeReviews.length > 0
+                      ? `${(safeReviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / safeReviews.length).toFixed(1)} / 5.0 (${safeReviews.length} ${safeReviews.length === 1 ? 'Review' : 'Reviews'})`
+                      : 'No ratings yet'}
+                  </span>
                 </div>
               </div>
 
@@ -1762,7 +1784,7 @@ function ShelterProviderContent({ user, onLogout }) {
                       <CardContent style={{ padding: '18px' }}>
                         <div className="review-header-row">
                           <div className="reviewer-info">
-                            <span className="reviewer-name">{r.user?.name || 'Reviewer'}</span>
+                            <span className="reviewer-name">{r.user?.name || r.userName || 'Pet Owner'}</span>
                             <div className="stars-row">
                               {[...Array(5)].map((_, i) => (
                                 <Star key={i} size={14} fill={i < (r.rating || 5) ? '#F59E0B' : 'none'} color="#F59E0B" />
@@ -1854,7 +1876,7 @@ function ShelterProviderContent({ user, onLogout }) {
                 </button>
               </div>
 
-              <Card className="dash-card" style={{ padding: '24px' }}>
+              <Card className="dash-card provider-profile-scroll">
                 <div className="profile-hero-row">
                   <img 
                     src={profile?.logo || 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&q=80&w=150'} 

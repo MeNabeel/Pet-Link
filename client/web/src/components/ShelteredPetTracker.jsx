@@ -16,7 +16,9 @@ import {
   Building2,
   Calendar,
   Navigation,
-  ShieldCheck
+  ShieldCheck,
+  Star,
+  AlertTriangle
 } from 'lucide-react';
 import './ShelteredPetTracker.css';
 
@@ -69,13 +71,21 @@ const getLogCategoryMeta = (category) => {
   return { cls: 'general', Icon: Building2 };
 };
 
-export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat, onBookingsCountChange }) {
+export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat, onBookingsCountChange, onReviewSubmitted }) {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [filterMode, setFilterMode] = useState('active'); // 'active' | 'all'
+  const [filterMode, setFilterMode] = useState('all'); // 'active' | 'all'
   const [selectedBookingId, setSelectedBookingId] = useState(null);
   const [logCategoryFilter, setLogCategoryFilter] = useState('All');
+
+  // Post-stay Shelter Review states
+  const [reviewRating, setReviewRating] = useState(5);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewSuccess, setReviewSuccess] = useState('');
 
   const userId = user?._id || user?.id;
 
@@ -105,8 +115,9 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
 
         setSelectedBookingId(prev => {
           if (prev && list.some(b => String(b.id) === String(prev))) return prev;
+          const pendingReviewStay = list.find(b => (b.status || '').toLowerCase() === 'completed' && !b.hasReviewed);
           const firstActive = list.find(b => ACTIVE_STATUSES.includes(b.status));
-          return firstActive ? firstActive.id : (list[0]?.id || null);
+          return firstActive ? firstActive.id : (pendingReviewStay ? pendingReviewStay.id : (list[0]?.id || null));
         });
       }
     } catch (err) {
@@ -145,6 +156,58 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
     () => visibleBookings.find(b => String(b.id) === String(selectedBookingId)) || visibleBookings[0] || null,
     [visibleBookings, selectedBookingId]
   );
+
+  // Reset review form when switching selected booking
+  useEffect(() => {
+    setReviewRating(5);
+    setHoverRating(0);
+    setReviewComment('');
+    setReviewError('');
+    setReviewSuccess('');
+  }, [selectedBooking?.id]);
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!selectedBooking) return;
+    setReviewError('');
+    setReviewSuccess('');
+
+    if (!reviewRating || reviewRating < 1 || reviewRating > 5) {
+      setReviewError('Please select a star rating between 1 and 5.');
+      return;
+    }
+
+    setReviewSubmitting(true);
+    try {
+      const res = await fetch(`${API_URL}/api/shelter/reviews`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-requester-id': userId,
+          'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
+        },
+        body: JSON.stringify({
+          bookingId: selectedBooking.id,
+          rating: reviewRating,
+          comment: reviewComment.trim()
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setReviewSuccess('Thank you! Your review has been published and the shelter rating has been updated.');
+        setReviewComment('');
+        await fetchBookings(true);
+        if (onReviewSubmitted) onReviewSubmitted();
+      } else {
+        setReviewError(data.message || 'Unable to submit review.');
+      }
+    } catch (err) {
+      setReviewError('Network error submitting review: ' + err.message);
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
 
   const filteredCareLogs = useMemo(() => {
     const logs = Array.isArray(selectedBooking?.careLogs) ? selectedBooking.careLogs : [];
@@ -256,7 +319,15 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
                     </div>
                   </div>
                   <div className="spt-stay-bottom">
-                    <span className={`spt-status-pill ${statusSlug}`}>{b.status || 'Pending'}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                      <span className={`spt-status-pill ${statusSlug}`}>{b.status || 'Pending'}</span>
+                      {(b.status || '').toLowerCase() === 'completed' && !b.hasReviewed && (
+                        <span className="spt-review-needed-pill">
+                          <Star size={10} fill="#F59E0B" color="#F59E0B" />
+                          <span>Rate Stay</span>
+                        </span>
+                      )}
+                    </div>
                     <span className="spt-stay-dates">
                       {formatDateShort(b.checkInDate)} → {formatDateShort(b.checkOutDate)}
                     </span>
@@ -330,6 +401,109 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
                 )}
               </div>
             </div>
+
+            {/* POST-STAY SHELTER REVIEW SECTION (FOR COMPLETED STAYS) */}
+            {(selectedBooking.status || '').toLowerCase() === 'completed' && (
+              <div className="spt-review-card">
+                {selectedBooking.hasReviewed && selectedBooking.userReview ? (
+                  <div>
+                    <div className="spt-section-header" style={{ marginBottom: '8px' }}>
+                      <h4 className="spt-section-title">
+                        <Star size={15} fill="#F59E0B" color="#F59E0B" />
+                        <span>Your Verified Shelter Review</span>
+                      </h4>
+                      <div className="spt-static-stars">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <Star
+                            key={n}
+                            size={14}
+                            fill={n <= selectedBooking.userReview.rating ? '#F59E0B' : 'none'}
+                            color={n <= selectedBooking.userReview.rating ? '#F59E0B' : '#CBD5E1'}
+                          />
+                        ))}
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', marginLeft: '4px' }}>
+                          {selectedBooking.userReview.rating}.0 / 5
+                        </span>
+                      </div>
+                    </div>
+                    {selectedBooking.userReview.comment && (
+                      <p className="spt-log-details" style={{ marginTop: 0 }}>
+                        "{selectedBooking.userReview.comment}"
+                      </p>
+                    )}
+                    {selectedBooking.userReview.response && (
+                      <div className="spt-shelter-reply-box">
+                        <strong>Shelter Reply:</strong> {selectedBooking.userReview.response}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitReview}>
+                    <div className="spt-section-header" style={{ marginBottom: '6px' }}>
+                      <h4 className="spt-section-title">
+                        <Star size={15} fill="#F59E0B" color="#F59E0B" />
+                        <span>Stay Completed — Rate & Review {selectedBooking.shelterName || 'This Shelter'}</span>
+                      </h4>
+                      <span className="spt-review-needed-pill">Action Required</span>
+                    </div>
+                    <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#475569' }}>
+                      How was {selectedBooking.petName || 'your pet'}'s care, meals, and boarding experience? Your rating updates this shelter's live score.
+                    </p>
+
+                    {reviewError && (
+                      <div className="spt-review-alert error">
+                        <AlertTriangle size={14} />
+                        <span>{reviewError}</span>
+                      </div>
+                    )}
+                    {reviewSuccess && (
+                      <div className="spt-review-alert success">
+                        <Check size={14} />
+                        <span>{reviewSuccess}</span>
+                      </div>
+                    )}
+
+                    <div className="spt-star-picker-row">
+                      <span className="spt-star-picker-label">Your Rating:</span>
+                      <div className="spt-star-buttons" role="radiogroup" aria-label="Shelter star rating">
+                        {[1, 2, 3, 4, 5].map((starVal) => {
+                          const active = starVal <= (hoverRating || reviewRating);
+                          return (
+                            <button
+                              key={starVal}
+                              type="button"
+                              className={`spt-star-btn ${active ? 'active' : ''}`}
+                              onMouseEnter={() => setHoverRating(starVal)}
+                              onMouseLeave={() => setHoverRating(0)}
+                              onClick={() => setReviewRating(starVal)}
+                              aria-label={`${starVal} star${starVal > 1 ? 's' : ''}`}
+                            >
+                              <Star size={20} fill={active ? '#F59E0B' : 'none'} color={active ? '#F59E0B' : '#94A3B8'} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="spt-star-score-text">{hoverRating || reviewRating} / 5</span>
+                    </div>
+
+                    <textarea
+                      className="spt-review-textarea"
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder={`Share feedback on ${selectedBooking.shelterName || 'the shelter'}'s care, cleanliness, meals, and pickup service...`}
+                      rows={3}
+                    />
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
+                      <button type="submit" className="spt-chat-btn" disabled={reviewSubmitting}>
+                        <Star size={14} />
+                        <span>{reviewSubmitting ? 'Submitting Review...' : 'Submit Review'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
 
             {/* 3 LIVE SNAPSHOT CARDS */}
             <div className="spt-snapshot-grid">

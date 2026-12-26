@@ -1,5 +1,6 @@
 import API_URL from '@/config';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   MapPin, 
   Star, 
@@ -13,28 +14,55 @@ import {
   AlertTriangle, 
   X, 
   PawPrint, 
-  Users, 
   ShieldCheck, 
-  Phone, 
   Info, 
   ArrowLeft, 
   ChevronRight, 
   ChevronDown,
   ChevronUp,
   Activity, 
-  Zap, 
-  Shield, 
   Heart,
-  Award
+  Lock,
+  CheckCircle2
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
+import './ShelterDetails.css';
+
+const ACTIVE_BOOKING_STATUSES = ['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'];
+
+const formatLocalYMD = (dateObj) => {
+  const year = dateObj.getFullYear();
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const addDaysToYMD = (ymdStr, daysToAdd) => {
+  if (!ymdStr) return '';
+  const [y, m, d] = ymdStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + daysToAdd);
+  return formatLocalYMD(dt);
+};
+
+const formatReadableDate = (ymdStr) => {
+  if (!ymdStr) return 'Select date';
+  const [y, m, d] = ymdStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (isNaN(dt.getTime())) return ymdStr;
+  return dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+};
 
 export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) {
   const [shelter, setShelter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [userPets, setUserPets] = useState([]);
+  const [userBookings, setUserBookings] = useState([]);
 
   // Booking Flow Stepper states
   const [isBookOpen, setIsBookOpen] = useState(false);
@@ -47,10 +75,15 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
   const [pickupAddress, setPickupAddress] = useState(user?.address || '');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [bookingSuccessInfo, setBookingSuccessInfo] = useState(null);
   
   // Reviews Accordion & Sorting
   const [isReviewsOpen, setIsReviewsOpen] = useState(false);
   const [reviewSort, setReviewSort] = useState('newest');
+
+  const todayStr = useMemo(() => formatLocalYMD(new Date()), []);
+  const userId = user?._id || user?.id;
 
   const fetchDetails = async () => {
     try {
@@ -61,6 +94,8 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
         setShelter(data);
         if (data.services?.length > 0) {
           setSelectedServiceId(data.services[0].id);
+        } else {
+          setSelectedServiceId('default');
         }
       }
     } catch (err) {
@@ -70,17 +105,54 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
     }
   };
 
-  const fetchUserPets = async () => {
-    if (!user || !user._id) return;
+  const fetchUserPetsAndBookings = async () => {
+    if (!userId) return;
     try {
-      const res = await fetch(`${API_URL}/api/pets/owner/${user._id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setUserPets(data);
-        if (data.length > 0) {
-          setSelectedPetId(data[0]._id);
-        }
+      const [petsRes, bookingsRes] = await Promise.all([
+        fetch(`${API_URL}/api/pets/owner/${userId}`),
+        fetch(`${API_URL}/api/shelter/user/bookings`, {
+          headers: {
+            'x-requester-id': userId,
+            'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
+          }
+        })
+      ]);
+
+      let petsData = [];
+      let bookingsData = [];
+
+      if (petsRes.ok) {
+        const parsedPets = await petsRes.json();
+        petsData = Array.isArray(parsedPets) ? parsedPets : [];
+        setUserPets(petsData);
       }
+
+      if (bookingsRes.ok) {
+        const parsedBookings = await bookingsRes.json();
+        bookingsData = Array.isArray(parsedBookings) ? parsedBookings : [];
+        setUserBookings(bookingsData);
+      }
+
+      const activePetIds = new Set(
+        bookingsData
+          .filter(b => ACTIVE_BOOKING_STATUSES.includes(b.status))
+          .map(b => String(b.petId))
+      );
+
+      const firstAvailable = petsData.find(
+        p => (p.activeStatus || '').toUpperCase() !== 'IN_SHELTER' && !activePetIds.has(String(p._id || p.id))
+      );
+
+      setSelectedPetId(prev => {
+        const stillAvailable = petsData.some(
+          p =>
+            String(p._id || p.id) === String(prev) &&
+            (p.activeStatus || '').toUpperCase() !== 'IN_SHELTER' &&
+            !activePetIds.has(String(p._id || p.id))
+        );
+        if (stillAvailable) return prev;
+        return firstAvailable ? (firstAvailable._id || firstAvailable.id) : '';
+      });
     } catch (err) {
       console.error(err);
     }
@@ -88,8 +160,51 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
 
   useEffect(() => {
     fetchDetails();
-    fetchUserPets();
-  }, [shelterId]);
+    fetchUserPetsAndBookings();
+  }, [shelterId, userId]);
+
+  const activeBookingByPetId = useMemo(() => {
+    const map = new Map();
+    userBookings.forEach(b => {
+      if (ACTIVE_BOOKING_STATUSES.includes(b.status) && b.petId && !map.has(String(b.petId))) {
+        map.set(String(b.petId), b);
+      }
+    });
+    return map;
+  }, [userBookings]);
+
+  const isPetInShelter = (pet) => {
+    if (!pet) return false;
+    const pid = String(pet._id || pet.id);
+    return (pet.activeStatus || '').toUpperCase() === 'IN_SHELTER' || activeBookingByPetId.has(pid);
+  };
+
+  const availablePets = useMemo(
+    () => userPets.filter(p => !isPetInShelter(p)),
+    [userPets, activeBookingByPetId]
+  );
+
+  const openBookingModal = () => {
+    setBookingError('');
+    setBookingSuccessInfo(null);
+    setBookStep(1);
+    if (!checkInDate) {
+      const tomorrow = addDaysToYMD(todayStr, 1);
+      setCheckInDate(todayStr);
+      setCheckOutDate(tomorrow);
+    }
+    setPickupOption('No Pickup');
+    setPickupAddress(user?.address || '');
+    setIsBookOpen(true);
+    fetchUserPetsAndBookings();
+  };
+
+  const closeBookingModal = () => {
+    if (submitting) return;
+    setIsBookOpen(false);
+    setBookingError('');
+    setBookingSuccessInfo(null);
+  };
 
   if (loading) {
     return (
@@ -119,57 +234,155 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
   }
 
   // Calculate pricing
-  const service = shelter.services?.find(s => s.id === selectedServiceId) || shelter;
-  const pricePerDay = service.dailyRate || shelter.dailyRate || 1000;
-  const days = (checkInDate && checkOutDate) 
-    ? Math.max(1, Math.ceil((new Date(checkOutDate) - new Date(checkInDate)) / (1000 * 60 * 60 * 24)))
+  const serviceOptions = shelter.services?.length > 0
+    ? shelter.services
+    : [{
+        id: 'default',
+        name: 'Standard Pet Boarding',
+        description: 'Daily supervised shelter lodging, fresh water, and regular care routines.',
+        dailyRate: shelter.dailyRate || 1000,
+        maxCapacity: shelter.capacity || 10
+      }];
+
+  const service = serviceOptions.find(s => s.id === selectedServiceId) || serviceOptions[0];
+  const pricePerDay = Number(service.dailyRate || shelter.dailyRate || 1000);
+  const selectedPet = userPets.find(p => String(p._id || p.id) === String(selectedPetId)) || null;
+
+  const hasValidDateRange = Boolean(
+    checkInDate &&
+    checkOutDate &&
+    new Date(`${checkOutDate}T00:00:00`) > new Date(`${checkInDate}T00:00:00`)
+  );
+
+  const days = hasValidDateRange
+    ? Math.max(
+        1,
+        Math.round(
+          (new Date(`${checkOutDate}T00:00:00`) - new Date(`${checkInDate}T00:00:00`)) /
+            (1000 * 60 * 60 * 24)
+        )
+      )
     : 1;
 
-  const flatPickupFee = shelter.providesPickup && shelter.pickupFeeType === 'Paid' ? (shelter.pickupFee || 0) : 0;
-  const totalAmount = (pricePerDay * days) + (pickupOption !== 'No Pickup' ? flatPickupFee : 0);
+  const minCheckOutDate = checkInDate ? addDaysToYMD(checkInDate, 1) : addDaysToYMD(todayStr, 1);
+
+  const flatPickupFee = shelter.providesPickup && shelter.pickupFeeType === 'Paid' ? Number(shelter.pickupFee || 0) : 0;
+  const lodgingSubtotal = pricePerDay * days;
+  const appliedPickupFee = pickupOption !== 'No Pickup' ? flatPickupFee : 0;
+  const totalAmount = lodgingSubtotal + appliedPickupFee;
 
   const spacesAvailable = Math.max(0, (shelter.capacity || 10) - (shelter.occupiedSpaces || 0));
 
+  const handleCheckInChange = (val) => {
+    setBookingError('');
+    setCheckInDate(val);
+    if (val) {
+      if (!checkOutDate || checkOutDate <= val) {
+        setCheckOutDate(addDaysToYMD(val, 1));
+      }
+    }
+  };
+
+  const handleCheckOutChange = (val) => {
+    setBookingError('');
+    setCheckOutDate(val);
+  };
+
+  const applyDurationPreset = (nightCount) => {
+    setBookingError('');
+    const baseCheckIn = checkInDate && checkInDate >= todayStr ? checkInDate : todayStr;
+    setCheckInDate(baseCheckIn);
+    setCheckOutDate(addDaysToYMD(baseCheckIn, nightCount));
+  };
+
+  const handleNextStep = () => {
+    setBookingError('');
+    if (bookStep === 1) {
+      if (!selectedPetId || !selectedPet || isPetInShelter(selectedPet)) {
+        setBookingError('Please select an available pet that is not currently in a shelter.');
+        return;
+      }
+    }
+    if (bookStep === 3) {
+      if (!checkInDate || !checkOutDate) {
+        setBookingError('Please select both a check-in and check-out date.');
+        return;
+      }
+      if (checkInDate < todayStr) {
+        setBookingError('Check-in date cannot be in the past.');
+        return;
+      }
+      if (!hasValidDateRange) {
+        setBookingError('Check-out date must be at least 1 day after check-in date.');
+        return;
+      }
+    }
+    if (bookStep === 4) {
+      if (shelter.providesPickup && pickupOption !== 'No Pickup' && !pickupAddress.trim()) {
+        setBookingError('Please enter a pickup/drop-off address for home transport.');
+        return;
+      }
+    }
+    setBookStep(prev => Math.min(5, prev + 1));
+  };
+
   const handleCreateBooking = async () => {
+    setBookingError('');
+    if (!selectedPetId || !selectedPet || isPetInShelter(selectedPet)) {
+      setBookingError('Selected pet is already in a shelter and cannot be booked again.');
+      setBookStep(1);
+      return;
+    }
+    if (!hasValidDateRange) {
+      setBookingError('Please select valid check-in and check-out dates.');
+      setBookStep(3);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const payload = {
         shelterId: shelter.id,
-        serviceId: selectedServiceId || null,
+        serviceId: selectedServiceId && selectedServiceId !== 'default' ? selectedServiceId : null,
         petId: selectedPetId,
-        checkInDate: new Date(checkInDate).toISOString(),
-        checkOutDate: new Date(checkOutDate).toISOString(),
+        checkInDate: new Date(`${checkInDate}T00:00:00`).toISOString(),
+        checkOutDate: new Date(`${checkOutDate}T00:00:00`).toISOString(),
         duration: days,
         pickupOption,
-        pickupAddress: pickupOption !== 'No Pickup' ? pickupAddress : '',
-        specialInstructions,
+        pickupAddress: pickupOption !== 'No Pickup' ? pickupAddress.trim() : '',
+        specialInstructions: specialInstructions.trim(),
         totalAmount,
-        pickupFee: pickupOption !== 'No Pickup' ? flatPickupFee : 0
+        pickupFee: appliedPickupFee
       };
 
       const res = await fetch(`${API_URL}/api/shelter/public/bookings`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-requester-id': user._id
+          'x-requester-id': userId
         },
         body: JSON.stringify(payload)
       });
 
+      const responseData = await res.json().catch(() => ({}));
+
       if (res.ok) {
-        alert('Booking request submitted successfully! The provider has been notified.');
-        setIsBookOpen(false);
-        setBookStep(1);
-        setCheckInDate('');
-        setCheckOutDate('');
+        setBookingSuccessInfo({
+          petName: selectedPet.name,
+          shelterName: shelter.name,
+          checkInDate,
+          checkOutDate,
+          days,
+          totalAmount
+        });
         setSpecialInstructions('');
-        fetchDetails();
+        await Promise.all([fetchDetails(), fetchUserPetsAndBookings()]);
+        window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
       } else {
-        const err = await res.json();
-        alert(err.message || 'Failed to submit booking request.');
+        setBookingError(responseData.message || 'Failed to submit booking request.');
       }
     } catch (err) {
-      alert('Error creating booking request: ' + err.message);
+      setBookingError('Error creating booking request: ' + err.message);
     } finally {
       setSubmitting(false);
     }
@@ -293,7 +506,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
             {pricePerDay.toLocaleString()} <span style={{ fontSize: '11px', fontWeight: '600', color: '#64748B' }}>PKR/day</span>
           </div>
           <button 
-            onClick={() => setIsBookOpen(true)}
+            onClick={openBookingModal}
             disabled={spacesAvailable === 0}
             style={{ 
               width: '100%', 
@@ -664,111 +877,532 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat }) 
         </Card>
       </div>
 
-      {/* 16. STEPPER DIALOG FOR BOOKING (UNTOUCHED FUNCTIONALITY) */}
-      {isBookOpen && (
-        <div className="dialog-overlay">
-          <div className="dialog-box" style={{ maxWidth: '520px' }}>
-            <div className="dialog-header">
-              <h3>Request Boarding Stay</h3>
-              <button onClick={() => setIsBookOpen(false)}><X size={16} /></button>
-            </div>
-            <div className="dialog-body" style={{ padding: '24px' }}>
-              <div className="stepper-progress" style={{ marginBottom: '16px' }}>
-                <div className="progress-bar" style={{ width: `${(bookStep / 5) * 100}%` }}></div>
+      {/* REDESIGNED 5-STEP BOARDING BOOKING MODAL */}
+      {isBookOpen && createPortal(
+        <div className="sb-modal-overlay" onClick={closeBookingModal}>
+          <div className="sb-modal-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="sb-booking-title">
+            {/* Header */}
+            <div className="sb-modal-header">
+              <div className="sb-modal-header-left">
+                <div className="sb-modal-header-icon">
+                  <Calendar size={18} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3 id="sb-booking-title" className="sb-modal-title">Request Boarding Stay</h3>
+                  <p className="sb-modal-subtitle">{shelter.name} • {shelter.city || 'Pakistan'}</p>
+                </div>
               </div>
+              <button
+                type="button"
+                className="sb-modal-close-btn"
+                onClick={closeBookingModal}
+                aria-label="Close booking dialog"
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-              {bookStep === 1 && (
-                <div>
-                  <h4 style={{ margin: '0 0 16px 0' }}>Step 1: Select Your Pet</h4>
-                  {userPets.length === 0 ? (
-                    <p style={{ fontSize: '13px', color: '#EF4444' }}>No registered pets found. Please add a pet profile first.</p>
-                  ) : (
-                    <select value={selectedPetId} onChange={(e) => setSelectedPetId(e.target.value)}>
-                      {userPets.map(p => (
-                        <option key={p._id} value={p._id}>{p.name} ({p.breed})</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              )}
-
-              {bookStep === 2 && (
-                <div>
-                  <h4 style={{ margin: '0 0 16px 0' }}>Step 2: Select Lodging Service</h4>
-                  <select value={selectedServiceId} onChange={(e) => setSelectedServiceId(e.target.value)}>
-                    {shelter.services?.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.dailyRate} PKR/day)</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {bookStep === 3 && (
-                <div>
-                  <h4 style={{ margin: '0 0 16px 0' }}>Step 3: Select Stay Dates</h4>
-                  <label>Check-In Date</label>
-                  <input type="date" value={checkInDate} onChange={(e) => setCheckInDate(e.target.value)} />
-                  <label style={{ marginTop: '12px' }}>Check-Out Date</label>
-                  <input type="date" value={checkOutDate} onChange={(e) => setCheckOutDate(e.target.value)} />
-                </div>
-              )}
-
-              {bookStep === 4 && (
-                <div>
-                  <h4 style={{ margin: '0 0 16px 0' }}>Step 4: Pickup & Care Requirements</h4>
-                  {shelter.providesPickup ? (
-                    <>
-                      <label>Pickup Preference</label>
-                      <select value={pickupOption} onChange={(e) => setPickupOption(e.target.value)}>
-                        <option value="No Pickup">No Pickup Required</option>
-                        <option value="Home Pickup">Home Pickup Only</option>
-                        <option value="Home Drop-off">Home Drop-off Only</option>
-                        <option value="Both">Both Pickup & Drop-off</option>
-                      </select>
-                      {pickupOption !== 'No Pickup' && (
-                        <>
-                          <label style={{ marginTop: '12px' }}>Pickup Address</label>
-                          <input type="text" value={pickupAddress} onChange={(e) => setPickupAddress(e.target.value)} />
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <p style={{ fontSize: '13px', color: '#64748B' }}>Home pickup is not supported by this shelter.</p>
-                  )}
-
-                  <label style={{ marginTop: '12px' }}>Special Instructions / Diet / Medication</label>
-                  <textarea value={specialInstructions} onChange={(e) => setSpecialInstructions(e.target.value)} placeholder="Aggressive tendencies, medical history details..." />
-                </div>
-              )}
-
-              {bookStep === 5 && (
-                <div>
-                  <h4 style={{ margin: '0 0 16px 0' }}>Step 5: Stay Summary & Price</h4>
-                  <div className="preview-box">
-                    <p><strong>Service:</strong> {service.name}</p>
-                    <p><strong>Period:</strong> {checkInDate} to {checkOutDate} ({days} Days)</p>
-                    <p><strong>Daily Lodging Price:</strong> {pricePerDay} PKR</p>
-                    <p><strong>Pickup Fee:</strong> {pickupOption !== 'No Pickup' ? `${flatPickupFee} PKR` : '0 PKR'}</p>
-                    <Separator style={{ margin: '8px 0' }} />
-                    <p><strong>Total Cost:</strong> <strong>{totalAmount} PKR</strong></p>
+            {bookingSuccessInfo ? (
+              <>
+                <div className="sb-modal-body">
+                  <div className="sb-success-state">
+                    <div className="sb-success-icon">
+                      <CheckCircle2 size={30} />
+                    </div>
+                    <h4 className="sb-success-title">Boarding Request Submitted!</h4>
+                    <p className="sb-success-desc">
+                      Your boarding request for <strong>{bookingSuccessInfo.petName}</strong> at{' '}
+                      <strong>{bookingSuccessInfo.shelterName}</strong> has been sent.{' '}
+                      <strong>{bookingSuccessInfo.petName}</strong> is now marked as <strong>In Shelter</strong> and cannot be booked into another shelter until this stay ends.
+                    </p>
+                    <div className="sb-summary-card" style={{ textAlign: 'left', marginTop: '14px' }}>
+                      <div className="sb-summary-rows">
+                        <div className="sb-summary-row">
+                          <span className="sb-summary-label">Stay Period</span>
+                          <span className="sb-summary-value">
+                            {formatReadableDate(bookingSuccessInfo.checkInDate)} → {formatReadableDate(bookingSuccessInfo.checkOutDate)}
+                          </span>
+                        </div>
+                        <div className="sb-summary-row">
+                          <span className="sb-summary-label">Duration</span>
+                          <span className="sb-summary-value">
+                            {bookingSuccessInfo.days} {bookingSuccessInfo.days === 1 ? 'Night' : 'Nights'}
+                          </span>
+                        </div>
+                        <div className="sb-summary-row">
+                          <span className="sb-summary-label">Pet Status</span>
+                          <span className="sb-pet-status-tag in-shelter" style={{ marginTop: 0 }}>In Shelter</span>
+                        </div>
+                      </div>
+                      <div className="sb-summary-total-row">
+                        <span className="sb-summary-total-label">Total Estimate</span>
+                        <span className="sb-summary-total-value">{Number(bookingSuccessInfo.totalAmount || 0).toLocaleString()} PKR</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              )}
-            </div>
-            <div className="dialog-footer">
-              {bookStep > 1 && (
-                <button className="btn-cancel" onClick={() => setBookStep(bookStep - 1)}>Back</button>
-              )}
-              {bookStep < 5 ? (
-                <button className="btn-save" onClick={() => setBookStep(bookStep + 1)}>Next</button>
-              ) : (
-                <button className="btn-save" onClick={handleCreateBooking} disabled={submitting}>
-                  {submitting ? 'Submitting...' : 'Confirm Booking Request'}
-                </button>
-              )}
-            </div>
+                <div className="sb-modal-footer">
+                  <div className="sb-footer-right">
+                    <button type="button" className="sb-btn-primary" onClick={closeBookingModal}>
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Stepper Navigation */}
+                <div className="sb-stepper-header">
+                  <div className="sb-steps-row">
+                    {[
+                      { num: 1, label: 'Pet' },
+                      { num: 2, label: 'Service' },
+                      { num: 3, label: 'Dates' },
+                      { num: 4, label: 'Pickup' },
+                      { num: 5, label: 'Review' }
+                    ].map((st) => {
+                      const isDone = bookStep > st.num;
+                      const isActive = bookStep === st.num;
+                      return (
+                        <button
+                          key={st.num}
+                          type="button"
+                          className={`sb-step-pill ${isActive ? 'active' : ''} ${isDone ? 'done clickable' : ''}`}
+                          onClick={() => {
+                            if (isDone) {
+                              setBookingError('');
+                              setBookStep(st.num);
+                            }
+                          }}
+                        >
+                          <span className="sb-step-num">
+                            {isDone ? <Check size={11} /> : st.num}
+                          </span>
+                          <span className="sb-step-label-text">{st.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="sb-progress-track">
+                    <div className="sb-progress-fill" style={{ width: `${(bookStep / 5) * 100}%` }} />
+                  </div>
+                </div>
+
+                {/* Step Content */}
+                <div className="sb-modal-body">
+                  {bookingError && (
+                    <div className="sb-inline-error" role="alert">
+                      <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                      <span>{bookingError}</span>
+                    </div>
+                  )}
+
+                  {/* STEP 1: SELECT PET */}
+                  {bookStep === 1 && (
+                    <div>
+                      <h4 className="sb-step-heading">Select Your Pet</h4>
+                      <p className="sb-step-desc">
+                        Choose which companion will stay at this shelter. A pet can only be booked into one shelter at a time.
+                      </p>
+
+                      {userPets.length === 0 ? (
+                        <div className="sb-inline-warning" style={{ marginTop: 0 }}>
+                          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                          <span>No registered pets found. Please add a pet profile under My Pets before booking a shelter.</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="sb-pet-grid">
+                            {userPets.map((p) => {
+                              const pid = String(p._id || p.id);
+                              const lockedInShelter = isPetInShelter(p);
+                              const activeBooking = activeBookingByPetId.get(pid);
+                              const isSelected = !lockedInShelter && String(selectedPetId) === pid;
+
+                              return (
+                                <button
+                                  key={pid}
+                                  type="button"
+                                  disabled={lockedInShelter}
+                                  className={`sb-pet-card ${isSelected ? 'selected' : ''} ${lockedInShelter ? 'disabled' : ''}`}
+                                  onClick={() => {
+                                    if (!lockedInShelter) {
+                                      setBookingError('');
+                                      setSelectedPetId(pid);
+                                    }
+                                  }}
+                                >
+                                  <img
+                                    src={p.image || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
+                                    alt={p.name}
+                                    className="sb-pet-avatar"
+                                  />
+                                  <div className="sb-pet-info">
+                                    <div className="sb-pet-name-row">
+                                      <span className="sb-pet-name">{p.name}</span>
+                                    </div>
+                                    <div className="sb-pet-breed">{p.breed || p.species || 'Companion'}</div>
+                                    {lockedInShelter ? (
+                                      <span className="sb-pet-status-tag in-shelter">
+                                        <Lock size={10} />
+                                        <span>
+                                          {activeBooking?.shelterName
+                                            ? `In Shelter • ${activeBooking.shelterName}`
+                                            : 'In Shelter'}
+                                        </span>
+                                      </span>
+                                    ) : (
+                                      <span className="sb-pet-status-tag available">
+                                        <Check size={10} />
+                                        <span>Available</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="sb-pet-radio">
+                                    {lockedInShelter ? <Lock size={11} /> : isSelected ? <Check size={12} /> : null}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {availablePets.length === 0 && (
+                            <div className="sb-inline-warning">
+                              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                              <span>
+                                All of your registered pets are currently in a shelter. One pet can only stay in one shelter at a time until its stay is completed or cancelled.
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* STEP 2: SELECT SERVICE */}
+                  {bookStep === 2 && (
+                    <div>
+                      <h4 className="sb-step-heading">Select Lodging Service</h4>
+                      <p className="sb-step-desc">
+                        Pick the boarding package that best matches your companion's stay requirements.
+                      </p>
+
+                      <div className="sb-service-list">
+                        {serviceOptions.map((srv) => {
+                          const isSelected = String(service.id) === String(srv.id);
+                          return (
+                            <button
+                              key={srv.id}
+                              type="button"
+                              className={`sb-service-card ${isSelected ? 'selected' : ''}`}
+                              onClick={() => {
+                                setBookingError('');
+                                setSelectedServiceId(srv.id);
+                              }}
+                            >
+                              <div className="sb-service-left">
+                                <span className="sb-pet-radio" style={{ marginTop: '2px' }}>
+                                  {isSelected ? <Check size={12} /> : null}
+                                </span>
+                                <div>
+                                  <div className="sb-service-name">{srv.name}</div>
+                                  <div className="sb-service-desc">
+                                    {srv.description || 'Comfortable daily lodging with attentive care and supervision.'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="sb-service-rate">
+                                <div className="sb-service-price">{Number(srv.dailyRate || pricePerDay).toLocaleString()} PKR</div>
+                                <div className="sb-service-unit">per night</div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 3: SELECT STAY DATES */}
+                  {bookStep === 3 && (
+                    <div>
+                      <h4 className="sb-step-heading">Select Stay Dates</h4>
+                      <p className="sb-step-desc">
+                        Choose check-in and check-out dates or pick a quick duration below.
+                      </p>
+
+                      <div className="sb-presets-row">
+                        <span className="sb-presets-label">Quick Stay:</span>
+                        {[
+                          { label: '1 Night', count: 1 },
+                          { label: '2 Nights', count: 2 },
+                          { label: '3 Nights', count: 3 },
+                          { label: '5 Nights', count: 5 },
+                          { label: '1 Week', count: 7 }
+                        ].map((preset) => (
+                          <button
+                            key={preset.count}
+                            type="button"
+                            className={`sb-preset-chip ${hasValidDateRange && days === preset.count ? 'active' : ''}`}
+                            onClick={() => applyDurationPreset(preset.count)}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="sb-date-grid">
+                        <div className="sb-date-card">
+                          <label htmlFor="sb-checkin-input" className="sb-date-label">
+                            <Calendar size={13} color="#0066CC" />
+                            <span>Check-In Date</span>
+                          </label>
+                          <input
+                            id="sb-checkin-input"
+                            type="date"
+                            className="sb-date-input"
+                            min={todayStr}
+                            value={checkInDate}
+                            onChange={(e) => handleCheckInChange(e.target.value)}
+                          />
+                          <div className="sb-date-readable">{formatReadableDate(checkInDate)}</div>
+                        </div>
+
+                        <div className="sb-date-card">
+                          <label htmlFor="sb-checkout-input" className="sb-date-label">
+                            <Calendar size={13} color="#0066CC" />
+                            <span>Check-Out Date</span>
+                          </label>
+                          <input
+                            id="sb-checkout-input"
+                            type="date"
+                            className="sb-date-input"
+                            min={minCheckOutDate}
+                            value={checkOutDate}
+                            onChange={(e) => handleCheckOutChange(e.target.value)}
+                          />
+                          <div className="sb-date-readable">{formatReadableDate(checkOutDate)}</div>
+                        </div>
+                      </div>
+
+                      {hasValidDateRange && (
+                        <div className="sb-date-summary-strip">
+                          <div className="sb-date-summary-left">
+                            <span className="sb-nights-badge">
+                              {days} {days === 1 ? 'Night' : 'Nights'}
+                            </span>
+                            <span className="sb-date-range-text">
+                              {pricePerDay.toLocaleString()} PKR × {days} {days === 1 ? 'night' : 'nights'}
+                            </span>
+                          </div>
+                          <span className="sb-date-est-cost">{lodgingSubtotal.toLocaleString()} PKR</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* STEP 4: PICKUP & CARE REQUIREMENTS */}
+                  {bookStep === 4 && (
+                    <div>
+                      <h4 className="sb-step-heading">Pickup & Care Requirements</h4>
+                      <p className="sb-step-desc">
+                        Configure transport preferences and add any feeding, allergy, or medical notes.
+                      </p>
+
+                      {shelter.providesPickup ? (
+                        <>
+                          <div className="sb-pickup-grid">
+                            {[
+                              { value: 'No Pickup', label: 'Self Drop-off', sub: 'No pickup fee' },
+                              { value: 'Home Pickup', label: 'Home Pickup', sub: flatPickupFee > 0 ? `+${flatPickupFee.toLocaleString()} PKR` : 'Free pickup' },
+                              { value: 'Home Drop-off', label: 'Home Drop-off', sub: flatPickupFee > 0 ? `+${flatPickupFee.toLocaleString()} PKR` : 'Free drop-off' },
+                              { value: 'Both', label: 'Pickup & Drop-off', sub: flatPickupFee > 0 ? `+${flatPickupFee.toLocaleString()} PKR` : 'Free round trip' }
+                            ].map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={`sb-pickup-card ${pickupOption === opt.value ? 'selected' : ''}`}
+                                onClick={() => {
+                                  setBookingError('');
+                                  setPickupOption(opt.value);
+                                }}
+                              >
+                                <span className="sb-pickup-title">
+                                  <Truck size={13} color={pickupOption === opt.value ? '#0066CC' : '#64748B'} />
+                                  <span>{opt.label}</span>
+                                </span>
+                                <span className="sb-pickup-sub">{opt.sub}</span>
+                              </button>
+                            ))}
+                          </div>
+
+                          {pickupOption !== 'No Pickup' && (
+                            <div className="sb-field-group">
+                              <label htmlFor="sb-pickup-address" className="sb-field-label">
+                                <MapPin size={13} color="#0066CC" />
+                                <span>Pickup / Drop-off Address</span>
+                              </label>
+                              <input
+                                id="sb-pickup-address"
+                                type="text"
+                                className="sb-text-input"
+                                value={pickupAddress}
+                                onChange={(e) => setPickupAddress(e.target.value)}
+                                placeholder="House #, Street, Area, City"
+                              />
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="sb-inline-info" style={{ marginTop: 0 }}>
+                          <Info size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                          <span>This shelter offers self drop-off at {shelter.address || 'its registered address'}.</span>
+                        </div>
+                      )}
+
+                      <div className="sb-field-group">
+                        <label htmlFor="sb-care-notes" className="sb-field-label">
+                          <Heart size={13} color="#0066CC" />
+                          <span>Special Instructions / Diet / Medication (Optional)</span>
+                        </label>
+                        <textarea
+                          id="sb-care-notes"
+                          className="sb-textarea"
+                          value={specialInstructions}
+                          onChange={(e) => setSpecialInstructions(e.target.value)}
+                          placeholder="Feeding times, favourite food, allergies, medication dosage, or behaviour tips..."
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 5: STAY SUMMARY & CONFIRM */}
+                  {bookStep === 5 && (
+                    <div>
+                      <h4 className="sb-step-heading">Review & Confirm Booking</h4>
+                      <p className="sb-step-desc">
+                        Double-check your boarding details before sending the request to {shelter.name}.
+                      </p>
+
+                      <div className="sb-summary-card">
+                        {selectedPet && (
+                          <div className="sb-summary-pet-bar">
+                            <div className="sb-summary-pet-left">
+                              <img
+                                src={selectedPet.image || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
+                                alt={selectedPet.name}
+                                className="sb-summary-pet-img"
+                              />
+                              <div>
+                                <div className="sb-pet-name">{selectedPet.name}</div>
+                                <div className="sb-pet-breed">{selectedPet.breed} • {selectedPet.species}</div>
+                              </div>
+                            </div>
+                            <span className="sb-pet-status-tag in-shelter" style={{ marginTop: 0 }}>
+                              Status → In Shelter
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="sb-summary-rows">
+                          <div className="sb-summary-row">
+                            <span className="sb-summary-label">Service</span>
+                            <span className="sb-summary-value">{service.name}</span>
+                          </div>
+                          <div className="sb-summary-row">
+                            <span className="sb-summary-label">Check-In</span>
+                            <span className="sb-summary-value">{formatReadableDate(checkInDate)}</span>
+                          </div>
+                          <div className="sb-summary-row">
+                            <span className="sb-summary-label">Check-Out</span>
+                            <span className="sb-summary-value">{formatReadableDate(checkOutDate)}</span>
+                          </div>
+                          <div className="sb-summary-row">
+                            <span className="sb-summary-label">Lodging ({days} {days === 1 ? 'Night' : 'Nights'} × {pricePerDay.toLocaleString()} PKR)</span>
+                            <span className="sb-summary-value">{lodgingSubtotal.toLocaleString()} PKR</span>
+                          </div>
+                          <div className="sb-summary-row">
+                            <span className="sb-summary-label">Pickup ({pickupOption})</span>
+                            <span className="sb-summary-value">{appliedPickupFee > 0 ? `${appliedPickupFee.toLocaleString()} PKR` : 'Free / None'}</span>
+                          </div>
+                          {specialInstructions.trim() && (
+                            <div className="sb-summary-row" style={{ alignItems: 'flex-start' }}>
+                              <span className="sb-summary-label">Care Notes</span>
+                              <span className="sb-summary-value" style={{ maxWidth: '62%' }}>{specialInstructions.trim()}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="sb-summary-total-row">
+                          <span className="sb-summary-total-label">Total Estimated Cost</span>
+                          <span className="sb-summary-total-value">{totalAmount.toLocaleString()} PKR</span>
+                        </div>
+                      </div>
+
+                      <div className="sb-inline-info">
+                        <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+                        <span>
+                          Once booked, <strong>{selectedPet?.name || 'your pet'}</strong> will show as <strong>In Shelter</strong> (not Active) and cannot be booked into another shelter until this stay is completed or cancelled.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Actions */}
+                <div className="sb-modal-footer">
+                  {bookStep > 1 ? (
+                    <button
+                      type="button"
+                      className="sb-btn-secondary"
+                      onClick={() => {
+                        setBookingError('');
+                        setBookStep(bookStep - 1);
+                      }}
+                      disabled={submitting}
+                    >
+                      <ArrowLeft size={14} />
+                      <span>Back</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="sb-btn-secondary" onClick={closeBookingModal}>
+                      Cancel
+                    </button>
+                  )}
+
+                  <div className="sb-footer-right">
+                    {bookStep < 5 && (
+                      <span className="sb-footer-est">
+                        Est. <strong>{totalAmount.toLocaleString()} PKR</strong>
+                      </span>
+                    )}
+                    {bookStep < 5 ? (
+                      <button
+                        type="button"
+                        className="sb-btn-primary"
+                        onClick={handleNextStep}
+                        disabled={bookStep === 1 && availablePets.length === 0}
+                      >
+                        <span>Next</span>
+                        <ChevronRight size={15} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="sb-btn-primary"
+                        onClick={handleCreateBooking}
+                        disabled={submitting}
+                      >
+                        <Check size={15} />
+                        <span>{submitting ? 'Submitting...' : 'Confirm Booking Request'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

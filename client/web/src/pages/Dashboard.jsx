@@ -439,16 +439,19 @@ export default function Dashboard({ onLogout }) {
     fetchNotifications();
   }, [user?._id || user?.id]);
 
-  // Fetch Pets dynamically when user or petSubView changes (avoids redundant fetches on every sidebar tab click)
+  // Fetch Pets dynamically when user, petSubView, or petlink_pets_updated event changes
   useEffect(() => {
     const userId = user?._id || user?.id;
-    if (userId) {
+    if (!userId) return;
+
+    const loadUserPets = () => {
       fetch(`${API_URL}/api/pets/owner/${userId}`)
         .then(res => res.json())
         .then(petsData => {
           if (Array.isArray(petsData)) {
             setUserPetsList(petsData);
-            const petsCount = petsData.length;
+            const inShelterCount = petsData.filter(p => (p.activeStatus || '').toUpperCase() === 'IN_SHELTER').length;
+            const petsCount = petsData.length - inShelterCount;
             const listingsCount = petsData.filter(p => ['FOR_SALE', 'FOR_ADOPTION'].includes(p.activeStatus)).length;
             const vaccinesCount = petsData.reduce((acc, p) => acc + (p.vaccines ? p.vaccines.length : 0), 0);
 
@@ -457,6 +460,7 @@ export default function Dashboard({ onLogout }) {
 
             setMetrics({
               pets: petsCount,
+              inShelter: inShelterCount,
               listings: listingsCount,
               vaccines: vaccinesCount,
               support: supportCount
@@ -467,7 +471,11 @@ export default function Dashboard({ onLogout }) {
           }
         })
         .catch(err => console.error('Error loading dashboard pets:', err));
-    }
+    };
+
+    loadUserPets();
+    window.addEventListener('petlink_pets_updated', loadUserPets);
+    return () => window.removeEventListener('petlink_pets_updated', loadUserPets);
   }, [user?._id || user?.id, petSubView]);
 
   // Fetch Nearby Clinics and User Appointments once per session/city change
@@ -1183,26 +1191,32 @@ export default function Dashboard({ onLogout }) {
                       {petVetActiveTab === 'pets' && (
                         <div>
                           <div className="dash-pets-scroll">
-                            {userPetsList.map((pet) => (
-                              <div
-                                key={pet._id}
-                                className="dash-pet-item"
-                                onClick={() => {
-                                  setSelectedPetId(pet._id);
-                                  setActiveTab('pets');
-                                  setPetSubView('details');
-                                }}
-                              >
-                                <div className="dash-pet-avatar-wrapper">
-                                  <img
-                                    src={pet.image || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
-                                    alt={pet.name}
-                                    className="dash-pet-avatar"
-                                  />
+                            {userPetsList.map((pet) => {
+                              const inShelter = (pet.activeStatus || '').toUpperCase() === 'IN_SHELTER';
+                              return (
+                                <div
+                                  key={pet._id}
+                                  className={`dash-pet-item ${inShelter ? 'in-shelter' : ''}`}
+                                  onClick={() => {
+                                    setSelectedPetId(pet._id);
+                                    setActiveTab('pets');
+                                    setPetSubView('details');
+                                  }}
+                                >
+                                  <div className={`dash-pet-avatar-wrapper ${inShelter ? 'in-shelter' : ''}`}>
+                                    <img
+                                      src={pet.image || 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150'}
+                                      alt={pet.name}
+                                      className="dash-pet-avatar"
+                                    />
+                                  </div>
+                                  <span className="dash-pet-name">{pet.name}</span>
+                                  {inShelter && (
+                                    <span className="dash-pet-shelter-pill">In Shelter</span>
+                                  )}
                                 </div>
-                                <span className="dash-pet-name">{pet.name}</span>
-                              </div>
-                            ))}
+                              );
+                            })}
 
                             {/* Add Pet Circle Action */}
                             <div

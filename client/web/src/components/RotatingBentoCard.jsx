@@ -17,9 +17,11 @@ export default function RotatingBentoCard({ metrics = {}, onNavigate }) {
   const slides = [
     {
       id: "pets",
-      title: "Registered Pets",
+      title: "Active Pets",
       count: metrics.pets ?? 0,
-      description: "Active pet profiles",
+      description: metrics.inShelter > 0
+        ? `Active profiles • ${metrics.inShelter} in shelter`
+        : "Active pet profiles",
       icon: PawPrint,
       color: "#0066CC",
       bgLight: "rgba(0, 102, 204, 0.08)",

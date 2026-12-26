@@ -1,9 +1,25 @@
 const { prisma } = require('../../database/supabase/client');
+const { pool } = require('../../database/supabase/init');
 const {
   ensureCloudinaryUrl,
   ensureCloudinaryUrlArray,
   ensureCloudinaryDocuments
 } = require('../../utils/cloudinary');
+
+const hasActiveShelterBooking = async (petId) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id FROM shelter_bookings
+       WHERE "petId" = $1
+         AND status IN ('Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')
+       LIMIT 1`,
+      [petId]
+    );
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+};
 
 const PET_LIST_SELECT = {
   id: true,
@@ -208,6 +224,20 @@ exports.updatePet = async (req, res) => {
     const updates = req.body;
     const data = {};
 
+    // Prevent changing a pet out of IN_SHELTER while an active shelter booking exists
+    if (
+      (pet.activeStatus || '').toUpperCase() === 'IN_SHELTER' &&
+      updates.activeStatus !== undefined &&
+      String(updates.activeStatus).toUpperCase() !== 'IN_SHELTER'
+    ) {
+      const activeStay = await hasActiveShelterBooking(pet.id);
+      if (activeStay) {
+        return res.status(400).json({
+          message: 'This pet currently has an active shelter booking and must remain In Shelter until the stay is completed or cancelled.'
+        });
+      }
+    }
+
     const fields = [
       'name', 'species', 'breed', 'age', 'weight', 'gender', 'color', 'size',
       'isVaccinated', 'vaccinationDate', 'nextVaccinationDate', 'medicalHistory', 'allergies', 'diseases', 'bloodGroup',
@@ -260,6 +290,15 @@ exports.deletePet = async (req, res) => {
     const requesterId = req.headers['x-requester-id'] || req.body.requesterId || req.query.requesterId;
     if (pet.ownerId !== requesterId) {
       return res.status(403).json({ message: 'Forbidden: You do not own this pet profile' });
+    }
+
+    if ((pet.activeStatus || '').toUpperCase() === 'IN_SHELTER') {
+      const activeStay = await hasActiveShelterBooking(pet.id);
+      if (activeStay) {
+        return res.status(400).json({
+          message: 'Cannot delete a pet while it has an active shelter booking.'
+        });
+      }
     }
 
     await prisma.pet.delete({ where: { id: req.params.petId } });

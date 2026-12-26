@@ -710,6 +710,7 @@ exports.updateBookingStatus = async (req, res) => {
 
     const { id } = req.params;
     const { status, rejectionReason } = req.body || {};
+    const nextStatus = status || 'Pending';
     const now = new Date().toISOString();
 
     const { rows: updated } = await pool.query(
@@ -720,8 +721,8 @@ exports.updateBookingStatus = async (req, res) => {
        WHERE id = $4 AND "shelterId" = $5
        RETURNING *`,
       [
-        status || 'Pending',
-        status === 'Rejected' ? rejectionReason || '' : '',
+        nextStatus,
+        nextStatus === 'Rejected' ? rejectionReason || '' : '',
         now,
         id,
         profiles[0].id
@@ -732,14 +733,44 @@ exports.updateBookingStatus = async (req, res) => {
       return res.status(404).json({ message: 'Booking not found' });
     }
 
+    // Keep pet activeStatus synchronized with shelter stay lifecycle
+    const bookingPetId = updated[0].petId;
+    if (bookingPetId) {
+      try {
+        if (['Completed', 'Rejected', 'Cancelled'].includes(nextStatus)) {
+          const { rows: otherActive } = await pool.query(
+            `SELECT id FROM shelter_bookings
+             WHERE "petId" = $1 AND id <> $2
+               AND status IN ('Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')
+             LIMIT 1`,
+            [bookingPetId, updated[0].id]
+          );
+          if (otherActive.length === 0) {
+            await pool.query(
+              `UPDATE pets SET "activeStatus" = 'ACTIVE', "updatedAt" = $1
+               WHERE id = $2 AND "activeStatus" = 'IN_SHELTER'`,
+              [now, bookingPetId]
+            );
+          }
+        } else if (['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'].includes(nextStatus)) {
+          await pool.query(
+            `UPDATE pets SET "activeStatus" = 'IN_SHELTER', "updatedAt" = $1 WHERE id = $2`,
+            [now, bookingPetId]
+          );
+        }
+      } catch (petSyncErr) {
+        console.error('Error syncing pet shelter status:', petSyncErr.message);
+      }
+    }
+
     // Trigger notification to pet owner
     try {
       const { rows: shelterRow } = await pool.query('SELECT name FROM shelter_profiles WHERE id = $1', [profiles[0].id]);
       const shelterName = shelterRow[0]?.name || 'Shelter';
       await createNotificationInternal(
         updated[0].ownerId,
-        `Booking ${status}`,
-        `Your boarding request at ${shelterName} was ${status.toLowerCase()}${status === 'Rejected' && rejectionReason ? `: ${rejectionReason}` : '.'}`,
+        `Booking ${nextStatus}`,
+        `Your boarding request at ${shelterName} was ${nextStatus.toLowerCase()}${nextStatus === 'Rejected' && rejectionReason ? `: ${rejectionReason}` : '.'}`,
         'ShelterBooking'
       );
     } catch (notifErr) {
@@ -748,10 +779,10 @@ exports.updateBookingStatus = async (req, res) => {
 
     // Calculate occupied spaces
     const activeRes = await pool.query(
-      `SELECT count(*) FROM shelter_bookings WHERE "shelterId" = $1 AND status IN ('Accepted', 'Active')`,
+      `SELECT count(*) FROM shelter_bookings WHERE "shelterId" = $1 AND status IN ('Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')`,
       [profiles[0].id]
     );
-    const occupiedCount = parseInt(activeRes.rows[0].count) || 0;
+    const occupiedCount = parseInt(activeRes.rows[0].count, 10) || 0;
 
     await pool.query(
       'UPDATE shelter_profiles SET "occupiedSpaces" = $1 WHERE id = $2',
@@ -848,12 +879,79 @@ exports.createBookingRequest = async (req, res) => {
     }
 
     const body = req.body || {};
+    if (!body.shelterId || !body.petId) {
+      return res.status(400).json({ message: 'Shelter and pet selection are required.' });
+    }
+
     const checkIn = new Date(body.checkInDate);
     const checkOut = new Date(body.checkOutDate);
 
-    if (checkOut <= checkIn) {
-      return res.status(400).json({ message: 'Check-out date must be after check-in date' });
+    if (isNaN(checkIn.getTime()) || isNaN(checkOut.getTime())) {
+      return res.status(400).json({ message: 'Please provide valid check-in and check-out dates.' });
     }
+
+    if (checkOut <= checkIn) {
+      return res.status(400).json({ message: 'Check-out date must be after check-in date.' });
+    }
+
+    // Verify pet exists, belongs to requester, and is not already in a shelter
+    const { rows: petRows } = await pool.query(
+      'SELECT id, name, "ownerId", "activeStatus" FROM pets WHERE id = $1',
+      [body.petId]
+    );
+
+    if (petRows.length === 0) {
+      return res.status(404).json({ message: 'Selected pet profile was not found.' });
+    }
+
+    const selectedPet = petRows[0];
+    if (String(selectedPet.ownerId) !== String(requesterId)) {
+      return res.status(403).json({ message: 'You can only book a shelter for your own pet.' });
+    }
+
+    if ((selectedPet.activeStatus || '').toUpperCase() === 'IN_SHELTER') {
+      return res.status(400).json({
+        message: `${selectedPet.name} is already in a shelter. One pet can only be booked into one shelter at a time.`
+      });
+    }
+
+    // Enforce single active shelter booking per pet at a time
+    const { rows: existingActiveBookings } = await pool.query(
+      `SELECT b.id, b.status, s.name AS "shelterName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       WHERE b."petId" = $1
+         AND b.status IN ('Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')
+       LIMIT 1`,
+      [body.petId]
+    );
+
+    if (existingActiveBookings.length > 0) {
+      const existing = existingActiveBookings[0];
+      return res.status(400).json({
+        message: `${selectedPet.name} already has an active shelter booking${existing.shelterName ? ` at ${existing.shelterName}` : ''}. One pet can only stay in one shelter at a time.`
+      });
+    }
+
+    // Verify shelter exists and has space
+    const { rows: shelterRows } = await pool.query(
+      'SELECT id, "userId", name, capacity, "occupiedSpaces" FROM shelter_profiles WHERE id = $1',
+      [body.shelterId]
+    );
+
+    if (shelterRows.length === 0) {
+      return res.status(404).json({ message: 'Shelter not found.' });
+    }
+
+    const shelterInfo = shelterRows[0];
+    if ((shelterInfo.occupiedSpaces || 0) >= (shelterInfo.capacity || 10)) {
+      return res.status(400).json({ message: 'This shelter currently has no available spaces.' });
+    }
+
+    const calculatedDuration = Math.max(
+      1,
+      Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24))
+    );
 
     const now = new Date().toISOString();
     const { rows } = await pool.query(
@@ -870,7 +968,7 @@ exports.createBookingRequest = async (req, res) => {
         requesterId,
         checkIn.toISOString(),
         checkOut.toISOString(),
-        body.duration || 1,
+        body.duration || calculatedDuration,
         body.pickupOption || 'No Pickup',
         body.pickupAddress || '',
         body.specialInstructions || '',
@@ -884,22 +982,25 @@ exports.createBookingRequest = async (req, res) => {
 
     const newBooking = rows[0];
 
+    // Mark pet as IN_SHELTER immediately so it cannot be used as ACTIVE or double-booked
+    await pool.query(
+      `UPDATE pets SET "activeStatus" = 'IN_SHELTER', "updatedAt" = $1 WHERE id = $2`,
+      [now, body.petId]
+    );
+
     // Trigger notification to shelter provider
     try {
-      const { rows: shelterRow } = await pool.query('SELECT "userId", name FROM shelter_profiles WHERE id = $1', [body.shelterId]);
-      if (shelterRow.length > 0) {
-        await createNotificationInternal(
-          shelterRow[0].userId,
-          'New Boarding Request',
-          `You received a new shelter boarding request for ${shelterRow[0].name}.`,
-          'ShelterBooking'
-        );
-      }
+      await createNotificationInternal(
+        shelterInfo.userId,
+        'New Boarding Request',
+        `You received a new shelter boarding request for ${selectedPet.name} at ${shelterInfo.name}.`,
+        'ShelterBooking'
+      );
     } catch (notifErr) {
       console.error('Error sending provider notification:', notifErr.message);
     }
 
-    return res.status(201).json(newBooking);
+    return res.status(201).json({ ...newBooking, petStatus: 'IN_SHELTER' });
   } catch (error) {
     console.error('Error submitting booking request:', error);
     return res.status(500).json({ message: 'Error submitting booking request', error: error.message });

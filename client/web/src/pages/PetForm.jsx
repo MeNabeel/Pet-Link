@@ -890,6 +890,7 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
                 <select 
                   className="form-control login-input" 
                   value={activeStatus} 
+                  disabled={activeStatus === 'IN_SHELTER'}
                   onChange={(e) => setActiveStatus(e.target.value)}
                 >
                   <option value="ACTIVE">ACTIVE</option>
@@ -900,6 +901,11 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
                   <option value="DECEASED">DECEASED</option>
                   <option value="ARCHIVED">ARCHIVED (Hide from listing)</option>
                 </select>
+                {activeStatus === 'IN_SHELTER' && (
+                  <p style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '600', color: '#B45309' }}>
+                    This pet is currently booked in a shelter. Its status will return to Active automatically once the stay is completed or cancelled.
+                  </p>
+                )}
               </div>
             </div>
 

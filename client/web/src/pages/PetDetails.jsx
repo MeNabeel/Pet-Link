@@ -258,7 +258,7 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
         <div className="pet-profile-image-container">
           <PetImage src={pet.image} imageSettings={pet.imageSettings} type="card" className="pet-profile-full-img" />
           <span className={`pet-status-pill status-${(pet.activeStatus || 'ACTIVE').toLowerCase().replace(/_/g, '-')}`}>
-            {(pet.activeStatus || 'ACTIVE').replace('_', ' ')}
+            {(pet.activeStatus || 'ACTIVE').replace(/_/g, ' ')}
           </span>
         </div>
 
@@ -692,7 +692,7 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
               </div>
               <div className="pet-row-item">
                 <span className="pet-row-label">Registry Status</span>
-                <span className="pet-row-val">{pet.activeStatus || 'ACTIVE'}</span>
+                <span className="pet-row-val">{(pet.activeStatus || 'ACTIVE').replace(/_/g, ' ')}</span>
               </div>
               <div className="pet-row-item">
                 <span className="pet-row-label">Passport / ID Record</span>

@@ -33,12 +33,18 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
   useEffect(() => {
     if (user && user._id) {
       fetchPets();
+      window.addEventListener('petlink_pets_updated', fetchPets);
+      return () => window.removeEventListener('petlink_pets_updated', fetchPets);
     }
   }, [user]);
 
-  const handleDeleteClick = (e, petId) => {
+  const handleDeleteClick = (e, pet) => {
     e.stopPropagation();
-    setDeletePetId(petId);
+    if ((pet.activeStatus || '').toUpperCase() === 'IN_SHELTER') {
+      alert('This pet currently has an active shelter stay and cannot be deleted until the stay ends.');
+      return;
+    }
+    setDeletePetId(pet._id);
   };
 
   const proceedDelete = async () => {
@@ -46,12 +52,16 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
     try {
       const response = await fetch(`${API_URL}/api/pets/${deletePetId}`, {
         method: 'DELETE',
+        headers: {
+          'x-requester-id': user._id
+        }
       });
       if (response.ok) {
         fetchPets();
         if (onDeletePet) onDeletePet(deletePetId);
       } else {
-        console.error("Failed to delete pet profile");
+        const errData = await response.json().catch(() => ({}));
+        alert(errData.message || 'Failed to delete pet profile.');
       }
     } catch (err) {
       console.error("Delete pet error:", err);
@@ -155,8 +165,8 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
                   <div className="pet-card-image-wrapper">
                     <PetImage src={pet.image} imageSettings={pet.imageSettings} type="card" className="pet-card-image" />
                     
-                    <span className={`pet-details-badge status-${(pet.activeStatus || 'ACTIVE').toLowerCase().replace(/_/g, '-')}`} style={{ position: 'absolute', bottom: '10px', right: '10px', fontSize: '9px', padding: '4px 10px', opacity: 0.9 }}>
-                      {(pet.activeStatus || 'ACTIVE').replace('_', ' ')}
+                    <span className={`pet-details-badge status-${(pet.activeStatus || 'ACTIVE').toLowerCase().replace(/_/g, '-')}`} style={{ position: 'absolute', bottom: '10px', right: '10px', fontSize: '9px', padding: '4px 10px', opacity: 0.95 }}>
+                      {(pet.activeStatus || 'ACTIVE').replace(/_/g, ' ')}
                     </span>
                   </div>
 
@@ -205,8 +215,9 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
                       </button>
                       <button 
                         className="pet-btn-outline danger" 
-                        style={{ flex: 1, padding: '6px 12px', fontSize: '11px', justifyContent: 'center' }}
-                        onClick={(e) => handleDeleteClick(e, pet._id)}
+                        style={{ flex: 1, padding: '6px 12px', fontSize: '11px', justifyContent: 'center', opacity: (pet.activeStatus || '').toUpperCase() === 'IN_SHELTER' ? 0.5 : 1 }}
+                        title={(pet.activeStatus || '').toUpperCase() === 'IN_SHELTER' ? 'Pet is currently in a shelter' : 'Delete pet profile'}
+                        onClick={(e) => handleDeleteClick(e, pet)}
                       >
                         <Trash2 size={12} />
                         Delete

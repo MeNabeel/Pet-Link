@@ -31,12 +31,27 @@ export const sanitizeUserForStorage = (userObj) => {
 };
 
 /**
- * Safely writes user object to localStorage with try-catch fallback.
+ * Safely writes user object to localStorage with try-catch fallback,
+ * preserving JWT token across profile refreshes.
  */
 export const safeSetUserStorage = (userObj) => {
   if (!userObj) return;
   try {
     const minimalUser = sanitizeUserForStorage(userObj);
+    let existingToken = '';
+    try {
+      const prevRaw = localStorage.getItem('user');
+      if (prevRaw) {
+        existingToken = JSON.parse(prevRaw)?.token || '';
+      }
+    } catch {
+      existingToken = '';
+    }
+    const finalToken = minimalUser.token || existingToken || localStorage.getItem('token') || '';
+    if (finalToken) {
+      minimalUser.token = finalToken;
+      localStorage.setItem('token', finalToken);
+    }
     localStorage.setItem('user', JSON.stringify(minimalUser));
   } catch (err) {
     console.warn('Storage quota warning when persisting user session:', err.message);

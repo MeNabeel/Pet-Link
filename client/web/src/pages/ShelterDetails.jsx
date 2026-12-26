@@ -23,9 +23,13 @@ import {
   Activity, 
   Heart,
   Lock,
-  CheckCircle2
+  CheckCircle2,
+  CreditCard,
+  Banknote
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { getAuthHeaders } from '../utils/authHeaders';
+import { toast } from '../utils/toast';
 import './ShelterDetails.css';
 
 const ACTIVE_BOOKING_STATUSES = ['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'];
@@ -74,6 +78,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
   const [pickupOption, setPickupOption] = useState('No Pickup');
   const [pickupAddress, setPickupAddress] = useState(user?.address || '');
   const [specialInstructions, setSpecialInstructions] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Cash at Shelter');
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [bookingSuccessInfo, setBookingSuccessInfo] = useState(null);
@@ -111,10 +116,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
       const [petsRes, bookingsRes] = await Promise.all([
         fetch(`${API_URL}/api/pets/owner/${userId}`),
         fetch(`${API_URL}/api/shelter/user/bookings`, {
-          headers: {
-            'x-requester-id': userId,
-            'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
-          }
+          headers: getAuthHeaders(user)
         })
       ]);
 
@@ -352,32 +354,56 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
         pickupAddress: pickupOption !== 'No Pickup' ? pickupAddress.trim() : '',
         specialInstructions: specialInstructions.trim(),
         totalAmount,
-        pickupFee: appliedPickupFee
+        pickupFee: appliedPickupFee,
+        paymentMethod
       };
 
       const res = await fetch(`${API_URL}/api/shelter/public/bookings`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': userId
-        },
+        headers: getAuthHeaders(user, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload)
       });
 
       const responseData = await res.json().catch(() => ({}));
 
       if (res.ok) {
+        await Promise.all([fetchDetails(), fetchUserPetsAndBookings()]);
+        window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
+
+        // If user chose Safepay online payment, redirect straight to Safepay checkout
+        if (paymentMethod === 'Safepay' && responseData.id) {
+          toast.info('Booking created! Redirecting to Safepay Pakistan checkout...', 'Payment');
+          try {
+            const payRes = await fetch(`${API_URL}/api/shelter/user/bookings/${responseData.id}/pay-safepay`, {
+              method: 'POST',
+              headers: getAuthHeaders(user, { 'Content-Type': 'application/json' }),
+              body: JSON.stringify({
+                returnUrl: `${window.location.origin}${window.location.pathname}`
+              })
+            });
+            const payJson = await payRes.json().catch(() => ({}));
+            if (payRes.ok && payJson.checkoutUrl) {
+              window.location.href = payJson.checkoutUrl;
+              return;
+            }
+            toast.warning(payJson.message || 'Booking saved, but Safepay redirect could not start. You can pay later from My Sheltered Pets.');
+          } catch (payErr) {
+            toast.warning('Booking saved! You can complete Safepay payment from My Sheltered Pets.');
+          }
+        } else {
+          toast.success(`Boarding request for ${selectedPet.name} submitted!`, 'Booking Confirmed');
+        }
+
         setBookingSuccessInfo({
           petName: selectedPet.name,
           shelterName: shelter.name,
           checkInDate,
           checkOutDate,
           days,
-          totalAmount
+          totalAmount,
+          paymentMethod
         });
         setSpecialInstructions('');
-        await Promise.all([fetchDetails(), fetchUserPetsAndBookings()]);
-        window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
       } else {
         setBookingError(responseData.message || 'Failed to submit booking request.');
       }
@@ -566,7 +592,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
               } else if (shelter.phone) {
                 window.location.href = `tel:${shelter.phone}`;
               } else {
-                alert('Opening chat with ' + shelter.name);
+                toast.info(`Opening chat with ${shelter.name}`);
               }
             }}
             style={{ 
@@ -1372,6 +1398,35 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
                         <div className="sb-summary-total-row">
                           <span className="sb-summary-total-label">Total Estimated Cost</span>
                           <span className="sb-summary-total-value">{totalAmount.toLocaleString()} PKR</span>
+                        </div>
+                      </div>
+
+                      <div className="sb-field-group" style={{ marginTop: '14px' }}>
+                        <span className="sb-field-label">Select Payment Method</span>
+                        <div className="sb-pickup-grid" style={{ marginBottom: 0 }}>
+                          <button
+                            type="button"
+                            className={`sb-pickup-card ${paymentMethod === 'Cash at Shelter' ? 'selected' : ''}`}
+                            onClick={() => setPaymentMethod('Cash at Shelter')}
+                          >
+                            <span className="sb-pickup-title">
+                              <Banknote size={14} color={paymentMethod === 'Cash at Shelter' ? '#0066CC' : '#64748B'} />
+                              <span>Cash at Shelter</span>
+                            </span>
+                            <span className="sb-pickup-sub">Pay on drop-off or pickup</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className={`sb-pickup-card ${paymentMethod === 'Safepay' ? 'selected' : ''}`}
+                            onClick={() => setPaymentMethod('Safepay')}
+                          >
+                            <span className="sb-pickup-title">
+                              <CreditCard size={14} color={paymentMethod === 'Safepay' ? '#0066CC' : '#64748B'} />
+                              <span>Safepay Online</span>
+                            </span>
+                            <span className="sb-pickup-sub">Card / Bank / Pakistan Wallet</span>
+                          </button>
                         </div>
                       </div>
 

@@ -9,6 +9,8 @@ import {
   AlertDialogCancel, AlertDialogAction 
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { getAuthHeaders } from '../utils/authHeaders';
+import { toast } from '../utils/toast';
 
 export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDeletePet }) {
   const [pets, setPets] = useState([]);
@@ -41,7 +43,7 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
   const handleDeleteClick = (e, pet) => {
     e.stopPropagation();
     if ((pet.activeStatus || '').toUpperCase() === 'IN_SHELTER') {
-      alert('This pet currently has an active shelter stay and cannot be deleted until the stay ends.');
+      toast.warning('This pet currently has an active shelter stay and cannot be deleted until the stay ends.', 'In Shelter');
       return;
     }
     setDeletePetId(pet._id);
@@ -52,19 +54,19 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
     try {
       const response = await fetch(`${API_URL}/api/pets/${deletePetId}`, {
         method: 'DELETE',
-        headers: {
-          'x-requester-id': user._id
-        }
+        headers: getAuthHeaders(user)
       });
       if (response.ok) {
+        toast.success('Pet profile deleted.');
         fetchPets();
         if (onDeletePet) onDeletePet(deletePetId);
       } else {
         const errData = await response.json().catch(() => ({}));
-        alert(errData.message || 'Failed to delete pet profile.');
+        toast.error(errData.message || 'Failed to delete pet profile.');
       }
     } catch (err) {
       console.error("Delete pet error:", err);
+      toast.error('Network error deleting pet profile.');
     } finally {
       setDeletePetId(null);
     }

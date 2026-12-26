@@ -1,0 +1,95 @@
+.pl-toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+  width: calc(100vw - 32px);
+  pointer-events: none;
+}
+
+.pl-toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  animation: plToastSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes plToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.pl-toast-item.success { border-left: 4px solid #16A34A; }
+.pl-toast-item.error { border-left: 4px solid #DC2626; }
+.pl-toast-item.warning { border-left: 4px solid #D97706; }
+.pl-toast-item.info { border-left: 4px solid #0066CC; }
+
+.pl-toast-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pl-toast-item.success .pl-toast-icon { background: #DCFCE7; color: #16A34A; }
+.pl-toast-item.error .pl-toast-icon { background: #FEE2E2; color: #DC2626; }
+.pl-toast-item.warning .pl-toast-icon { background: #FEF3C7; color: #D97706; }
+.pl-toast-item.info .pl-toast-icon { background: #EFF6FF; color: #0066CC; }
+
+.pl-toast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pl-toast-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.25;
+}
+
+.pl-toast-msg {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #475569;
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.pl-toast-close {
+  border: none;
+  background: transparent;
+  color: #94A3B8;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pl-toast-close:hover {
+  background: #F1F5F9;
+  color: #334155;
+}

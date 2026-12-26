@@ -18,8 +18,12 @@ import {
   Navigation,
   ShieldCheck,
   Star,
-  AlertTriangle
+  AlertTriangle,
+  CreditCard,
+  XCircle
 } from 'lucide-react';
+import { getAuthHeaders } from '../utils/authHeaders';
+import { toast } from '../utils/toast';
 import './ShelteredPetTracker.css';
 
 const ACTIVE_STATUSES = ['Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In'];
@@ -87,6 +91,11 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
   const [reviewError, setReviewError] = useState('');
   const [reviewSuccess, setReviewSuccess] = useState('');
 
+  // Cancel & Safepay Payment states
+  const [cancelConfirmBooking, setCancelConfirmBooking] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [payingBookingId, setPayingBookingId] = useState(null);
+
   const userId = user?._id || user?.id;
 
   const fetchBookings = async (silent = false) => {
@@ -99,10 +108,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
       else setLoading(true);
 
       const res = await fetch(`${API_URL}/api/shelter/user/bookings`, {
-        headers: {
-          'x-requester-id': userId,
-          'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
-        }
+        headers: getAuthHeaders(user)
       });
 
       if (res.ok) {
@@ -132,7 +138,18 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
     fetchBookings();
     const onUpdated = () => fetchBookings(true);
     window.addEventListener('petlink_pets_updated', onUpdated);
-    return () => window.removeEventListener('petlink_pets_updated', onUpdated);
+
+    // Live auto-refresh every 15s while tab is visible so meal & pickup road updates appear automatically
+    const pollInterval = setInterval(() => {
+      if (!document.hidden) {
+        fetchBookings(true);
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('petlink_pets_updated', onUpdated);
+      clearInterval(pollInterval);
+    };
   }, [userId]);
 
   const visibleBookings = useMemo(() => {
@@ -181,11 +198,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
     try {
       const res = await fetch(`${API_URL}/api/shelter/reviews`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': userId,
-          'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
-        },
+        headers: getAuthHeaders(user, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           bookingId: selectedBooking.id,
           rating: reviewRating,
@@ -196,6 +209,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setReviewSuccess('Thank you! Your review has been published and the shelter rating has been updated.');
+        toast.success('Shelter review published! Rating updated.');
         setReviewComment('');
         await fetchBookings(true);
         if (onReviewSubmitted) onReviewSubmitted();
@@ -206,6 +220,56 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
       setReviewError('Network error submitting review: ' + err.message);
     } finally {
       setReviewSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancelBooking = async () => {
+    if (!cancelConfirmBooking) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`${API_URL}/api/shelter/user/bookings/${cancelConfirmBooking.id}/cancel`, {
+        method: 'PUT',
+        headers: getAuthHeaders(user, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ reason: 'Cancelled by pet owner' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`${cancelConfirmBooking.petName || 'Your pet'}'s booking was cancelled and status restored to Active.`, 'Booking Cancelled');
+        setCancelConfirmBooking(null);
+        await fetchBookings(true);
+        window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
+      } else {
+        toast.error(data.message || 'Could not cancel booking.');
+      }
+    } catch (err) {
+      toast.error('Error cancelling booking: ' + err.message);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handlePayWithSafepay = async (booking) => {
+    if (!booking?.id) return;
+    setPayingBookingId(booking.id);
+    try {
+      const res = await fetch(`${API_URL}/api/shelter/user/bookings/${booking.id}/pay-safepay`, {
+        method: 'POST',
+        headers: getAuthHeaders(user, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          returnUrl: `${window.location.origin}${window.location.pathname}`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.checkoutUrl) {
+        toast.info('Redirecting to Safepay Pakistan checkout...', 'Safepay');
+        window.location.href = data.checkoutUrl;
+      } else {
+        toast.error(data.message || 'Unable to launch Safepay checkout.');
+      }
+    } catch (err) {
+      toast.error('Payment error: ' + err.message);
+    } finally {
+      setPayingBookingId(null);
     }
   };
 
@@ -256,7 +320,13 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
       <div className="spt-list-panel">
         <div className="spt-list-header">
           <div className="spt-list-top-row">
-            <h4 className="spt-list-title">My Shelter Stays ({bookings.length})</h4>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <h4 className="spt-list-title">My Shelter Stays ({bookings.length})</h4>
+              <span className="spt-live-badge" title="Auto-updates every 15 seconds">
+                <span className="spt-live-dot" />
+                Live
+              </span>
+            </div>
             <button
               type="button"
               className="spt-icon-refresh-btn"
@@ -365,6 +435,11 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
                     <span className={`spt-status-pill ${(selectedBooking.status || 'Pending').toLowerCase().replace(/\s+/g, '-')}`}>
                       {selectedBooking.status === 'Active' ? 'Staying in Shelter' : (selectedBooking.status || 'Pending')}
                     </span>
+                    <span className={`spt-payment-pill ${(selectedBooking.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'unpaid'}`}>
+                      {(selectedBooking.paymentStatus || '').toLowerCase() === 'paid'
+                        ? `Paid • ${selectedBooking.paymentMethod || 'Safepay'}`
+                        : `Unpaid • ${selectedBooking.paymentMethod || 'Cash at Shelter'}`}
+                    </span>
                   </div>
                   <div className="spt-hero-sub">
                     <span><Building2 size={12} style={{ verticalAlign: '-2px', marginRight: '4px' }} />{selectedBooking.shelterName || 'Shelter'}</span>
@@ -375,6 +450,30 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
               </div>
 
               <div className="spt-hero-actions">
+                {(selectedBooking.paymentStatus || '').toLowerCase() !== 'paid' &&
+                  !['Cancelled', 'Rejected'].includes(selectedBooking.status) && (
+                    <button
+                      type="button"
+                      className="spt-pay-btn"
+                      onClick={() => handlePayWithSafepay(selectedBooking)}
+                      disabled={payingBookingId === selectedBooking.id}
+                    >
+                      <CreditCard size={13} />
+                      <span>{payingBookingId === selectedBooking.id ? 'Opening Safepay...' : 'Pay with Safepay'}</span>
+                    </button>
+                  )}
+
+                {['Pending', 'Accepted', 'Approved', 'Confirmed'].includes(selectedBooking.status) && (
+                  <button
+                    type="button"
+                    className="spt-cancel-btn"
+                    onClick={() => setCancelConfirmBooking(selectedBooking)}
+                  >
+                    <XCircle size={13} />
+                    <span>Cancel Booking</span>
+                  </button>
+                )}
+
                 {selectedBooking.shelterPhone && (
                   <a href={`tel:${selectedBooking.shelterPhone}`} className="spt-call-btn">
                     <Phone size={13} />
@@ -700,6 +799,40 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
           </div>
         )}
       </div>
+
+      {/* In-UI Cancel Booking Confirmation Modal */}
+      {cancelConfirmBooking && (
+        <div className="spt-confirm-overlay" onClick={() => !cancelling && setCancelConfirmBooking(null)}>
+          <div className="spt-confirm-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="spt-confirm-icon">
+              <AlertTriangle size={22} />
+            </div>
+            <h4>Cancel Shelter Booking?</h4>
+            <p>
+              Are you sure you want to cancel <strong>{cancelConfirmBooking.petName || 'your pet'}</strong>'s stay at{' '}
+              <strong>{cancelConfirmBooking.shelterName || 'this shelter'}</strong>? Your pet's status will immediately return to <strong>Active</strong>.
+            </p>
+            <div className="spt-confirm-actions">
+              <button
+                type="button"
+                className="spt-call-btn"
+                onClick={() => setCancelConfirmBooking(null)}
+                disabled={cancelling}
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                className="spt-cancel-confirm-btn"
+                onClick={handleConfirmCancelBooking}
+                disabled={cancelling}
+              >
+                {cancelling ? 'Cancelling...' : 'Yes, Cancel Stay'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

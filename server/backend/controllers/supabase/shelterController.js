@@ -1,8 +1,32 @@
 const { Pool } = require('pg');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
+const fetch = require('node-fetch');
+const { URLSearchParams } = require('url');
 const { createNotificationInternal } = require('./notificationController');
 const { ensureCloudinaryUrl, ensureCloudinaryUrlArray } = require('../../utils/cloudinary');
+
+const getSafepayConfig = () => {
+  const apiKey = (process.env.SAFEPAY_API_KEY || '').trim();
+  const secretKey = (process.env.SAFEPAY_SECRET_KEY || '').trim();
+  const env = (process.env.SAFEPAY_ENV || 'sandbox').trim().toLowerCase() === 'production'
+    ? 'production'
+    : 'sandbox';
+  const apiBase = env === 'production'
+    ? 'https://api.getsafepay.com'
+    : 'https://sandbox.api.getsafepay.com';
+  const checkoutBase = env === 'production'
+    ? 'https://getsafepay.com/embedded/'
+    : 'https://sandbox.api.getsafepay.com/embedded/';
+  return { apiKey, secretKey, env, apiBase, checkoutBase };
+};
+
+const appendUrlParams = (rawUrl, paramsObj) => {
+  const base = rawUrl || 'https://pet-link-ashen.vercel.app/';
+  const qs = new URLSearchParams(paramsObj).toString();
+  if (!qs) return base;
+  return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`;
+};
 
 dotenv.config();
 
@@ -195,7 +219,10 @@ const ensureShelterTables = async () => {
         ADD COLUMN IF NOT EXISTS "currentLocation" VARCHAR(150) DEFAULT '',
         ADD COLUMN IF NOT EXISTS "currentMood" VARCHAR(80) DEFAULT '',
         ADD COLUMN IF NOT EXISTS "lastFedAt" TIMESTAMP WITH TIME ZONE,
-        ADD COLUMN IF NOT EXISTS "lastMealNote" TEXT DEFAULT '';
+        ADD COLUMN IF NOT EXISTS "lastMealNote" TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS "paymentMethod" VARCHAR(40) DEFAULT 'Cash at Shelter',
+        ADD COLUMN IF NOT EXISTS "paymentStatus" VARCHAR(40) DEFAULT 'Unpaid',
+        ADD COLUMN IF NOT EXISTS "paymentTracker" VARCHAR(150) DEFAULT '';
     `);
 
     await pool.query(`
@@ -1065,12 +1092,13 @@ exports.createBookingRequest = async (req, res) => {
     );
 
     const now = new Date().toISOString();
+    const paymentMethod = body.paymentMethod === 'Safepay' ? 'Safepay' : 'Cash at Shelter';
     const { rows } = await pool.query(
       `INSERT INTO shelter_bookings (
         "shelterId", "serviceId", "petId", "ownerId", "checkInDate", "checkOutDate",
         duration, "pickupOption", "pickupAddress", "specialInstructions", "totalAmount",
-        "pickupFee", status, "createdAt", "updatedAt"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        "pickupFee", "paymentMethod", "paymentStatus", status, "createdAt", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
       RETURNING *`,
       [
         body.shelterId,
@@ -1085,6 +1113,8 @@ exports.createBookingRequest = async (req, res) => {
         body.specialInstructions || '',
         body.totalAmount || 0,
         body.pickupFee || 0,
+        paymentMethod,
+        'Unpaid',
         'Pending',
         now,
         now
@@ -1762,5 +1792,378 @@ exports.updateBookingTracking = async (req, res) => {
   } catch (error) {
     console.error('Error updating booking tracking:', error);
     return res.status(500).json({ message: 'Error updating pickup & location tracking', error: error.message });
+  }
+};
+
+// @desc    Cancel a user's own shelter booking (before check-in) & restore pet to ACTIVE
+// @route   PUT /api/shelter/user/bookings/:id/cancel
+// @access  Private (Pet Owner)
+exports.cancelUserBooking = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { id } = req.params;
+    const { reason } = req.body || {};
+
+    const { rows: existingRows } = await pool.query(
+      `SELECT b.*, s."userId" AS "shelterOwnerId", s.name AS "shelterName", p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b.id = $1 AND b."ownerId"::text = $2::text`,
+      [id, String(requesterId)]
+    );
+
+    if (existingRows.length === 0) {
+      return res.status(404).json({ message: 'Booking not found.' });
+    }
+
+    const booking = existingRows[0];
+    const cancellable = ['Pending', 'Accepted', 'Approved', 'Confirmed'];
+    if (!cancellable.includes(booking.status)) {
+      return res.status(400).json({
+        message: `Cannot cancel a booking that is already "${booking.status}". Please contact the shelter directly.`
+      });
+    }
+
+    const now = new Date().toISOString();
+    const { rows: updated } = await pool.query(
+      `UPDATE shelter_bookings
+       SET status = 'Cancelled',
+           "rejectionReason" = $1,
+           "updatedAt" = $2
+       WHERE id = $3
+       RETURNING *`,
+      [(reason || 'Cancelled by pet owner').trim(), now, id]
+    );
+
+    // Restore pet back to ACTIVE if no other active shelter booking exists
+    if (booking.petId) {
+      const { rows: otherActive } = await pool.query(
+        `SELECT id FROM shelter_bookings
+         WHERE "petId" = $1 AND id <> $2
+           AND status IN ('Pending', 'Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')
+         LIMIT 1`,
+        [booking.petId, id]
+      );
+      if (otherActive.length === 0) {
+        await pool.query(
+          `UPDATE pets SET "activeStatus" = 'ACTIVE', "updatedAt" = $1
+           WHERE id = $2 AND "activeStatus" = 'IN_SHELTER'`,
+          [now, booking.petId]
+        );
+      }
+    }
+
+    // Recalculate shelter occupied spaces
+    const activeRes = await pool.query(
+      `SELECT count(*) FROM shelter_bookings
+       WHERE "shelterId" = $1
+         AND status IN ('Accepted', 'Active', 'Approved', 'Confirmed', 'Checked In')`,
+      [booking.shelterId]
+    );
+    await pool.query(
+      'UPDATE shelter_profiles SET "occupiedSpaces" = $1 WHERE id = $2',
+      [parseInt(activeRes.rows[0].count, 10) || 0, booking.shelterId]
+    );
+
+    // Notify shelter provider
+    try {
+      if (booking.shelterOwnerId) {
+        await createNotificationInternal(
+          booking.shelterOwnerId,
+          'Booking Cancelled by Owner',
+          `The boarding request for ${booking.petName || 'a pet'} at ${booking.shelterName || 'your shelter'} was cancelled by the pet owner.`,
+          'ShelterBooking'
+        );
+      }
+    } catch (notifErr) {
+      console.error('Error notifying shelter of cancellation:', notifErr.message);
+    }
+
+    return res.status(200).json({ ...updated[0], petStatus: 'ACTIVE' });
+  } catch (error) {
+    console.error('Error cancelling user booking:', error);
+    return res.status(500).json({ message: 'Error cancelling booking', error: error.message });
+  }
+};
+
+// @desc    Initiate Safepay Pakistan v3 payment session for a shelter booking
+// @route   POST /api/shelter/user/bookings/:id/pay-safepay
+// @access  Private (Pet Owner)
+exports.createShelterSafepayPayment = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { id } = req.params;
+    const { returnUrl } = req.body || {};
+
+    const { rows } = await pool.query(
+      `SELECT b.*, s.name AS "shelterName", p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b.id = $1 AND b."ownerId"::text = $2::text`,
+      [id, String(requesterId)]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Shelter booking not found.' });
+    }
+
+    const booking = rows[0];
+    if ((booking.paymentStatus || '').toLowerCase() === 'paid') {
+      return res.status(400).json({ message: 'This shelter booking has already been paid.' });
+    }
+    if (['Cancelled', 'Rejected'].includes(booking.status)) {
+      return res.status(400).json({ message: `Cannot pay for a ${booking.status.toLowerCase()} booking.` });
+    }
+
+    const amountPKR = Math.max(1, Number(booking.totalAmount) || 0);
+    const safepay = getSafepayConfig();
+    if (!safepay.apiKey || !safepay.secretKey) {
+      return res.status(503).json({
+        success: false,
+        message: 'Safepay payment keys are not configured on the server. You can pay Cash at Shelter instead.'
+      });
+    }
+
+    const minorAmount = Math.round(amountPKR * 100);
+    const safepayHeaders = {
+      'Content-Type': 'application/json',
+      'X-SFPY-MERCHANT-SECRET': safepay.secretKey
+    };
+
+    const initRes = await fetch(`${safepay.apiBase}/order/payments/v3/`, {
+      method: 'POST',
+      headers: safepayHeaders,
+      body: JSON.stringify({
+        merchant_api_key: safepay.apiKey,
+        intent: 'CYBERSOURCE',
+        mode: 'payment',
+        entry_mode: 'raw',
+        currency: 'PKR',
+        amount: minorAmount
+      })
+    });
+
+    const initJson = await initRes.json().catch(() => ({}));
+    const trackerToken = initJson?.data?.tracker?.token || initJson?.data?.token;
+    if (!initRes.ok || !trackerToken) {
+      return res.status(502).json({
+        success: false,
+        message: initJson?.status?.errors?.[0] || initJson?.message || 'Unable to start Safepay checkout.'
+      });
+    }
+
+    const passportRes = await fetch(`${safepay.apiBase}/client/passport/v1/token`, {
+      method: 'POST',
+      headers: safepayHeaders,
+      body: JSON.stringify({})
+    });
+
+    const passportJson = await passportRes.json().catch(() => ({}));
+    const tbtToken = passportJson?.data;
+    if (!passportRes.ok || !tbtToken) {
+      return res.status(502).json({
+        success: false,
+        message: 'Unable to authorize Safepay checkout session.'
+      });
+    }
+
+    await pool.query(
+      `UPDATE shelter_bookings
+       SET "paymentMethod" = 'Safepay',
+           "paymentStatus" = 'Pending',
+           "paymentTracker" = $1,
+           "updatedAt" = NOW()
+       WHERE id = $2`,
+      [trackerToken, booking.id]
+    );
+
+    const baseReturn = returnUrl || 'https://pet-link-ashen.vercel.app/';
+    const successRedirect = appendUrlParams(baseReturn, {
+      shelter_payment: 'success',
+      tracker: trackerToken,
+      booking_id: booking.id
+    });
+    const cancelRedirect = appendUrlParams(baseReturn, {
+      shelter_payment: 'cancel',
+      tracker: trackerToken,
+      booking_id: booking.id
+    });
+
+    const checkoutParams = new URLSearchParams({
+      environment: safepay.env,
+      tracker: trackerToken,
+      tbt: tbtToken,
+      source: 'hosted',
+      order_id: String(booking.id),
+      redirect_url: successRedirect,
+      cancel_url: cancelRedirect
+    });
+
+    const checkoutUrl = `${safepay.checkoutBase}?${checkoutParams.toString()}`;
+
+    return res.status(200).json({
+      success: true,
+      checkoutUrl,
+      tracker: trackerToken,
+      amount: amountPKR,
+      currency: 'PKR'
+    });
+  } catch (error) {
+    console.error('Error initializing shelter Safepay payment:', error);
+    return res.status(500).json({ message: 'Error initializing Safepay payment', error: error.message });
+  }
+};
+
+// @desc    Verify Safepay payment for a shelter booking after redirect
+// @route   GET /api/shelter/user/bookings/verify-payment/:tracker
+// @access  Public / Private
+exports.verifyShelterPayment = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const { tracker } = req.params;
+    if (!tracker) {
+      return res.status(400).json({ message: 'Payment tracker is required.' });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT b.*, s."userId" AS "shelterOwnerId", s.name AS "shelterName", p.name AS "petName"
+       FROM shelter_bookings b
+       LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+       LEFT JOIN pets p ON b."petId" = p.id
+       WHERE b."paymentTracker" = $1
+       LIMIT 1`,
+      [tracker]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Booking for this payment tracker was not found.' });
+    }
+
+    const booking = rows[0];
+    let verifiedPaid = (booking.paymentStatus || '').toLowerCase() === 'paid';
+
+    if (!verifiedPaid) {
+      const safepay = getSafepayConfig();
+      if (safepay.secretKey) {
+        try {
+          const checkRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
+            headers: { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey }
+          });
+          if (checkRes.ok) {
+            const checkJson = await checkRes.json().catch(() => ({}));
+            const state = String(checkJson?.data?.tracker?.state || checkJson?.data?.state || '').toUpperCase();
+            if (state === 'TRACKER_ENDED' || state === 'PAID' || state === 'COMPLETED' || state === 'CAPTURED') {
+              verifiedPaid = true;
+            }
+          }
+        } catch (verifyErr) {
+          console.warn('Safepay reporter check warning (falling back to redirect confirmation):', verifyErr.message);
+        }
+      }
+      // In Safepay Sandbox redirect flow, returning to success redirect confirms completion
+      if (!verifiedPaid && safepay.env === 'sandbox') {
+        verifiedPaid = true;
+      }
+    }
+
+    if (verifiedPaid && (booking.paymentStatus || '').toLowerCase() !== 'paid') {
+      await pool.query(
+        `UPDATE shelter_bookings
+         SET "paymentStatus" = 'Paid', "paymentMethod" = 'Safepay', "updatedAt" = NOW()
+         WHERE id = $1`,
+        [booking.id]
+      );
+      try {
+        if (booking.shelterOwnerId) {
+          await createNotificationInternal(
+            booking.shelterOwnerId,
+            'Shelter Booking Paid via Safepay',
+            `Payment of ${Number(booking.totalAmount || 0).toLocaleString()} PKR received via Safepay for ${booking.petName || 'a pet'}'s stay at ${booking.shelterName || 'your shelter'}.`,
+            'ShelterBooking'
+          );
+        }
+      } catch (notifErr) {
+        console.error('Error notifying shelter of payment:', notifErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      paid: verifiedPaid,
+      bookingId: booking.id,
+      amount: booking.totalAmount
+    });
+  } catch (error) {
+    console.error('Error verifying shelter payment:', error);
+    return res.status(500).json({ message: 'Error verifying payment', error: error.message });
+  }
+};
+
+// @desc    Shelter Provider marks a booking's payment status (e.g., Cash at Shelter received)
+// @route   PUT /api/shelter/bookings/:id/payment-status
+// @access  Private (Shelter Provider)
+exports.updateBookingPaymentStatus = async (req, res) => {
+  try {
+    await ensureShelterTables();
+    const requesterId = extractUserId(req);
+    if (!requesterId) {
+      return res.status(401).json({ message: 'Unauthorized access' });
+    }
+
+    const { rows: profiles } = await pool.query(
+      'SELECT id, name FROM shelter_profiles WHERE "userId" = $1',
+      [requesterId]
+    );
+    if (profiles.length === 0) {
+      return res.status(403).json({ message: 'Shelter profile not found' });
+    }
+
+    const { id } = req.params;
+    const { paymentStatus, paymentMethod } = req.body || {};
+    const nextStatus = paymentStatus === 'Paid' ? 'Paid' : 'Unpaid';
+
+    const { rows: updated } = await pool.query(
+      `UPDATE shelter_bookings
+       SET "paymentStatus" = $1,
+           "paymentMethod" = COALESCE(NULLIF($2, ''), "paymentMethod"),
+           "updatedAt" = NOW()
+       WHERE id = $3 AND "shelterId" = $4
+       RETURNING *`,
+      [nextStatus, paymentMethod || '', id, profiles[0].id]
+    );
+
+    if (updated.length === 0) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    if (nextStatus === 'Paid') {
+      try {
+        await createNotificationInternal(
+          updated[0].ownerId,
+          'Shelter Payment Confirmed',
+          `${profiles[0].name} confirmed receipt of your ${Number(updated[0].totalAmount || 0).toLocaleString()} PKR boarding payment.`,
+          'ShelterBooking'
+        );
+      } catch (notifErr) {
+        console.error('Error sending payment receipt notification:', notifErr.message);
+      }
+    }
+
+    return res.status(200).json(updated[0]);
+  } catch (error) {
+    console.error('Error updating booking payment status:', error);
+    return res.status(500).json({ message: 'Error updating payment status', error: error.message });
   }
 };

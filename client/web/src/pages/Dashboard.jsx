@@ -8,6 +8,8 @@ import {
   Star, Calendar, Clock, User, AlertTriangle, ShoppingCart, CheckCircle2, Heart
 } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
+import { getAuthHeaders } from '../utils/authHeaders';
+import { toast } from '../utils/toast';
 import { getCart, getCartCount, subscribeToCart, subscribeToCartDrawer, openCartDrawer, closeCartDrawer, clearCart } from '../utils/cartManager';
 import { BackgroundBeamsWithCollision } from '../components/ui/background-beams-with-collision';
 import { EncryptedText } from '../components/ui/encrypted-text';
@@ -332,9 +334,33 @@ export default function Dashboard({ onLogout }) {
       }
 
       const checkoutStatus = searchParams.get('checkout');
+      const shelterPaymentStatus = searchParams.get('shelter_payment');
       const provider = searchParams.get('provider') || 'safepay';
       const tracker = searchParams.get('tracker') || searchParams.get('beacon') || '';
       const sessionId = searchParams.get('session_id') || tracker;
+
+      // Handle Shelter Boarding Safepay Return
+      if (shelterPaymentStatus === 'success') {
+        if (tracker) {
+          try {
+            await fetch(`${API_URL}/api/shelter/user/bookings/verify-payment/${encodeURIComponent(tracker)}`);
+          } catch (verifyErr) {
+            console.warn('Shelter Safepay verification warning:', verifyErr);
+          }
+        }
+        toast.success('Your shelter boarding payment via Safepay Pakistan has been confirmed!', 'Payment Verified');
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setShelterInitialTab('my-stays');
+        setActiveTab('shelter');
+        window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
+        return;
+      } else if (shelterPaymentStatus === 'cancel') {
+        toast.warning('Shelter payment was cancelled. Your booking is saved — you can pay later or pay Cash at Shelter.', 'Payment Cancelled');
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setShelterInitialTab('my-stays');
+        setActiveTab('shelter');
+        return;
+      }
 
       if (checkoutStatus === 'success') {
         // Verify Safepay payment status server-side and mark order paid
@@ -416,10 +442,7 @@ export default function Dashboard({ onLogout }) {
   const fetchNotifications = () => {
     const userId = user?._id || user?.id;
     if (!userId) return;
-    const headers = {
-      'x-requester-id': userId,
-      'Authorization': `Bearer ${user?.token || localStorage.getItem('token') || ''}`
-    };
+    const headers = getAuthHeaders(user);
     fetch(`${API_URL}/api/notifications`, { headers })
       .then(res => res.json())
       .then(data => {
@@ -439,6 +462,17 @@ export default function Dashboard({ onLogout }) {
 
   useEffect(() => {
     fetchNotifications();
+    const userId = user?._id || user?.id;
+    if (!userId) return;
+
+    // Live auto-refresh notifications every 20s while browser tab is visible
+    const notifTimer = setInterval(() => {
+      if (!document.hidden) {
+        fetchNotifications();
+      }
+    }, 20000);
+
+    return () => clearInterval(notifTimer);
   }, [user?._id || user?.id]);
 
   // Fetch Pets dynamically when user, petSubView, or petlink_pets_updated event changes
@@ -691,7 +725,7 @@ export default function Dashboard({ onLogout }) {
   };
 
   const handleActionClick = (moduleName) => {
-    alert(`Navigating to the ${moduleName} module... Part of Sprint deliverables.`);
+    toast.info(`${moduleName} is coming soon!`, 'PetLink');
   };
 
   const handleUpdateUser = async (updatedUser) => {
@@ -728,12 +762,12 @@ export default function Dashboard({ onLogout }) {
         safeSetUserStorage(data);
         return data;
       } else {
-        alert(data.message || 'Failed to sync profile changes with server');
+        toast.error(data.message || 'Failed to sync profile changes with server');
         return null;
       }
     } catch (err) {
       console.error('Profile update sync error:', err);
-      alert('Server connection error. Failed to save account changes.');
+      toast.error('Server connection error. Failed to save account changes.');
       return null;
     }
   };

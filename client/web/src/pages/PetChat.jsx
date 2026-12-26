@@ -158,18 +158,48 @@ export default function PetChat({
     return () => document.removeEventListener('click', handleGlobalClick);
   }, []);
 
-  // 3. FETCH USER CONVERSATIONS INBOX
+  // 3. FETCH USER CONVERSATIONS INBOX (+ live 15s background polling while tab visible)
   useEffect(() => {
     if (!userId) return;
-    fetch(`${API_URL}/api/chat/user/${userId}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.conversations && Array.isArray(data.conversations)) {
-          setUserConversations(data.conversations);
-        }
-      })
-      .catch(err => console.error('Error fetching user conversations:', err));
+    const loadInbox = () => {
+      fetch(`${API_URL}/api/chat/user/${userId}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.conversations && Array.isArray(data.conversations)) {
+            setUserConversations(data.conversations);
+          }
+        })
+        .catch(err => console.error('Error fetching user conversations:', err));
+    };
+
+    loadInbox();
+    const inboxPoll = setInterval(() => {
+      if (!document.hidden) loadInbox();
+    }, 15000);
+    return () => clearInterval(inboxPoll);
   }, [userId, conversation?.id]);
+
+  // Live 5s message polling for the currently open conversation (when tab is visible)
+  useEffect(() => {
+    if (!conversation?.id) return;
+    const msgPoll = setInterval(() => {
+      if (document.hidden) return;
+      fetch(`${API_URL}/api/chat/messages/${conversation.id}`)
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data.messages)) {
+            setMessages(prev => {
+              if (prev.length !== data.messages.length || prev[prev.length - 1]?.id !== data.messages[data.messages.length - 1]?.id) {
+                return data.messages;
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(msgPoll);
+  }, [conversation?.id]);
 
   // 4. SWITCH ACTIVE CONVERSATION HANDLER (Explicit User Click Only)
   const handleSwitchConversation = (selectedConv) => {

@@ -9,6 +9,7 @@ import {
   Utensils, Navigation, Upload
 } from 'lucide-react';
 import { uploadFileToCloudinary } from '../utils/uploadMedia';
+import { toast } from '../utils/toast';
 import './ShelterProviderDashboard.css';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -221,13 +222,14 @@ function ShelterProviderContent({ user, onLogout }) {
   const getUserId = () => user?._id || user?.id || '';
   const getAuthHeaders = () => {
     const userId = getUserId();
+    const token = user?.token || localStorage.getItem('token') || '';
     const headers = {
       'Content-Type': 'application/json',
       'x-requester-id': userId,
       'x-user-id': userId
     };
-    if (user?.token) {
-      headers['Authorization'] = `Bearer ${user.token}`;
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
     }
     return headers;
   };
@@ -289,14 +291,41 @@ function ShelterProviderContent({ user, onLogout }) {
     }
   }, [user]);
 
-  // Load operational data when overview tab is loaded
+  // Load operational data when overview tab is loaded (+ live auto-polling every 20s)
   useEffect(() => {
-    if (profile) {
-      fetchServices();
-      fetchBookings();
-      fetchReviews();
-    }
+    if (!profile) return;
+    fetchServices();
+    fetchBookings();
+    fetchReviews();
+
+    const pollBookings = setInterval(() => {
+      if (!document.hidden) {
+        fetchBookings();
+      }
+    }, 20000);
+
+    return () => clearInterval(pollBookings);
   }, [profile, activeMenu]);
+
+  // Live 6s polling for active shelter client conversation
+  useEffect(() => {
+    if (!activeChatBooking?.id) return;
+    const chatPoll = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(`${API_URL}/api/shelter/messages/${activeChatBooking.id}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setChatMessages(prev => (prev.length !== data.length ? data : prev));
+          }
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 6000);
+    return () => clearInterval(chatPoll);
+  }, [activeChatBooking?.id]);
 
   const fetchServices = async () => {
     try {
@@ -422,29 +451,26 @@ function ShelterProviderContent({ user, onLogout }) {
         const data = await res.json();
         setProfile(data);
         setIsEditingSetup(false);
-        alert(`Shelter profile successfully published!`);
+        toast.success('Shelter profile successfully published!', 'Profile Saved');
       } else {
         const errData = await res.json();
-        alert(errData.message || 'Failed to save shelter profile');
+        toast.error(errData.message || 'Failed to save shelter profile');
       }
     } catch (err) {
-      alert('Error updating shelter setup: ' + err.message);
+      toast.error('Error updating shelter setup: ' + err.message);
     }
   };
 
   // Service creations
   const handleAddService = async () => {
     if (!serviceName.trim() || !serviceRate) {
-      alert('Service Name and Daily Rate are required.');
+      toast.warning('Service Name and Daily Rate are required.');
       return;
     }
     try {
       const res = await fetch(`${API_URL}/api/shelter/services`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': getUserId()
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           name: serviceName,
           description: serviceDesc,
@@ -455,13 +481,17 @@ function ShelterProviderContent({ user, onLogout }) {
         })
       });
       if (res.ok) {
+        toast.success(`Service "${serviceName}" added!`);
         fetchServices();
         setIsAddServiceOpen(false);
         setServiceName('');
         setServiceDesc('');
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.message || 'Error creating shelter service.');
       }
     } catch (err) {
-      alert('Error creating shelter service.');
+      toast.error('Error creating shelter service.');
     }
   };
 
@@ -470,19 +500,40 @@ function ShelterProviderContent({ user, onLogout }) {
     try {
       const res = await fetch(`${API_URL}/api/shelter/bookings/${id}/status`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': getUserId()
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status, rejectionReason: reason })
       });
       if (res.ok) {
+        toast.success(`Booking status updated to ${status}.`);
         fetchBookings();
         fetchProfile();
         setIsRejectOpen(false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.message || 'Failed to update booking status.');
       }
     } catch (err) {
-      alert('Error transitioning booking status.');
+      toast.error('Error transitioning booking status.');
+    }
+  };
+
+  // Mark booking payment as received (Cash at Shelter)
+  const handleMarkPaymentPaid = async (bookingId) => {
+    try {
+      const res = await fetch(`${API_URL}/api/shelter/bookings/${bookingId}/payment-status`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ paymentStatus: 'Paid', paymentMethod: 'Cash at Shelter' })
+      });
+      if (res.ok) {
+        toast.success('Payment marked as Paid (Cash at Shelter).');
+        fetchBookings();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.message || 'Could not update payment status.');
+      }
+    } catch (err) {
+      toast.error('Error updating payment status.');
     }
   };
 
@@ -506,7 +557,7 @@ function ShelterProviderContent({ user, onLogout }) {
       const url = await uploadFileToCloudinary(file, 'petlink/shelter-care-logs');
       if (url) setCarePhoto(url);
     } catch (err) {
-      alert('Photo upload failed: ' + err.message);
+      toast.error('Photo upload failed: ' + err.message);
     } finally {
       setCareUploading(false);
     }
@@ -515,7 +566,7 @@ function ShelterProviderContent({ user, onLogout }) {
   const handleSubmitCareLog = async () => {
     if (!careModalBooking) return;
     if (!careDetails.trim() && !careFoodItem.trim() && !careLocationNote.trim()) {
-      alert('Please enter meal details, care notes, or current location.');
+      toast.warning('Please enter meal details, care notes, or current location.');
       return;
     }
     setCareSubmitting(true);
@@ -535,14 +586,15 @@ function ShelterProviderContent({ user, onLogout }) {
         })
       });
       if (res.ok) {
+        toast.success('Care update sent to the pet owner!');
         await fetchBookings();
         setCareModalBooking(null);
       } else {
         const errData = await res.json().catch(() => ({}));
-        alert(errData.message || 'Failed to save care update.');
+        toast.error(errData.message || 'Failed to save care update.');
       }
     } catch (err) {
-      alert('Error saving care update: ' + err.message);
+      toast.error('Error saving care update: ' + err.message);
     } finally {
       setCareSubmitting(false);
     }
@@ -582,14 +634,15 @@ function ShelterProviderContent({ user, onLogout }) {
         })
       });
       if (res.ok) {
+        toast.success('Live pickup & location update sent to owner!');
         await fetchBookings();
         setTrackingModalBooking(null);
       } else {
         const errData = await res.json().catch(() => ({}));
-        alert(errData.message || 'Failed to update pickup & location tracking.');
+        toast.error(errData.message || 'Failed to update pickup & location tracking.');
       }
     } catch (err) {
-      alert('Error updating tracking: ' + err.message);
+      toast.error('Error updating tracking: ' + err.message);
     } finally {
       setTrackSubmitting(false);
     }
@@ -618,10 +671,7 @@ function ShelterProviderContent({ user, onLogout }) {
     try {
       const res = await fetch(`${API_URL}/api/shelter/messages`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': getUserId()
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           bookingId: activeChatBooking.id,
           receiverId: activeChatBooking.ownerId,
@@ -643,13 +693,11 @@ function ShelterProviderContent({ user, onLogout }) {
     try {
       const res = await fetch(`${API_URL}/api/shelter/reviews/${id}/response`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': getUserId()
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ response: replyText })
       });
       if (res.ok) {
+        toast.success('Review reply posted.');
         fetchReviews();
       }
     } catch (err) {
@@ -662,13 +710,11 @@ function ShelterProviderContent({ user, onLogout }) {
     try {
       const res = await fetch(`${API_URL}/api/shelter/services/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': getUserId()
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status })
       });
       if (res.ok) {
+        toast.success(`Service marked as ${status}.`);
         fetchServices();
       }
     } catch (err) {
@@ -1618,10 +1664,35 @@ function ShelterProviderContent({ user, onLogout }) {
 
                         <div className="booking-total-price">
                           <span className="price-label">Total Amount</span>
-                          <span className="price-val">{b.totalAmount || 0} PKR</span>
-                          <Badge variant={b.status === 'Accepted' ? 'success' : b.status === 'Pending' ? 'warning' : 'secondary'}>
+                          <span className="price-val">{Number(b.totalAmount || 0).toLocaleString()} PKR</span>
+                          <Badge variant={b.status === 'Accepted' || b.status === 'Active' ? 'success' : b.status === 'Pending' ? 'warning' : 'secondary'}>
                             {b.status || 'Pending'}
                           </Badge>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              backgroundColor: (b.paymentStatus || '').toLowerCase() === 'paid' ? '#DCFCE7' : '#F1F5F9',
+                              color: (b.paymentStatus || '').toLowerCase() === 'paid' ? '#15803D' : '#475569'
+                            }}
+                          >
+                            {(b.paymentStatus || '').toLowerCase() === 'paid'
+                              ? `Paid • ${b.paymentMethod || 'Safepay'}`
+                              : `Unpaid • ${b.paymentMethod || 'Cash'}`}
+                          </span>
+                          {(b.paymentStatus || '').toLowerCase() !== 'paid' &&
+                            !['Cancelled', 'Rejected'].includes(b.status) && (
+                              <button
+                                type="button"
+                                className="dash-btn-outline"
+                                style={{ padding: '4px 9px', fontSize: '11px', marginTop: '2px' }}
+                                onClick={() => handleMarkPaymentPaid(b.id || b._id)}
+                              >
+                                Mark Cash Paid
+                              </button>
+                            )}
                         </div>
 
                         <div className="booking-req-actions">

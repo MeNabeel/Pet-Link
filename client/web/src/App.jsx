@@ -5,6 +5,7 @@ import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
 import Dashboard from './pages/Dashboard';
 import UserCursor from './components/ui/user-cursor';
+import ToastContainer from './components/ToastContainer';
 
 import { safeSetUserStorage } from './utils/storage';
 
@@ -33,12 +34,14 @@ function App() {
 
   const handleLogout = () => {
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
     setUser(null);
     setScreen('login');
   };
 
   return (
     <div className="App">
+      <ToastContainer />
       <UserCursor user={user} />
       {screen === 'splash' && (
         <Splash onProceed={() => setScreen('login')} />

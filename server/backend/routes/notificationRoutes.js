@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { verifyAuth } = require('../middleware/authMiddleware');
 const {
   getNotifications,
   markNotificationRead,
@@ -7,9 +8,9 @@ const {
   dismissNotification
 } = require('../controllers/supabase/notificationController');
 
-router.get('/', getNotifications);
-router.put('/read-all', markAllRead);
-router.put('/:id/read', markNotificationRead);
-router.delete('/:id', dismissNotification);
+router.get('/', verifyAuth, getNotifications);
+router.put('/read-all', verifyAuth, markAllRead);
+router.put('/:id/read', verifyAuth, markNotificationRead);
+router.delete('/:id', verifyAuth, dismissNotification);
 
 module.exports = router;

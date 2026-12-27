@@ -1,4 +1,5 @@
 const { prisma, supabase } = require('../../database/supabase/client');
+const { pool } = require('../../database/supabase/init');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const sendEmail = require('../../utils/sendEmail');
@@ -450,18 +451,60 @@ exports.getSystemAnalytics = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Admin access only' });
     }
 
-    const totalUsers = await prisma.user.count({});
-    const totalPets = await prisma.pet.count({});
+    const [totalUsers, totalPets, activeListings, totalProducts] = await Promise.all([
+      prisma.user.count({}),
+      prisma.pet.count({}),
+      prisma.pet.count({ where: { activeStatus: { in: ['FOR_SALE', 'FOR_ADOPTION'] } } }),
+      prisma.product.count({}).catch(() => 0)
+    ]);
+
+    let totalOrders = 0;
+    let pendingOrders = 0;
+    let completedOrders = 0;
+    let storeRevenue = 0;
+    let totalBookings = 0;
+    let shelterRevenue = 0;
+    let totalShelters = 0;
+
+    try {
+      const { rows } = await pool.query(`
+        SELECT COUNT(*)::int AS total,
+               COUNT(*) FILTER (WHERE LOWER(status) IN ('pending', 'confirmed_cod', 'processing'))::int AS pending,
+               COUNT(*) FILTER (WHERE LOWER(status) IN ('paid', 'delivered', 'shipped'))::int AS completed,
+               COALESCE(SUM(amount) FILTER (WHERE LOWER(status) NOT IN ('cancelled')), 0)::float AS revenue
+        FROM orders
+      `);
+      if (rows[0]) {
+        totalOrders = rows[0].total || 0;
+        pendingOrders = rows[0].pending || 0;
+        completedOrders = rows[0].completed || 0;
+        storeRevenue = Number(rows[0].revenue) || 0;
+      }
+    } catch { /* orders table may not exist yet */ }
+
+    try {
+      const { rows: bRows } = await pool.query(`
+        SELECT COUNT(*)::int AS total,
+               COALESCE(SUM("totalAmount") FILTER (WHERE status NOT IN ('Cancelled', 'Rejected')), 0)::float AS revenue
+        FROM shelter_bookings
+      `);
+      if (bRows[0]) {
+        totalBookings = bRows[0].total || 0;
+        shelterRevenue = Number(bRows[0].revenue) || 0;
+      }
+      const { rows: sRows } = await pool.query('SELECT COUNT(*)::int AS total FROM shelter_profiles');
+      totalShelters = sRows[0]?.total || 0;
+    } catch { /* shelter tables may not exist yet */ }
 
     // Fetch real recent logs dynamically
     const recentUsers = await prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 3
+      take: 4
     });
     const recentPets = await prisma.pet.findMany({
       include: { owner: true },
       orderBy: { createdAt: 'desc' },
-      take: 3
+      take: 4
     });
 
     const logs = [];
@@ -482,21 +525,24 @@ exports.getSystemAnalytics = async (req, res) => {
       });
     });
 
-    // Sort descending by time
     logs.sort((a, b) => new Date(b.time) - new Date(a.time));
+    const totalRevenueNum = Math.round(storeRevenue + shelterRevenue);
 
     res.status(200).json({
       users: totalUsers,
       pets: totalPets,
-      listings: totalPets,
-      products: 0,
-      orders: 0,
-      revenue: '0 PKR',
-      bookings: 0,
-      pendingOrders: 0,
-      completedOrders: 0,
+      listings: activeListings,
+      products: totalProducts,
+      shelters: totalShelters,
+      orders: totalOrders,
+      revenue: `${totalRevenueNum.toLocaleString()} PKR`,
+      storeRevenue: Math.round(storeRevenue),
+      shelterRevenue: Math.round(shelterRevenue),
+      bookings: totalBookings,
+      pendingOrders,
+      completedOrders,
       notifications: logs.length,
-      logs: logs
+      logs
     });
   } catch (error) {
     res.status(500).json({ message: 'Server analytics error', error: error.message });

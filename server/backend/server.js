@@ -59,6 +59,7 @@ app.use('/api/checkout', require('./routes/checkoutRoutes'));
 app.use('/api/marketplace', require('./routes/marketplaceRoutes'));
 app.use('/api/wishlist', require('./routes/wishlistRoutes'));
 app.use('/api/admin/marketplace', require('./routes/adminMarketplaceRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/shelter', require('./routes/shelterRoutes'));
 app.use('/api/clinics', require('./routes/clinicRoutes'));
 app.use('/api/addresses', require('./routes/addressRoutes'));

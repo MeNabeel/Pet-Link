@@ -139,12 +139,12 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
     const onUpdated = () => fetchBookings(true);
     window.addEventListener('petlink_pets_updated', onUpdated);
 
-    // Live auto-refresh every 15s while tab is visible so meal & pickup road updates appear automatically
+    // Live auto-refresh every 30s while tab is visible (egress-friendly)
     const pollInterval = setInterval(() => {
       if (!document.hidden) {
         fetchBookings(true);
       }
-    }, 15000);
+    }, 30000);
 
     return () => {
       window.removeEventListener('petlink_pets_updated', onUpdated);
@@ -322,7 +322,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
           <div className="spt-list-top-row">
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
               <h4 className="spt-list-title">My Shelter Stays ({bookings.length})</h4>
-              <span className="spt-live-badge" title="Auto-updates every 15 seconds">
+              <span className="spt-live-badge" title="Auto-updates every 30 seconds">
                 <span className="spt-live-dot" />
                 Live
               </span>

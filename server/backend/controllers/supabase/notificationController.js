@@ -40,31 +40,57 @@ const createNotificationInternal = async (userId, title, message, type = 'Genera
   }
 };
 
-// @desc    Get user notifications
+// @desc    Get user notifications (explicit lightweight columns + bounded limit)
 // @route   GET /api/notifications
 // @access  Private
 const getNotifications = async (req, res) => {
   try {
     const userId = extractUserId(req);
-    if (!userId) {
+    if (!userId || !pool) {
       return res.status(200).json({ success: true, notifications: [] });
     }
 
-    if (!pool) {
-      return res.status(200).json({ success: true, notifications: [] });
-    }
-
+    const reqLimit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
     const { rows } = await pool.query(`
-      SELECT * FROM notifications 
-      WHERE "userId"::text = $1::text 
-      ORDER BY "createdAt" DESC 
-      LIMIT 50
-    `, [String(userId)]);
+      SELECT id, title, message, type, "isRead", "createdAt"
+      FROM notifications
+      WHERE "userId"::text = $1::text
+      ORDER BY "createdAt" DESC
+      LIMIT $2
+    `, [String(userId), reqLimit]);
 
     return res.status(200).json({ success: true, notifications: rows || [] });
   } catch (err) {
     console.error('Error retrieving notifications:', err?.message || err);
     return res.status(200).json({ success: true, notifications: [] });
+  }
+};
+
+// @desc    Ultra-lightweight unread notification count for background polling (~40 bytes)
+// @route   GET /api/notifications/unread-count
+// @access  Private
+const getUnreadCount = async (req, res) => {
+  try {
+    const userId = extractUserId(req);
+    if (!userId || !pool) {
+      return res.status(200).json({ success: true, unreadCount: 0, latestCreatedAt: null });
+    }
+
+    const { rows } = await pool.query(`
+      SELECT COUNT(*) FILTER (WHERE "isRead" = false)::int AS "unreadCount",
+             MAX("createdAt") AS "latestCreatedAt"
+      FROM notifications
+      WHERE "userId"::text = $1::text
+    `, [String(userId)]);
+
+    return res.status(200).json({
+      success: true,
+      unreadCount: Number(rows[0]?.unreadCount) || 0,
+      latestCreatedAt: rows[0]?.latestCreatedAt || null
+    });
+  } catch (err) {
+    console.error('Error fetching unread notification count:', err?.message || err);
+    return res.status(200).json({ success: true, unreadCount: 0, latestCreatedAt: null });
   }
 };
 
@@ -143,6 +169,7 @@ const dismissNotification = async (req, res) => {
 
 module.exports = {
   getNotifications,
+  getUnreadCount,
   markNotificationRead,
   markAllRead,
   dismissNotification,

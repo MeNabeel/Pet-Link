@@ -4,6 +4,7 @@ const { URLSearchParams } = require('url');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
 const fetch = require('node-fetch');
+const { clearCache } = require('../utils/responseCache');
 
 dotenv.config();
 
@@ -114,6 +115,7 @@ const decrementInventoryForOrder = async (items) => {
         );
       }
     }
+    clearCache('products');
   } catch (invErr) {
     console.error('[checkoutController] Error decrementing inventory:', invErr.message);
   }

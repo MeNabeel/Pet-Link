@@ -187,18 +187,41 @@ exports.getOrCreateConversation = async (req, res) => {
   }
 };
 
-// @desc    Get messages for a conversation
+// @desc    Get messages for a conversation (supports ?since=<ISO> delta polling & bounded limit)
 // @route   GET /api/chat/messages/:conversationId
 // @access  Public
 exports.getMessages = async (req, res) => {
   try {
     await ensureTablesExist();
     const { conversationId } = req.params;
+    const since = req.query.since ? new Date(req.query.since) : null;
+    const reqLimit = Math.min(100, Math.max(10, parseInt(req.query.limit, 10) || 50));
+
+    if (since && !isNaN(since.getTime())) {
+      const result = await pool.query(
+        `SELECT id, "conversationId", "senderId", text, "createdAt"
+         FROM pet_messages
+         WHERE "conversationId" = $1 AND "createdAt" > $2
+         ORDER BY "createdAt" ASC
+         LIMIT $3`,
+        [conversationId, since.toISOString(), reqLimit]
+      );
+      return res.status(200).json({ success: true, delta: true, messages: result.rows });
+    }
+
     const result = await pool.query(
-      `SELECT * FROM pet_messages WHERE "conversationId" = $1 ORDER BY "createdAt" ASC`,
-      [conversationId]
+      `SELECT id, "conversationId", "senderId", text, "createdAt"
+       FROM (
+         SELECT id, "conversationId", "senderId", text, "createdAt"
+         FROM pet_messages
+         WHERE "conversationId" = $1
+         ORDER BY "createdAt" DESC
+         LIMIT $2
+       ) recent
+       ORDER BY "createdAt" ASC`,
+      [conversationId, reqLimit]
     );
-    return res.status(200).json({ success: true, messages: result.rows });
+    return res.status(200).json({ success: true, delta: false, messages: result.rows });
   } catch (error) {
     console.error('getMessages error:', error);
     return res.status(500).json({ success: false, message: 'Error fetching chat messages', error: error.message });

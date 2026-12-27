@@ -291,7 +291,7 @@ function ShelterProviderContent({ user, onLogout }) {
     }
   }, [user]);
 
-  // Load operational data when overview tab is loaded (+ live auto-polling every 20s)
+  // Load operational data when overview tab is loaded (+ egress-friendly 30s auto-polling)
   useEffect(() => {
     if (!profile) return;
     fetchServices();
@@ -302,28 +302,48 @@ function ShelterProviderContent({ user, onLogout }) {
       if (!document.hidden) {
         fetchBookings();
       }
-    }, 20000);
+    }, 30000);
 
     return () => clearInterval(pollBookings);
   }, [profile, activeMenu]);
 
-  // Live 6s polling for active shelter client conversation
+  const latestChatAtRef = useRef('');
+  useEffect(() => {
+    if (Array.isArray(chatMessages) && chatMessages.length > 0) {
+      latestChatAtRef.current = chatMessages[chatMessages.length - 1]?.createdAt || '';
+    } else {
+      latestChatAtRef.current = '';
+    }
+  }, [chatMessages]);
+
+  // Live 8s delta (?since=) polling for active shelter client conversation (0 rows when idle)
   useEffect(() => {
     if (!activeChatBooking?.id) return;
     const chatPoll = setInterval(async () => {
       if (document.hidden) return;
       try {
-        const res = await fetch(`${API_URL}/api/shelter/messages/${activeChatBooking.id}`);
+        const since = latestChatAtRef.current;
+        const qs = since ? `?since=${encodeURIComponent(since)}` : '?limit=50';
+        const res = await fetch(`${API_URL}/api/shelter/messages/${activeChatBooking.id}${qs}`);
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data)) {
-            setChatMessages(prev => (prev.length !== data.length ? data : prev));
+          if (Array.isArray(data) && data.length > 0) {
+            if (since) {
+              setChatMessages(prev => {
+                const list = Array.isArray(prev) ? prev : [];
+                const seen = new Set(list.map(m => String(m.id || m._id)));
+                const fresh = data.filter(m => !seen.has(String(m.id || m._id)));
+                return fresh.length > 0 ? [...list, ...fresh] : list;
+              });
+            } else {
+              setChatMessages(data);
+            }
           }
         }
       } catch {
         // Ignore transient poll errors
       }
-    }, 6000);
+    }, 8000);
     return () => clearInterval(chatPoll);
   }, [activeChatBooking?.id]);
 

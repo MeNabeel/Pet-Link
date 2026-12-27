@@ -438,6 +438,9 @@ export default function Dashboard({ onLogout }) {
     };
   }, []);
 
+  // Track latest notification timestamp to avoid refetching full list when nothing changed
+  const latestNotifStampRef = useRef('');
+
   // Fetch Notifications from Backend
   const fetchNotifications = () => {
     const userId = user?._id || user?.id;
@@ -448,6 +451,7 @@ export default function Dashboard({ onLogout }) {
       .then(data => {
         if (data.success && Array.isArray(data.notifications)) {
           setNotifications(data.notifications);
+          latestNotifStampRef.current = `${data.notifications.filter(n => !n.isRead).length}:${data.notifications[0]?.createdAt || ''}`;
         } else {
           fetch(`${API_URL}/api/clinics/notifications`, { headers })
             .then(r => r.json())
@@ -465,12 +469,21 @@ export default function Dashboard({ onLogout }) {
     const userId = user?._id || user?.id;
     if (!userId) return;
 
-    // Live auto-refresh notifications every 20s while browser tab is visible
+    // Egress-optimized polling: check tiny ~40-byte unread-count every 45s; fetch full list only on change
     const notifTimer = setInterval(() => {
-      if (!document.hidden) {
-        fetchNotifications();
-      }
-    }, 20000);
+      if (document.hidden) return;
+      const headers = getAuthHeaders(user);
+      fetch(`${API_URL}/api/notifications/unread-count`, { headers })
+        .then(res => (res.ok ? res.json() : null))
+        .then(meta => {
+          if (!meta || !meta.success) return;
+          const nextStamp = `${meta.unreadCount}:${meta.latestCreatedAt || ''}`;
+          if (nextStamp !== latestNotifStampRef.current) {
+            fetchNotifications();
+          }
+        })
+        .catch(() => {});
+    }, 45000);
 
     return () => clearInterval(notifTimer);
   }, [user?._id || user?.id]);

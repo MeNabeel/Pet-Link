@@ -755,7 +755,8 @@ exports.getShelterBookings = async (req, res) => {
     const logsByBooking = new Map();
     if (bookingIds.length > 0) {
       const { rows: careLogs } = await pool.query(
-        `SELECT * FROM shelter_care_logs
+        `SELECT id, "bookingId", category, title, details, "foodItem", "locationNote", mood, photo, "createdAt"
+         FROM shelter_care_logs
          WHERE "bookingId" = ANY($1::uuid[])
          ORDER BY "createdAt" DESC`,
         [bookingIds]
@@ -763,7 +764,9 @@ exports.getShelterBookings = async (req, res) => {
       careLogs.forEach(log => {
         const key = String(log.bookingId);
         if (!logsByBooking.has(key)) logsByBooking.set(key, []);
-        logsByBooking.get(key).push(log);
+        if (logsByBooking.get(key).length < 20) {
+          logsByBooking.get(key).push(log);
+        }
       });
     }
 
@@ -914,7 +917,10 @@ exports.getPublicShelters = async (req, res) => {
     const { city, pickup } = req.query;
 
     let queryText = `
-      SELECT sp.*,
+      SELECT sp.id, sp."userId", sp.name, sp.logo, sp.description, sp.phone, sp.address,
+             sp.city, sp.province, sp."shelterTypes", sp."acceptedSpecies",
+             sp.capacity, sp."occupiedSpaces", sp."providesPickup", sp."pickupFee",
+             sp."pickupFeeType", sp."dailyRate", sp.status, sp."createdAt",
              COALESCE(ROUND(AVG(sr.rating)::numeric, 1), 0)::float AS "averageRating",
              COUNT(sr.id)::int AS "reviewCount"
       FROM shelter_profiles sp
@@ -1182,7 +1188,8 @@ exports.getUserBookings = async (req, res) => {
     const logsByBooking = new Map();
     if (bookingIds.length > 0) {
       const { rows: careLogs } = await pool.query(
-        `SELECT * FROM shelter_care_logs
+        `SELECT id, "bookingId", category, title, details, "foodItem", "locationNote", mood, photo, "createdAt"
+         FROM shelter_care_logs
          WHERE "bookingId" = ANY($1::uuid[])
          ORDER BY "createdAt" DESC`,
         [bookingIds]
@@ -1190,7 +1197,9 @@ exports.getUserBookings = async (req, res) => {
       careLogs.forEach(log => {
         const key = String(log.bookingId);
         if (!logsByBooking.has(key)) logsByBooking.set(key, []);
-        logsByBooking.get(key).push(log);
+        if (logsByBooking.get(key).length < 20) {
+          logsByBooking.get(key).push(log);
+        }
       });
     }
 
@@ -1378,17 +1387,39 @@ exports.respondToReview = async (req, res) => {
   }
 };
 
-// @desc    Get shelter messages
+// @desc    Get shelter messages (supports ?since=<ISO> delta polling & bounded limit)
 // @route   GET /api/shelter/messages/:bookingId
 // @access  Private
 exports.getMessages = async (req, res) => {
   try {
     await ensureShelterTables();
     const { bookingId } = req.params;
+    const since = req.query.since ? new Date(req.query.since) : null;
+    const reqLimit = Math.min(100, Math.max(10, parseInt(req.query.limit, 10) || 50));
+
+    if (since && !isNaN(since.getTime())) {
+      const { rows } = await pool.query(
+        `SELECT id, "bookingId", "senderId", "receiverId", message, "isRead", "createdAt"
+         FROM shelter_messages
+         WHERE "bookingId" = $1 AND "createdAt" > $2
+         ORDER BY "createdAt" ASC
+         LIMIT $3`,
+        [bookingId, since.toISOString(), reqLimit]
+      );
+      return res.status(200).json(rows);
+    }
 
     const { rows } = await pool.query(
-      'SELECT * FROM shelter_messages WHERE "bookingId" = $1 ORDER BY "createdAt" ASC',
-      [bookingId]
+      `SELECT id, "bookingId", "senderId", "receiverId", message, "isRead", "createdAt"
+       FROM (
+         SELECT id, "bookingId", "senderId", "receiverId", message, "isRead", "createdAt"
+         FROM shelter_messages
+         WHERE "bookingId" = $1
+         ORDER BY "createdAt" DESC
+         LIMIT $2
+       ) recent
+       ORDER BY "createdAt" ASC`,
+      [bookingId, reqLimit]
     );
 
     return res.status(200).json(rows);

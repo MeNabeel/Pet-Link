@@ -158,7 +158,13 @@ export default function PetChat({
     return () => document.removeEventListener('click', handleGlobalClick);
   }, []);
 
-  // 3. FETCH USER CONVERSATIONS INBOX (+ live 15s background polling while tab visible)
+  // Track latest message timestamp for delta (?since=) polling
+  const latestMsgAtRef = useRef('');
+  useEffect(() => {
+    latestMsgAtRef.current = messages.length > 0 ? (messages[messages.length - 1]?.createdAt || '') : '';
+  }, [messages]);
+
+  // 3. FETCH USER CONVERSATIONS INBOX (+ egress-friendly 30s background polling while tab visible)
   useEffect(() => {
     if (!userId) return;
     const loadInbox = () => {
@@ -175,29 +181,33 @@ export default function PetChat({
     loadInbox();
     const inboxPoll = setInterval(() => {
       if (!document.hidden) loadInbox();
-    }, 15000);
+    }, 30000);
     return () => clearInterval(inboxPoll);
   }, [userId, conversation?.id]);
 
-  // Live 5s message polling for the currently open conversation (when tab is visible)
+  // Live 6s delta (?since=) polling for the currently open conversation (0 rows transferred when idle)
   useEffect(() => {
     if (!conversation?.id) return;
     const msgPoll = setInterval(() => {
       if (document.hidden) return;
-      fetch(`${API_URL}/api/chat/messages/${conversation.id}`)
+      const since = latestMsgAtRef.current;
+      const qs = since ? `?since=${encodeURIComponent(since)}` : '?limit=50';
+      fetch(`${API_URL}/api/chat/messages/${conversation.id}${qs}`)
         .then(res => res.json())
         .then(data => {
-          if (Array.isArray(data.messages)) {
+          if (!Array.isArray(data.messages) || data.messages.length === 0) return;
+          if (data.delta) {
             setMessages(prev => {
-              if (prev.length !== data.messages.length || prev[prev.length - 1]?.id !== data.messages[data.messages.length - 1]?.id) {
-                return data.messages;
-              }
-              return prev;
+              const existingIds = new Set(prev.map(m => String(m.id)));
+              const incoming = data.messages.filter(m => !existingIds.has(String(m.id)));
+              return incoming.length > 0 ? [...prev, ...incoming] : prev;
             });
+          } else {
+            setMessages(data.messages);
           }
         })
         .catch(() => {});
-    }, 5000);
+    }, 6000);
     return () => clearInterval(msgPoll);
   }, [conversation?.id]);
 

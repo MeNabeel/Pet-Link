@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/Skeleton';
 import AdminPagination from '../components/AdminPagination';
+import UserAvatar from '../components/UserAvatar';
 import { getAuthHeaders } from '../utils/authHeaders';
 import { toast } from '../utils/toast';
 import './AdminConsole.css';
@@ -262,14 +263,12 @@ export default function AdminUsersManager({ user }) {
                   <tr key={u._id}>
                     <td>
                       <div className="admin-user-cell">
-                        <img
-                          src={u.profilePic || '/logo/logo.jpeg'}
+                        <UserAvatar
+                          src={u.profilePic}
+                          name={u.name}
                           alt={u.name || 'User'}
                           className="admin-avatar-img"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = '/logo/logo.jpeg';
-                          }}
+                          fontSize="12px"
                         />
                         <div style={{ minWidth: 0 }}>
                           <span className="user-table-name">{u.name} {isSelf && <span style={{ fontSize: '10px', color: '#0066CC' }}>(You)</span>}</span>

@@ -24,6 +24,7 @@ import {
 } from './AdminModules';
 import { getAuthHeaders } from '../utils/authHeaders';
 import { toast } from '../utils/toast';
+import UserAvatar from '../components/UserAvatar';
 import './Dashboard.css';
 import './AdminConsole.css';
 import {
@@ -359,7 +360,7 @@ export default function AdminDashboard({ user, onLogout }) {
               }}
               aria-label="Administrator profile menu"
             >
-              <img src={user?.profilePic || '/logo/logo.jpeg'} alt="Admin" className="dash-user-avatar" />
+              <UserAvatar src={user?.profilePic} name={user?.name || 'Admin'} alt="Admin" className="dash-user-avatar" fontSize="12px" />
               <div className="dash-user-meta">
                 <span className="dash-user-name">{user?.name || 'Admin'}</span>
                 <span className="dash-user-role" style={{ color: '#B45309' }}>ADMIN</span>

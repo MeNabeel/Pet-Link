@@ -17,6 +17,7 @@ import { CloudShader } from '../components/ui/cloud-shader';
 import { GlowingEffect } from '../components/ui/glowing-effect';
 import { getUserActivities, formatRelativeTime } from '../utils/activityTracker';
 import RotatingBentoCard from '../components/RotatingBentoCard';
+import UserAvatar from '../components/UserAvatar';
 import './Dashboard.css';
 import Profile from './Profile';
 import AccountSettings from './AccountSettings';
@@ -980,10 +981,12 @@ export default function Dashboard({ onLogout }) {
               aria-haspopup="true"
               aria-expanded={isProfileDropdownOpen}
             >
-              <img
-                src={user.profilePic || "/logo/logo.jpeg"}
+              <UserAvatar
+                src={user.profilePic}
+                name={user.name}
                 alt="Avatar"
                 className="dash-user-avatar"
+                fontSize="12px"
               />
               <div className="dash-user-meta">
                 <span className="dash-user-name">{user.name}</span>

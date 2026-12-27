@@ -9,6 +9,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton';
 import PetImage from '../components/PetImage';
 import { uploadFileToCloudinary } from '../utils/uploadMedia';
+import UserAvatar from '../components/UserAvatar';
 import './Profile.css';
 
 export default function Profile({ 
@@ -323,10 +324,12 @@ export default function Profile({
           {/* Left Section: Avatar, Name, Verified Badge, Username, Bio */}
           <div className="profile-header-left">
             <div className="profile-avatar-container">
-              <img 
-                src={user.profilePic || "/logo/logo.jpeg"} 
-                alt={user.name} 
-                className="profile-avatar-img" 
+              <UserAvatar
+                src={user.profilePic}
+                name={user.name}
+                alt={user.name}
+                className="profile-avatar-img"
+                fontSize="26px"
               />
               <button 
                 type="button" 

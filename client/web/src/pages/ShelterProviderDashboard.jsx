@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import { toast } from '../utils/toast';
+import UserAvatar from '../components/UserAvatar';
 import './ShelterProviderDashboard.css';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -1225,10 +1226,12 @@ function ShelterProviderContent({ user, onLogout }) {
                 setIsNotifDropdownOpen(false);
               }} 
             >
-              <img 
-                src={profile?.logo || user?.profilePic || "/logo/logo.jpeg"} 
-                alt="Avatar" 
+              <UserAvatar
+                src={profile?.logo || user?.profilePic}
+                name={profile?.name || user?.name || 'Shelter'}
+                alt="Avatar"
                 className="dash-user-avatar"
+                fontSize="12px"
               />
               <div className="dash-user-meta">
                 <span className="dash-user-name">{user?.name || profile?.name || 'Shelter Owner'}</span>

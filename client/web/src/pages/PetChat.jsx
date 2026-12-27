@@ -7,6 +7,7 @@ import {
   ChevronRight, Archive, Trash2, CheckCheck
 } from 'lucide-react';
 import './PetChat.css';
+import UserAvatar from '../components/UserAvatar';
 
 /**
  * Formats time for individual message timestamps (e.g. 8:24 PM)
@@ -565,14 +566,12 @@ export default function PetChat({
                   >
                     {/* OWNER AVATAR WITH ONLINE/OFFLINE DOT */}
                     <div className="conv-avatar-wrapper">
-                      <img
-                        src={partner.profilePic || partner.avatar || '/logo/logo.jpeg'}
+                      <UserAvatar
+                        src={partner.profilePic || partner.avatar}
+                        name={partnerName}
                         alt={partnerName}
                         className="conv-owner-avatar"
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = '/logo/logo.jpeg';
-                        }}
+                        fontSize="13px"
                       />
                       <span
                         className={`conv-status-dot ${online ? 'online' : 'offline'}`}
@@ -874,14 +873,12 @@ export default function PetChat({
 
                       <div className={`chat-message-row ${isUser ? 'outgoing' : 'incoming'}`}>
                         {!isUser && (
-                          <img
-                            src={activeOwner?.profilePic || activeOwner?.avatar || '/logo/logo.jpeg'}
+                          <UserAvatar
+                            src={activeOwner?.profilePic || activeOwner?.avatar}
+                            name={ownerName}
                             alt={ownerName}
                             className="message-sender-avatar"
-                            onError={(e) => {
-                              e.target.onerror = null;
-                              e.target.src = '/logo/logo.jpeg';
-                            }}
+                            fontSize="11px"
                           />
                         )}
 

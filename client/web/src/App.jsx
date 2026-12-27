@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import Splash from './pages/Splash';
+import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
@@ -10,7 +10,8 @@ import ToastContainer from './components/ToastContainer';
 import { safeSetUserStorage } from './utils/storage';
 
 function App() {
-  const [screen, setScreen] = useState('splash');
+  const [screen, setScreen] = useState('landing');
+  const [signupInitialRole, setSignupInitialRole] = useState('user');
   const [user, setUser] = useState(null);
 
   // Auto-restore session from LocalStorage
@@ -36,28 +37,40 @@ function App() {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
     setUser(null);
-    setScreen('login');
+    setScreen('landing');
   };
 
   return (
     <div className="App">
       <ToastContainer />
       <UserCursor user={user} />
-      {screen === 'splash' && (
-        <Splash onProceed={() => setScreen('login')} />
+      {screen === 'landing' && (
+        <LandingPage
+          onNavigateToLogin={() => setScreen('login')}
+          onNavigateToSignup={(role = 'user') => {
+            setSignupInitialRole(role);
+            setScreen('signup');
+          }}
+        />
       )}
       
       {screen === 'login' && (
         <Login 
-          onNavigateToSignup={() => setScreen('signup')} 
+          onNavigateToSignup={() => {
+            setSignupInitialRole('user');
+            setScreen('signup');
+          }}
           onNavigateToForgot={() => setScreen('forgot')}
+          onBackToHome={() => setScreen('landing')}
           onLoginSuccess={handleLoginSuccess}
         />
       )}
       
       {screen === 'signup' && (
         <Signup 
-          onNavigateToLogin={() => setScreen('login')} 
+          initialRole={signupInitialRole}
+          onNavigateToLogin={() => setScreen('login')}
+          onBackToHome={() => setScreen('landing')}
           onSignupSuccess={handleLoginSuccess}
         />
       )}

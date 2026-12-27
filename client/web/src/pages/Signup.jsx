@@ -1,15 +1,15 @@
 import API_URL from '@/config';
 import React, { useState } from 'react';
-import { Mail, Lock, User, Phone, MapPin, Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Mail, Lock, User, Phone, MapPin, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
 import './Signup.css';
 
-export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
+export default function Signup({ initialRole = 'user', onNavigateToLogin, onBackToHome, onSignupSuccess }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [role, setRole] = useState('user');
+  const [role, setRole] = useState(initialRole || 'user');
   const [password, setPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -101,6 +101,27 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
       {/* Right Panel form */}
       <div className="signup-right-panel">
         <div className="signup-card fade-in">
+          {onBackToHome && (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                border: 'none',
+                background: 'transparent',
+                color: '#0066CC',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                padding: '0 0 10px 0'
+              }}
+            >
+              <ArrowLeft size={14} />
+              <span>Back to Home</span>
+            </button>
+          )}
           <h2 className="signup-title-h2">Register</h2>
           <p className="signup-desc">Create your centralized PetLink account</p>
 

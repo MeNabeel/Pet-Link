@@ -451,11 +451,12 @@ exports.getSystemAnalytics = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Admin access only' });
     }
 
-    const [totalUsers, totalPets, activeListings, totalProducts] = await Promise.all([
+    const [totalUsers, totalPets, activeListings, totalProducts, inShelterPets] = await Promise.all([
       prisma.user.count({}),
       prisma.pet.count({}),
       prisma.pet.count({ where: { activeStatus: { in: ['FOR_SALE', 'FOR_ADOPTION'] } } }),
-      prisma.product.count({}).catch(() => 0)
+      prisma.product.count({}).catch(() => 0),
+      prisma.pet.count({ where: { activeStatus: 'IN_SHELTER' } }).catch(() => 0)
     ]);
 
     let totalOrders = 0;
@@ -496,34 +497,121 @@ exports.getSystemAnalytics = async (req, res) => {
       totalShelters = sRows[0]?.total || 0;
     } catch { /* shelter tables may not exist yet */ }
 
-    // Fetch real recent logs dynamically
-    const recentUsers = await prisma.user.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 4
-    });
-    const recentPets = await prisma.pet.findMany({
-      include: { owner: true },
-      orderBy: { createdAt: 'desc' },
-      take: 4
-    });
+    // Build dynamic last-6-months buckets (YYYY-MM) from real database timestamps
+    const monthBuckets = [];
+    const nowDate = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-US', { month: 'short' });
+      monthBuckets.push({ key, month: label, users: 0, pets: 0, StoreSales: 0, ShelterBookings: 0 });
+    }
+    const bucketMap = new Map(monthBuckets.map(b => [b.key, b]));
+    const sixMonthsAgoIso = new Date(nowDate.getFullYear(), nowDate.getMonth() - 5, 1).toISOString();
+
+    try {
+      const { rows: uMonthly } = await pool.query(
+        `SELECT TO_CHAR(DATE_TRUNC('month', "createdAt"), 'YYYY-MM') AS ym, COUNT(*)::int AS cnt
+         FROM users WHERE "createdAt" >= $1 GROUP BY 1`,
+        [sixMonthsAgoIso]
+      );
+      uMonthly.forEach(r => {
+        if (bucketMap.has(r.ym)) bucketMap.get(r.ym).users = Number(r.cnt) || 0;
+      });
+    } catch { /* fallback 0 */ }
+
+    try {
+      const { rows: pMonthly } = await pool.query(
+        `SELECT TO_CHAR(DATE_TRUNC('month', "createdAt"), 'YYYY-MM') AS ym, COUNT(*)::int AS cnt
+         FROM pets WHERE "createdAt" >= $1 GROUP BY 1`,
+        [sixMonthsAgoIso]
+      );
+      pMonthly.forEach(r => {
+        if (bucketMap.has(r.ym)) bucketMap.get(r.ym).pets = Number(r.cnt) || 0;
+      });
+    } catch { /* fallback 0 */ }
+
+    try {
+      const { rows: oMonthly } = await pool.query(
+        `SELECT TO_CHAR(DATE_TRUNC('month', "createdAt"), 'YYYY-MM') AS ym,
+                COALESCE(SUM(amount) FILTER (WHERE LOWER(status) NOT IN ('cancelled')), 0)::float AS rev
+         FROM orders WHERE "createdAt" >= $1 GROUP BY 1`,
+        [sixMonthsAgoIso]
+      );
+      oMonthly.forEach(r => {
+        if (bucketMap.has(r.ym)) bucketMap.get(r.ym).StoreSales = Math.round(Number(r.rev) || 0);
+      });
+    } catch { /* fallback 0 */ }
+
+    try {
+      const { rows: bMonthly } = await pool.query(
+        `SELECT TO_CHAR(DATE_TRUNC('month', "createdAt"), 'YYYY-MM') AS ym,
+                COALESCE(SUM("totalAmount") FILTER (WHERE status NOT IN ('Cancelled', 'Rejected')), 0)::float AS rev
+         FROM shelter_bookings WHERE "createdAt" >= $1 GROUP BY 1`,
+        [sixMonthsAgoIso]
+      );
+      bMonthly.forEach(r => {
+        if (bucketMap.has(r.ym)) bucketMap.get(r.ym).ShelterBookings = Math.round(Number(r.rev) || 0);
+      });
+    } catch { /* fallback 0 */ }
+
+    const growthSeries = monthBuckets.map(({ month, users, pets }) => ({ month, users, pets }));
+    const revenueSeries = monthBuckets.map(({ month, StoreSales, ShelterBookings }) => ({ month, StoreSales, ShelterBookings }));
+
+    // Fetch real recent logs dynamically across users, pets, bookings, and orders
+    const [recentUsers, recentPets] = await Promise.all([
+      prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 4 }),
+      prisma.pet.findMany({ include: { owner: true }, orderBy: { createdAt: 'desc' }, take: 4 })
+    ]);
 
     const logs = [];
     recentUsers.forEach(u => {
       logs.push({
         type: 'user',
-        message: `New User account registered: ${u.name} (${u.role.replace('_', ' ')})`,
+        message: `New account registered: ${u.name} (${(u.role || 'user').replace('_', ' ')})`,
         time: u.createdAt
       });
     });
-    
+
     recentPets.forEach(p => {
       const ownerName = p.owner ? p.owner.name : 'Unknown';
       logs.push({
         type: 'pet',
-        message: `New Pet companion posted: "${p.name}" (${p.breed || p.species}) by ${ownerName}`,
+        message: `Pet profile added: "${p.name}" (${p.breed || p.species}) by ${ownerName}`,
         time: p.createdAt
       });
     });
+
+    try {
+      const { rows: recentBookings } = await pool.query(`
+        SELECT b."createdAt", b.status, b."totalAmount", p.name AS "petName", s.name AS "shelterName"
+        FROM shelter_bookings b
+        LEFT JOIN pets p ON b."petId" = p.id
+        LEFT JOIN shelter_profiles s ON b."shelterId" = s.id
+        ORDER BY b."createdAt" DESC LIMIT 3
+      `);
+      recentBookings.forEach(b => {
+        logs.push({
+          type: 'shelter',
+          message: `Shelter booking (${b.status}): ${b.petName || 'Pet'} at ${b.shelterName || 'Shelter'} (${Number(b.totalAmount || 0).toLocaleString()} PKR)`,
+          time: b.createdAt
+        });
+      });
+    } catch { /* ignore */ }
+
+    try {
+      const { rows: recentOrders } = await pool.query(`
+        SELECT "createdAt", status, amount, "customerName"
+        FROM orders ORDER BY "createdAt" DESC LIMIT 3
+      `);
+      recentOrders.forEach(o => {
+        logs.push({
+          type: 'order',
+          message: `Store order (${o.status}): ${o.customerName || 'Customer'} • ${Number(o.amount || 0).toLocaleString()} PKR`,
+          time: o.createdAt
+        });
+      });
+    } catch { /* ignore */ }
 
     logs.sort((a, b) => new Date(b.time) - new Date(a.time));
     const totalRevenueNum = Math.round(storeRevenue + shelterRevenue);
@@ -531,18 +619,22 @@ exports.getSystemAnalytics = async (req, res) => {
     res.status(200).json({
       users: totalUsers,
       pets: totalPets,
+      inShelterPets,
       listings: activeListings,
       products: totalProducts,
       shelters: totalShelters,
       orders: totalOrders,
       revenue: `${totalRevenueNum.toLocaleString()} PKR`,
+      totalRevenueNum,
       storeRevenue: Math.round(storeRevenue),
       shelterRevenue: Math.round(shelterRevenue),
       bookings: totalBookings,
       pendingOrders,
       completedOrders,
       notifications: logs.length,
-      logs
+      growthSeries,
+      revenueSeries,
+      logs: logs.slice(0, 10)
     });
   } catch (error) {
     res.status(500).json({ message: 'Server analytics error', error: error.message });

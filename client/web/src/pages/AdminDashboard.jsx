@@ -1,13 +1,13 @@
 import API_URL from '@/config';
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
+  BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import {
   Users, PawPrint, HeartHandshake, FileText, ShoppingBag, FolderOpen,
-  CreditCard, Bell, BellOff, LogOut, Search, TrendingUp, DollarSign, Calendar,
-  Activity, Sliders, CheckCircle, PackageOpen, LayoutDashboard, PlusCircle,
-  AlertCircle, ShieldCheck, Menu, X, ChevronDown, ChevronRight, RefreshCw
+  CreditCard, Bell, BellOff, LogOut, Search, Calendar,
+  Sliders, PackageOpen, LayoutDashboard,
+  ShieldCheck, Menu, X, ChevronDown, ChevronRight, RefreshCw
 } from 'lucide-react';
 import AdminUsersManager from './AdminUsersManager';
 import AdminCategoryManager from './AdminCategoryManager';
@@ -32,24 +32,6 @@ import {
   AlertDialogCancel, AlertDialogAction
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/Skeleton';
-
-const userChartData = [
-  { month: 'Jan', buyers: 45, sellers: 12 },
-  { month: 'Feb', buyers: 85, sellers: 28 },
-  { month: 'Mar', buyers: 150, sellers: 46 },
-  { month: 'Apr', buyers: 220, sellers: 68 },
-  { month: 'May', buyers: 310, sellers: 92 },
-  { month: 'Jun', buyers: 420, sellers: 135 }
-];
-
-const revenueChartData = [
-  { month: 'Jan', StoreSales: 8000, ShelterBookings: 2500 },
-  { month: 'Feb', StoreSales: 15000, ShelterBookings: 4500 },
-  { month: 'Mar', StoreSales: 24000, ShelterBookings: 8000 },
-  { month: 'Apr', StoreSales: 35000, ShelterBookings: 12000 },
-  { month: 'May', StoreSales: 52000, ShelterBookings: 17500 },
-  { month: 'Jun', StoreSales: 73000, ShelterBookings: 24000 }
-];
 
 const ADMIN_NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -87,14 +69,21 @@ export default function AdminDashboard({ user, onLogout }) {
   const [stats, setStats] = useState({
     users: 0,
     pets: 0,
+    inShelterPets: 0,
     listings: 0,
     products: 0,
+    shelters: 0,
     orders: 0,
     revenue: '0 PKR',
+    totalRevenueNum: 0,
+    storeRevenue: 0,
+    shelterRevenue: 0,
     bookings: 0,
     pendingOrders: 0,
     completedOrders: 0,
     notifications: 0,
+    growthSeries: [],
+    revenueSeries: [],
     logs: []
   });
 
@@ -454,221 +443,229 @@ export default function AdminDashboard({ user, onLogout }) {
         <main className="dash-content">
           {activeTab === 'dashboard' && (
             <div className="admin-overview-pane fade-in">
-              <div className="admin-hero-bar">
-                <div>
-                  <h2 className="admin-hero-title">Administrator Overview Panel</h2>
-                  <p className="admin-hero-sub">Real-time platform metrics, operations shortcuts, and live activity across PetLink.</p>
-                </div>
-                <div className="admin-summary-pills">
-                  <span className="admin-role-chip">Live Database Sync</span>
-                  <button type="button" className="admin-outline-btn" onClick={fetchAnalytics}>
-                    <RefreshCw size={13} />
-                    <span>Refresh Stats</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 8 Clickable KPI Metric Cards */}
+              {/* Sleek Unified Executive Metrics Ribbon (replaces 8 clunky cards & Quick Launchers) */}
               {loading ? (
-                <div className="admin-kpi-grid">
-                  {Array.from({ length: 8 }).map((_, idx) => (
-                    <div key={idx} className="admin-kpi-card" style={{ cursor: 'default' }}>
-                      <Skeleton width="40px" height="40px" style={{ borderRadius: '11px', flexShrink: 0 }} />
-                      <div style={{ flex: 1 }}>
-                        <Skeleton width="80px" height="11px" style={{ marginBottom: '6px' }} />
-                        <Skeleton width="55px" height="18px" />
-                      </div>
+                <div className="admin-metrics-ribbon" style={{ padding: '16px', gap: '14px' }}>
+                  {Array.from({ length: 5 }).map((_, idx) => (
+                    <div key={idx}>
+                      <Skeleton width="75px" height="11px" style={{ marginBottom: '8px' }} />
+                      <Skeleton width="90px" height="22px" style={{ marginBottom: '6px' }} />
+                      <Skeleton width="105px" height="11px" />
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="admin-kpi-grid">
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('users')}>
-                    <div className="admin-kpi-icon" style={{ color: 'var(--color-primary)', backgroundColor: 'rgba(0, 102, 204, 0.08)' }}>
-                      <Users size={20} />
+                <div className="admin-metrics-ribbon">
+                  <button type="button" className="admin-ribbon-cell" onClick={() => setActiveTab('payments')}>
+                    <div className="admin-ribbon-top">
+                      <span className="admin-ribbon-label">Total Revenue</span>
+                      <span className="admin-ribbon-dot" style={{ backgroundColor: '#16A34A' }} />
                     </div>
-                    <div>
-                      <div className="admin-kpi-label">Total Users</div>
-                      <div className="admin-kpi-val">{stats.users}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#16A34A' }}><TrendingUp size={10} /> Live DB</span>
-                    </div>
-                  </button>
-
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('pets')}>
-                    <div className="admin-kpi-icon" style={{ color: '#EAB308', backgroundColor: 'rgba(234, 179, 8, 0.12)' }}>
-                      <PawPrint size={20} />
-                    </div>
-                    <div>
-                      <div className="admin-kpi-label">Total Pets</div>
-                      <div className="admin-kpi-val">{stats.pets}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#16A34A' }}><TrendingUp size={10} /> Registered</span>
+                    <div className="admin-ribbon-value" style={{ color: '#0066CC' }}>{stats.revenue}</div>
+                    <div className="admin-ribbon-sub">
+                      Store {Number(stats.storeRevenue || 0).toLocaleString()} • Shelter {Number(stats.shelterRevenue || 0).toLocaleString()}
                     </div>
                   </button>
 
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('marketplace')}>
-                    <div className="admin-kpi-icon" style={{ color: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.1)' }}>
-                      <HeartHandshake size={20} />
+                  <button type="button" className="admin-ribbon-cell" onClick={() => setActiveTab('users')}>
+                    <div className="admin-ribbon-top">
+                      <span className="admin-ribbon-label">Total Users</span>
+                      <span className="admin-ribbon-dot" style={{ backgroundColor: '#0066CC' }} />
                     </div>
-                    <div>
-                      <div className="admin-kpi-label">Marketplace</div>
-                      <div className="admin-kpi-val">{stats.listings}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#64748B' }}>Active listings</span>
+                    <div className="admin-ribbon-value">{stats.users}</div>
+                    <div className="admin-ribbon-sub">Verified PetLink accounts</div>
+                  </button>
+
+                  <button type="button" className="admin-ribbon-cell" onClick={() => setActiveTab('pets')}>
+                    <div className="admin-ribbon-top">
+                      <span className="admin-ribbon-label">Pets & Listings</span>
+                      <span className="admin-ribbon-dot" style={{ backgroundColor: '#EAB308' }} />
+                    </div>
+                    <div className="admin-ribbon-value">{stats.pets}</div>
+                    <div className="admin-ribbon-sub">
+                      {stats.listings} Marketplace • {stats.inShelterPets || 0} In Shelter
                     </div>
                   </button>
 
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('products')}>
-                    <div className="admin-kpi-icon" style={{ color: '#EC4899', backgroundColor: 'rgba(236, 72, 153, 0.1)' }}>
-                      <ShoppingBag size={20} />
+                  <button type="button" className="admin-ribbon-cell" onClick={() => setActiveTab('shelter')}>
+                    <div className="admin-ribbon-top">
+                      <span className="admin-ribbon-label">Shelter Stays</span>
+                      <span className="admin-ribbon-dot" style={{ backgroundColor: '#D97706' }} />
                     </div>
-                    <div>
-                      <div className="admin-kpi-label">Store Products</div>
-                      <div className="admin-kpi-val">{stats.products}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#64748B' }}>Catalog items</span>
-                    </div>
+                    <div className="admin-ribbon-value">{stats.bookings}</div>
+                    <div className="admin-ribbon-sub">{stats.shelters || 0} registered shelters</div>
                   </button>
 
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('payments')}>
-                    <div className="admin-kpi-icon" style={{ color: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.1)' }}>
-                      <DollarSign size={20} />
+                  <button type="button" className="admin-ribbon-cell" onClick={() => setActiveTab('orders')}>
+                    <div className="admin-ribbon-top">
+                      <span className="admin-ribbon-label">Store Orders</span>
+                      <span className="admin-ribbon-dot" style={{ backgroundColor: stats.pendingOrders > 0 ? '#EF4444' : '#16A34A' }} />
                     </div>
-                    <div>
-                      <div className="admin-kpi-label">Total Revenue</div>
-                      <div className="admin-kpi-val" style={{ fontSize: '16px' }}>{stats.revenue}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#16A34A' }}>Store + Shelter</span>
-                    </div>
-                  </button>
-
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('shelter')}>
-                    <div className="admin-kpi-icon" style={{ color: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.1)' }}>
-                      <Calendar size={20} />
-                    </div>
-                    <div>
-                      <div className="admin-kpi-label">Shelter Bookings</div>
-                      <div className="admin-kpi-val">{stats.bookings}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#64748B' }}>{stats.shelters || 0} shelters</span>
-                    </div>
-                  </button>
-
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('orders')}>
-                    <div className="admin-kpi-icon" style={{ color: '#EF4444', backgroundColor: 'rgba(239, 68, 68, 0.1)' }}>
-                      <Activity size={20} />
-                    </div>
-                    <div>
-                      <div className="admin-kpi-label">Pending Orders</div>
-                      <div className="admin-kpi-val">{stats.pendingOrders}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#EF4444' }}><AlertCircle size={10} /> Needs fulfillment</span>
-                    </div>
-                  </button>
-
-                  <button type="button" className="admin-kpi-card" onClick={() => setActiveTab('orders')}>
-                    <div className="admin-kpi-icon" style={{ color: '#059669', backgroundColor: 'rgba(5, 150, 105, 0.1)' }}>
-                      <CheckCircle size={20} />
-                    </div>
-                    <div>
-                      <div className="admin-kpi-label">Completed Orders</div>
-                      <div className="admin-kpi-val">{stats.completedOrders}</div>
-                      <span className="admin-kpi-meta" style={{ color: '#059669' }}>Paid / Dispatched</span>
+                    <div className="admin-ribbon-value">{stats.orders}</div>
+                    <div className="admin-ribbon-sub">
+                      {stats.pendingOrders} pending • {stats.completedOrders} completed • {stats.products} products
                     </div>
                   </button>
                 </div>
               )}
 
-              {/* Working Quick Launchers */}
-              <div className="admin-launchers-card">
-                <h3 className="admin-launchers-title">
-                  <Sliders size={15} color="var(--color-primary)" />
-                  <span>Operations Quick Launchers</span>
-                </h3>
-                <div className="admin-launchers-row">
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('users')}>
-                    <Users size={14} color="#0066CC" /> Verify Accounts
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('products')}>
-                    <PlusCircle size={14} color="#0066CC" /> Manage Products
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('categories')}>
-                    <FolderOpen size={14} color="#0066CC" /> Manage Categories
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('orders')}>
-                    <PackageOpen size={14} color="#0066CC" /> Orders Queue
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('shelter')}>
-                    <Calendar size={14} color="#0066CC" /> Review Shelters
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('notifications')}>
-                    <Bell size={14} color="#0066CC" /> Send Broadcast
-                  </button>
-                  <button type="button" className="admin-launcher-btn" onClick={() => setActiveTab('reports')}>
-                    <FileText size={14} color="#0066CC" /> Export Reports
-                  </button>
-                </div>
-              </div>
-
-              {/* Analytics Charts */}
+              {/* Real Dynamic 6-Month Analytics Charts */}
               <div className="admin-charts-grid">
                 <div className="admin-panel-card">
-                  <h4 className="admin-panel-title">Monthly Users & Activity Telemetry</h4>
-                  <div style={{ height: '200px', width: '100%' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={userChartData} margin={{ top: 5, right: 16, left: -12, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
-                        <XAxis dataKey="month" tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: 'var(--color-muted)', fontWeight: '600' }} />
-                        <YAxis tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: 'var(--color-muted)', fontWeight: '600' }} />
-                        <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid var(--color-border)', fontSize: '12px', fontWeight: '700' }} />
-                        <Legend wrapperStyle={{ fontSize: '11px', fontWeight: '700', paddingTop: '6px' }} />
-                        <Line type="monotone" dataKey="buyers" name="Pet Parents" stroke="#0066CC" strokeWidth={2.5} dot={{ r: 3.5 }} />
-                        <Line type="monotone" dataKey="sellers" name="Providers" stroke="#2ECC71" strokeWidth={2.5} dot={{ r: 3.5 }} />
-                      </LineChart>
-                    </ResponsiveContainer>
+                  <h4 className="admin-panel-title">
+                    <span>Platform Growth (Last 6 Months)</span>
+                    <span className="admin-role-chip" style={{ background: '#EFF6FF', color: '#0066CC' }}>Live DB</span>
+                  </h4>
+                  <div style={{ height: '215px', width: '100%' }}>
+                    {loading ? (
+                      <Skeleton width="100%" height="205px" style={{ borderRadius: '10px' }} />
+                    ) : (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={stats.growthSeries || []} margin={{ top: 8, right: 14, left: -16, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="adminUsersGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#0066CC" stopOpacity={0.25} />
+                              <stop offset="95%" stopColor="#0066CC" stopOpacity={0.02} />
+                            </linearGradient>
+                            <linearGradient id="adminPetsGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#16A34A" stopOpacity={0.22} />
+                              <stop offset="95%" stopColor="#16A34A" stopOpacity={0.02} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                          <XAxis dataKey="month" tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: '#64748B', fontWeight: '600' }} />
+                          <YAxis allowDecimals={false} tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: '#64748B', fontWeight: '600' }} />
+                          <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: '12px', fontWeight: '700' }} />
+                          <Legend wrapperStyle={{ fontSize: '11px', fontWeight: '700', paddingTop: '6px' }} />
+                          <Area type="monotone" dataKey="users" name="New Users" stroke="#0066CC" strokeWidth={2.5} fill="url(#adminUsersGrad)" />
+                          <Area type="monotone" dataKey="pets" name="Registered Pets" stroke="#16A34A" strokeWidth={2.5} fill="url(#adminPetsGrad)" />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    )}
                   </div>
                 </div>
 
                 <div className="admin-panel-card">
-                  <h4 className="admin-panel-title">Revenue & Sales Analytics (PKR)</h4>
-                  <div style={{ height: '200px', width: '100%' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={revenueChartData} margin={{ top: 5, right: 16, left: -4, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
-                        <XAxis dataKey="month" tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: 'var(--color-muted)', fontWeight: '600' }} />
-                        <YAxis tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: 'var(--color-muted)', fontWeight: '600' }} />
-                        <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid var(--color-border)', fontSize: '12px', fontWeight: '700' }} formatter={(value) => `${value.toLocaleString()} PKR`} />
-                        <Legend wrapperStyle={{ fontSize: '11px', fontWeight: '700', paddingTop: '6px' }} />
-                        <Bar dataKey="StoreSales" name="Store Sales" fill="#EA580C" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="ShelterBookings" name="Shelter Bookings" fill="#0066CC" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
+                  <h4 className="admin-panel-title">
+                    <span>Revenue Telemetry (Last 6 Months, PKR)</span>
+                    <span className="admin-role-chip" style={{ background: '#F0FDF4', color: '#15803D' }}>Real Revenue</span>
+                  </h4>
+                  <div style={{ height: '215px', width: '100%' }}>
+                    {loading ? (
+                      <Skeleton width="100%" height="205px" style={{ borderRadius: '10px' }} />
+                    ) : (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={stats.revenueSeries || []} margin={{ top: 8, right: 14, left: -4, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                          <XAxis dataKey="month" tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: '#64748B', fontWeight: '600' }} />
+                          <YAxis tickLine={false} axisLine={false} style={{ fontSize: '11px', fill: '#64748B', fontWeight: '600' }} />
+                          <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: '12px', fontWeight: '700' }} formatter={(value) => `${Number(value || 0).toLocaleString()} PKR`} />
+                          <Legend wrapperStyle={{ fontSize: '11px', fontWeight: '700', paddingTop: '6px' }} />
+                          <Bar dataKey="StoreSales" name="Store Sales" fill="#EA580C" radius={[5, 5, 0, 0]} maxBarSize={32} />
+                          <Bar dataKey="ShelterBookings" name="Shelter Bookings" fill="#0066CC" radius={[5, 5, 0, 0]} maxBarSize={32} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Recent Live Platform Events */}
-              <div className="admin-panel-card">
-                <h4 className="admin-panel-title">
-                  <span>Live Platform Events Log</span>
-                  <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Latest database activity</span>
-                </h4>
-                <div className="admin-events-list">
-                  {stats.logs && stats.logs.length > 0 ? (
-                    stats.logs.map((log, idx) => (
-                      <div key={idx} className="admin-event-row">
-                        <span style={{ color: '#0F172A', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                          {log.type === 'user' ? (
-                            <ShieldCheck size={14} color="#16A34A" />
-                          ) : (
-                            <PawPrint size={14} color="#EAB308" />
-                          )}
-                          <span>{log.message}</span>
-                        </span>
-                        <span style={{ color: '#64748B', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                          {log.time ? new Date(log.time).toLocaleString() : 'Recent'}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p style={{ color: '#64748B', fontSize: '12px', textAlign: 'center', padding: '12px 0', margin: 0 }}>
-                      No recent platform events recorded.
-                    </p>
-                  )}
+              {/* Bottom 2-Column Operations Split: Live Feed + Platform Mix */}
+              <div className="admin-bottom-split">
+                <div className="admin-panel-card">
+                  <h4 className="admin-panel-title">
+                    <span>Live Platform Activity</span>
+                    <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Users • Pets • Shelters • Orders</span>
+                  </h4>
+                  <div className="admin-events-list">
+                    {stats.logs && stats.logs.length > 0 ? (
+                      stats.logs.map((log, idx) => (
+                        <div key={idx} className="admin-event-row">
+                          <span style={{ color: '#0F172A', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                            {log.type === 'user' ? (
+                              <ShieldCheck size={14} color="#16A34A" />
+                            ) : log.type === 'shelter' ? (
+                              <Calendar size={14} color="#0066CC" />
+                            ) : log.type === 'order' ? (
+                              <PackageOpen size={14} color="#EA580C" />
+                            ) : (
+                              <PawPrint size={14} color="#EAB308" />
+                            )}
+                            <span>{log.message}</span>
+                          </span>
+                          <span style={{ color: '#64748B', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                            {log.time ? new Date(log.time).toLocaleDateString() : 'Recent'}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <p style={{ color: '#64748B', fontSize: '12px', textAlign: 'center', padding: '16px 0', margin: 0 }}>
+                        No recent platform activity recorded yet.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="admin-panel-card">
+                  <h4 className="admin-panel-title">
+                    <span>Platform Snapshot</span>
+                    <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Live Ratios</span>
+                  </h4>
+                  <div className="admin-health-bars">
+                    {(() => {
+                      const totalPetsSafe = Math.max(1, Number(stats.pets) || 0);
+                      const marketPct = Math.min(100, Math.round(((Number(stats.listings) || 0) / totalPetsSafe) * 100));
+                      const shelterPct = Math.min(100, Math.round(((Number(stats.inShelterPets) || 0) / totalPetsSafe) * 100));
+                      const orderTotalSafe = Math.max(1, Number(stats.orders) || 0);
+                      const fulfillPct = stats.orders > 0 ? Math.min(100, Math.round(((Number(stats.completedOrders) || 0) / orderTotalSafe) * 100)) : 0;
+                      const revTotalSafe = Math.max(1, Number(stats.totalRevenueNum) || 0);
+                      const storeRevPct = stats.totalRevenueNum > 0 ? Math.min(100, Math.round(((Number(stats.storeRevenue) || 0) / revTotalSafe) * 100)) : 0;
+
+                      return (
+                        <>
+                          <div className="admin-health-item">
+                            <div className="admin-health-row">
+                              <span>Marketplace Listed Pets</span>
+                              <span style={{ color: '#0066CC' }}>{stats.listings} / {stats.pets} ({marketPct}%)</span>
+                            </div>
+                            <div className="admin-health-track">
+                              <div className="admin-health-fill" style={{ width: `${marketPct}%`, backgroundColor: '#0066CC' }} />
+                            </div>
+                          </div>
+
+                          <div className="admin-health-item">
+                            <div className="admin-health-row">
+                              <span>Pets Currently In Shelter</span>
+                              <span style={{ color: '#D97706' }}>{stats.inShelterPets || 0} / {stats.pets} ({shelterPct}%)</span>
+                            </div>
+                            <div className="admin-health-track">
+                              <div className="admin-health-fill" style={{ width: `${shelterPct}%`, backgroundColor: '#EAB308' }} />
+                            </div>
+                          </div>
+
+                          <div className="admin-health-item">
+                            <div className="admin-health-row">
+                              <span>Order Fulfillment Rate</span>
+                              <span style={{ color: '#16A34A' }}>{stats.completedOrders} / {stats.orders} ({fulfillPct}%)</span>
+                            </div>
+                            <div className="admin-health-track">
+                              <div className="admin-health-fill" style={{ width: `${fulfillPct}%`, backgroundColor: '#16A34A' }} />
+                            </div>
+                          </div>
+
+                          <div className="admin-health-item">
+                            <div className="admin-health-row">
+                              <span>Store vs Shelter Revenue Share</span>
+                              <span style={{ color: '#EA580C' }}>{storeRevPct}% Store</span>
+                            </div>
+                            <div className="admin-health-track">
+                              <div className="admin-health-fill" style={{ width: `${storeRevPct}%`, backgroundColor: '#EA580C' }} />
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
                 </div>
               </div>
             </div>

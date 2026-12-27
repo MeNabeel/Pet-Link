@@ -10,6 +10,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { Skeleton } from '@/components/ui/Skeleton';
 import PetImage from '../components/PetImage';
+import AdminPagination from '../components/AdminPagination';
 import './AdminMarketplaceManager.css';
 
 export default function AdminMarketplaceManager({ user }) {
@@ -41,7 +42,8 @@ export default function AdminMarketplaceManager({ user }) {
   // Pagination State
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const limit = 10;
+  const [totalItems, setTotalItems] = useState(0);
+  const limit = 6;
 
   // Filter States
   const [search, setSearch] = useState('');
@@ -105,7 +107,8 @@ export default function AdminMarketplaceManager({ user }) {
       
       const data = await response.json();
       setPets(data.pets || []);
-      setTotalPages(data.pagination.pages || 1);
+      setTotalPages(data.pagination?.pages || 1);
+      setTotalItems(data.pagination?.total ?? (data.pets?.length || 0));
       if (data.stats) {
         setStats(data.stats);
       }
@@ -750,27 +753,16 @@ export default function AdminMarketplaceManager({ user }) {
         </div>
       )}
 
-      {/* Pagination Footer */}
-      {!loading && totalPages > 1 && (
-        <div className="marketplace-pagination">
-          <button 
-            className="pagination-arrow-btn"
-            disabled={page === 1}
-            onClick={() => setPage(prev => Math.max(1, prev - 1))}
-          >
-            Previous
-          </button>
-          
-          <span className="pagination-text">Page <strong>{page}</strong> of <strong>{totalPages}</strong></span>
-          
-          <button 
-            className="pagination-arrow-btn"
-            disabled={page === totalPages}
-            onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
-          >
-            Next
-          </button>
-        </div>
+      {/* Unified Pagination Footer */}
+      {!loading && (
+        <AdminPagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={limit}
+          itemLabel="listings"
+          onPageChange={setPage}
+        />
       )}
 
       {/* Right Drawer detailed view sheet */}

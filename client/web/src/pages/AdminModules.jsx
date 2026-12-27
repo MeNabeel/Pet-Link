@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   Ban,
   PackageOpen,
-  CreditCard,
-  DollarSign,
   Bell,
   Send,
   FileText,
@@ -23,7 +21,10 @@ import {
 import { getAuthHeaders } from '../utils/authHeaders';
 import { toast } from '../utils/toast';
 import { Skeleton } from '@/components/ui/Skeleton';
+import AdminPagination from '../components/AdminPagination';
 import './AdminConsole.css';
+
+const PAGE_SIZE = 6;
 
 /* ============================================================
    1. ADMIN PET PROFILES MANAGER
@@ -33,6 +34,7 @@ export function AdminPetsManager({ user }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const fetchPets = async () => {
     setLoading(true);
@@ -100,6 +102,10 @@ export function AdminPetsManager({ user }) {
     });
   }, [pets, search, statusFilter]);
 
+  useEffect(() => { setCurrentPage(1); }, [search, statusFilter]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedPets = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   return (
     <div className="admin-module-shell fade-in">
       <div className="admin-header-row">
@@ -163,7 +169,7 @@ export function AdminPetsManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(p => (
+              {paginatedPets.map(p => (
                 <tr key={p._id}>
                   <td>
                     <div className="admin-user-cell">
@@ -214,6 +220,17 @@ export function AdminPetsManager({ user }) {
           </table>
         )}
       </div>
+
+      {!loading && (
+        <AdminPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filtered.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="pets"
+          onPageChange={setCurrentPage}
+        />
+      )}
     </div>
   );
 }
@@ -227,6 +244,7 @@ export function AdminSheltersManager({ user }) {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const fetchData = async () => {
     setLoading(true);
@@ -267,6 +285,12 @@ export function AdminSheltersManager({ user }) {
   const q = search.trim().toLowerCase();
   const filteredShelters = shelters.filter(s => !q || (s.name || '').toLowerCase().includes(q) || (s.city || '').toLowerCase().includes(q) || (s.ownerName || '').toLowerCase().includes(q));
   const filteredBookings = bookings.filter(b => !q || (b.shelterName || '').toLowerCase().includes(q) || (b.petName || '').toLowerCase().includes(q) || (b.ownerName || '').toLowerCase().includes(q));
+
+  useEffect(() => { setCurrentPage(1); }, [subTab, search]);
+  const activeList = subTab === 'shelters' ? filteredShelters : filteredBookings;
+  const totalPages = Math.max(1, Math.ceil(activeList.length / PAGE_SIZE));
+  const paginatedShelters = filteredShelters.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const paginatedBookings = filteredBookings.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <div className="admin-module-shell fade-in">
@@ -324,7 +348,7 @@ export function AdminSheltersManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filteredShelters.map(s => (
+              {paginatedShelters.map(s => (
                 <tr key={s.id}>
                   <td>
                     <div className="admin-user-cell">
@@ -389,7 +413,7 @@ export function AdminSheltersManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filteredBookings.map(b => (
+              {paginatedBookings.map(b => (
                 <tr key={b.id}>
                   <td>
                     <div className="admin-user-cell">
@@ -425,6 +449,17 @@ export function AdminSheltersManager({ user }) {
           </table>
         )}
       </div>
+
+      {!loading && (
+        <AdminPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={activeList.length}
+          pageSize={PAGE_SIZE}
+          itemLabel={subTab === 'shelters' ? 'shelters' : 'bookings'}
+          onPageChange={setCurrentPage}
+        />
+      )}
     </div>
   );
 }
@@ -437,6 +472,7 @@ export function AdminOrdersManager({ user }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -482,6 +518,10 @@ export function AdminOrdersManager({ user }) {
     const matchS = statusFilter === 'all' || (o.status || '').toLowerCase() === statusFilter;
     return matchQ && matchS;
   });
+
+  useEffect(() => { setCurrentPage(1); }, [search, statusFilter]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedOrders = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <div className="admin-module-shell fade-in">
@@ -546,7 +586,7 @@ export function AdminOrdersManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(o => {
+              {paginatedOrders.map(o => {
                 const itemsList = Array.isArray(o.items) ? o.items : [];
                 return (
                   <tr key={o.id}>
@@ -587,6 +627,17 @@ export function AdminOrdersManager({ user }) {
           </table>
         )}
       </div>
+
+      {!loading && (
+        <AdminPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filtered.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="orders"
+          onPageChange={setCurrentPage}
+        />
+      )}
     </div>
   );
 }
@@ -599,6 +650,7 @@ export function AdminPaymentsManager({ user }) {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const fetchPayments = async () => {
     setLoading(true);
@@ -623,6 +675,10 @@ export function AdminPaymentsManager({ user }) {
     return !q || (t.customer || '').toLowerCase().includes(q) || (t.source || '').toLowerCase().includes(q) || (t.method || '').toLowerCase().includes(q);
   });
 
+  useEffect(() => { setCurrentPage(1); }, [search]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedTx = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   return (
     <div className="admin-module-shell fade-in">
       <div className="admin-header-row">
@@ -636,34 +692,42 @@ export function AdminPaymentsManager({ user }) {
         </button>
       </div>
 
-      <div className="admin-kpi-grid">
-        <div className="admin-kpi-card" style={{ cursor: 'default' }}>
-          <div className="admin-kpi-icon" style={{ background: '#DCFCE7', color: '#16A34A' }}><DollarSign size={19} /></div>
-          <div>
-            <div className="admin-kpi-label">Collected Revenue</div>
-            <div className="admin-kpi-val">{Number(summary.paidTotal || 0).toLocaleString()} PKR</div>
+      {/* Unified Sleek 4-Column Financial Ribbon (replaces 4 boxy cards) */}
+      <div className="admin-metrics-ribbon cols-4">
+        <div className="admin-ribbon-cell" style={{ cursor: 'default' }}>
+          <div className="admin-ribbon-top">
+            <span className="admin-ribbon-label">Collected Revenue</span>
+            <span className="admin-ribbon-dot" style={{ backgroundColor: '#16A34A' }} />
           </div>
+          <div className="admin-ribbon-value" style={{ color: '#15803D' }}>{Number(summary.paidTotal || 0).toLocaleString()} PKR</div>
+          <div className="admin-ribbon-sub">Confirmed paid total</div>
         </div>
-        <div className="admin-kpi-card" style={{ cursor: 'default' }}>
-          <div className="admin-kpi-icon" style={{ background: '#EFF6FF', color: '#0066CC' }}><CreditCard size={19} /></div>
-          <div>
-            <div className="admin-kpi-label">Safepay Volume</div>
-            <div className="admin-kpi-val">{Number(summary.safepayTotal || 0).toLocaleString()} PKR</div>
+
+        <div className="admin-ribbon-cell" style={{ cursor: 'default' }}>
+          <div className="admin-ribbon-top">
+            <span className="admin-ribbon-label">Safepay Online</span>
+            <span className="admin-ribbon-dot" style={{ backgroundColor: '#0066CC' }} />
           </div>
+          <div className="admin-ribbon-value" style={{ color: '#0066CC' }}>{Number(summary.safepayTotal || 0).toLocaleString()} PKR</div>
+          <div className="admin-ribbon-sub">Card, Bank & Wallet</div>
         </div>
-        <div className="admin-kpi-card" style={{ cursor: 'default' }}>
-          <div className="admin-kpi-icon" style={{ background: '#FEF3C7', color: '#D97706' }}><PackageOpen size={19} /></div>
-          <div>
-            <div className="admin-kpi-label">Store Orders Volume</div>
-            <div className="admin-kpi-val">{Number(summary.storeTotal || 0).toLocaleString()} PKR</div>
+
+        <div className="admin-ribbon-cell" style={{ cursor: 'default' }}>
+          <div className="admin-ribbon-top">
+            <span className="admin-ribbon-label">Store Orders Volume</span>
+            <span className="admin-ribbon-dot" style={{ backgroundColor: '#EA580C' }} />
           </div>
+          <div className="admin-ribbon-value">{Number(summary.storeTotal || 0).toLocaleString()} PKR</div>
+          <div className="admin-ribbon-sub">E-Commerce checkout</div>
         </div>
-        <div className="admin-kpi-card" style={{ cursor: 'default' }}>
-          <div className="admin-kpi-icon" style={{ background: '#F1F5F9', color: '#334155' }}><Building2 size={19} /></div>
-          <div>
-            <div className="admin-kpi-label">Shelter Volume</div>
-            <div className="admin-kpi-val">{Number(summary.shelterTotal || 0).toLocaleString()} PKR</div>
+
+        <div className="admin-ribbon-cell" style={{ cursor: 'default' }}>
+          <div className="admin-ribbon-top">
+            <span className="admin-ribbon-label">Shelter Volume</span>
+            <span className="admin-ribbon-dot" style={{ backgroundColor: '#EAB308' }} />
           </div>
+          <div className="admin-ribbon-value">{Number(summary.shelterTotal || 0).toLocaleString()} PKR</div>
+          <div className="admin-ribbon-sub">Boarding reservations</div>
         </div>
       </div>
 
@@ -699,7 +763,7 @@ export function AdminPaymentsManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(tx => (
+              {paginatedTx.map(tx => (
                 <tr key={`${tx.source}-${tx.id}`}>
                   <td><strong>{String(tx.reference || '').slice(0, 14)}</strong></td>
                   <td>{tx.source}</td>
@@ -721,6 +785,17 @@ export function AdminPaymentsManager({ user }) {
           </table>
         )}
       </div>
+
+      {!loading && (
+        <AdminPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filtered.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="transactions"
+          onPageChange={setCurrentPage}
+        />
+      )}
     </div>
   );
 }

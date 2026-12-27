@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from '@/components/ui/Skeleton';
+import AdminPagination from '../components/AdminPagination';
 import { uploadFileToCloudinary } from '../utils/uploadMedia';
 import './AdminCategoryManager.css';
 
@@ -78,7 +79,7 @@ export default function AdminCategoryManager({ user }) {
   
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const itemsPerPage = 6;
 
   // Selection states
   const [selectedIds, setSelectedIds] = useState([]);
@@ -819,37 +820,15 @@ export default function AdminCategoryManager({ user }) {
             </tbody>
           </table>
 
-          {/* Pagination Footer */}
-          {totalPages > 1 && (
-            <div className="admin-pagination-bar">
-              <span className="pagination-info">Showing page {currentPage} of {totalPages} ({processedCategories.length} categories total)</span>
-              <div className="pagination-buttons">
-                <button 
-                  disabled={currentPage === 1} 
-                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                  className="page-nav-btn"
-                >
-                  Prev
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => (
-                  <button 
-                    key={i} 
-                    className={`page-num-btn ${currentPage === i + 1 ? 'active' : ''}`}
-                    onClick={() => setCurrentPage(i + 1)}
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-                <button 
-                  disabled={currentPage === totalPages} 
-                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                  className="page-nav-btn"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
+          {/* Unified Pagination Footer */}
+          <AdminPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={processedCategories.length}
+            pageSize={itemsPerPage}
+            itemLabel="categories"
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
 

@@ -7,9 +7,12 @@ import {
   AlertDialogCancel, AlertDialogAction
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/Skeleton';
+import AdminPagination from '../components/AdminPagination';
 import { getAuthHeaders } from '../utils/authHeaders';
 import { toast } from '../utils/toast';
 import './AdminConsole.css';
+
+const PAGE_SIZE = 6;
 
 export default function AdminUsersManager({ user }) {
   const [users, setUsers] = useState([]);
@@ -17,6 +20,7 @@ export default function AdminUsersManager({ user }) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
   const [confirmConfig, setConfirmConfig] = useState(null);
 
   const fetchUsers = async () => {
@@ -135,6 +139,13 @@ export default function AdminUsersManager({ user }) {
     });
   }, [users, search, roleFilter, statusFilter]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, roleFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+  const paginatedUsers = filteredUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   const counts = useMemo(() => ({
     total: users.length,
     active: users.filter(u => (u.status || 'Active') === 'Active').length,
@@ -245,7 +256,7 @@ export default function AdminUsersManager({ user }) {
               </tr>
             </thead>
             <tbody>
-              {filteredUsers.map(u => {
+              {paginatedUsers.map(u => {
                 const isSelf = String(u._id) === String(user?._id || user?.id);
                 return (
                   <tr key={u._id}>
@@ -351,6 +362,17 @@ export default function AdminUsersManager({ user }) {
           </table>
         )}
       </div>
+
+      {!loading && (
+        <AdminPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredUsers.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="users"
+          onPageChange={setCurrentPage}
+        />
+      )}
 
       <AlertDialog open={confirmConfig !== null} onOpenChange={(open) => { if (!open) setConfirmConfig(null); }}>
         <AlertDialogContent>

@@ -23,6 +23,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import AdminPagination from '../components/AdminPagination';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { uploadFilesToCloudinary } from '../utils/uploadMedia';
 import './AdminProductManager.css';
@@ -69,7 +70,7 @@ export default function AdminProductManager({ user }) {
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const itemsPerPage = 6;
 
   // View state: 'list' | 'add' | 'edit' | 'detail'
   const [view, setView] = useState('list');
@@ -2633,37 +2634,15 @@ export default function AdminProductManager({ user }) {
             </tbody>
           </table>
 
-          {/* Pagination Footer */}
-          {totalPages > 1 && (
-            <div className="admin-pagination-bar">
-              <span className="pagination-info">Showing page {currentPage} of {totalPages} ({processedProducts.length} products total)</span>
-              <div className="pagination-buttons">
-                <button 
-                  disabled={currentPage === 1} 
-                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                  className="page-nav-btn"
-                >
-                  Prev
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => (
-                  <button 
-                    key={i} 
-                    className={`page-num-btn ${currentPage === i + 1 ? 'active' : ''}`}
-                    onClick={() => setCurrentPage(i + 1)}
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-                <button 
-                  disabled={currentPage === totalPages} 
-                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                  className="page-nav-btn"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
+          {/* Unified Pagination Footer */}
+          <AdminPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={processedProducts.length}
+            pageSize={itemsPerPage}
+            itemLabel="products"
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
 

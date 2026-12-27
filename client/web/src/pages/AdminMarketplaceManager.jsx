@@ -297,26 +297,26 @@ export default function AdminMarketplaceManager({ user }) {
   return (
     <div className="admin-marketplace-container">
       
-      {/* Moderation header title area */}
+      {/* Compact header matching Pet Profiles style */}
       <div className="admin-marketplace-header">
-        <div>
-          <span className="header-badge-inline">Moderation Engine v3.2</span>
-          <h2 className="admin-mp-title">Marketplace Management</h2>
-          <p className="admin-mp-subtitle">
-            Moderate, feature, suspend, or delete pet listings. Review analytics data, resolve reported violations, and notify owners globally.
-          </p>
-        </div>
+        <h2 className="admin-mp-title">Marketplace Management</h2>
 
-        <div className="admin-header-actions">
-          <button className="admin-btn outline" onClick={handleToggleAnalytics}>
-            <BarChart3 size={14} style={{ marginRight: '6px' }} /> 
-            {showAnalytics ? 'Show Listings Grid' : 'Marketplace Analytics'}
+        <div className="admin-header-actions" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="admin-stat-pill">Total <strong>{stats.totalListings}</strong></span>
+          <span className="admin-stat-pill">For Sale <strong>{stats.forSaleCount}</strong></span>
+          <span className="admin-stat-pill">Adoption <strong>{stats.forAdoptionCount}</strong></span>
+          <span className="admin-stat-pill">Pending <strong>{stats.pendingApproval}</strong></span>
+          <button className="admin-outline-btn" onClick={handleToggleAnalytics}>
+            <BarChart3 size={13} />
+            <span>{showAnalytics ? 'Listings' : 'Analytics'}</span>
           </button>
-          <button className="admin-btn outline" onClick={handleExportListings}>
-            <Download size={14} style={{ marginRight: '6px' }} /> Export CSV
+          <button className="admin-outline-btn" onClick={handleExportListings}>
+            <Download size={13} />
+            <span>Export CSV</span>
           </button>
-          <button className="admin-btn primary" onClick={fetchAdminMarketplace}>
-            <RefreshCw size={14} style={{ marginRight: '6px' }} /> Refresh
+          <button className="admin-primary-btn" onClick={fetchAdminMarketplace}>
+            <RefreshCw size={13} />
+            <span>Refresh</span>
           </button>
         </div>
       </div>
@@ -418,56 +418,7 @@ export default function AdminMarketplaceManager({ user }) {
         </div>
       )}
 
-      {/* Admin stats counters row */}
-      <div className="admin-stats-grid">
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Total Active listings</span>
-            <h3 className="stat-card-num text-dark">{stats.totalListings}</h3>
-          </div>
-          <FileText size={24} className="stat-icon-purple" />
-        </div>
-
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Pets For Sale</span>
-            <h3 className="stat-card-num text-blue">{stats.forSaleCount}</h3>
-          </div>
-          <Sparkles size={24} className="stat-icon-blue" />
-        </div>
-
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Adoption Listings</span>
-            <h3 className="stat-card-num text-orange">{stats.forAdoptionCount}</h3>
-          </div>
-          <Award size={24} className="stat-icon-orange" />
-        </div>
-
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Pending Review</span>
-            <h3 className="stat-card-num text-red">{stats.pendingApproval}</h3>
-          </div>
-          <Clock size={24} className="stat-icon-red" />
-        </div>
-
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Sold listings</span>
-            <h3 className="stat-card-num text-emerald">{stats.soldPets}</h3>
-          </div>
-          <CheckCircle size={24} className="stat-icon-emerald" />
-        </div>
-
-        <div className="admin-stat-card hover-lift">
-          <div className="stat-card-left">
-            <span className="stat-card-lbl">Adopted Companions</span>
-            <h3 className="stat-card-num text-teal">{stats.adoptedPets}</h3>
-          </div>
-          <CheckCircle size={24} className="stat-icon-teal" />
-        </div>
-      </div>
+      {/* Search and filters bar */}
 
       {/* Search and Advanced Filters Panel */}
       <div className="admin-moderation-filters-bar">

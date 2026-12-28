@@ -1,9 +1,26 @@
 const { prisma, supabase } = require('../../database/supabase/client');
 const { pool } = require('../../database/supabase/init');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const sendEmail = require('../../utils/sendEmail');
 const { ensureCloudinaryUrl } = require('../../utils/cloudinary');
+const { validateStrongPassword } = require('../../utils/passwordPolicy');
+
+// In-memory rate limiting & brute-force protection for OTP password recovery
+const otpCooldownMap = new Map(); // key: userId -> timestamp (ms)
+const otpAttemptMap = new Map();  // key: userId -> failed attempt count
+const OTP_COOLDOWN_MS = 45 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+const hashOtp = (otp) => crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+
+const maskEmailAddress = (email) => {
+  const [local, domain] = String(email || '').split('@');
+  if (!local || !domain) return email;
+  if (local.length <= 2) return `${local[0]}*@${domain}`;
+  return `${local[0]}${'*'.repeat(Math.min(local.length - 2, 5))}${local[local.length - 1]}@${domain}`;
+};
 
 // Token generation helper
 const generateToken = (id) => {
@@ -28,10 +45,29 @@ const mapUser = (user) => {
 // @access  Public
 exports.registerUser = async (req, res) => {
   try {
-    const { name, email, phone, address, role, password } = req.body;
+    const { name, email, phone, address, role, password, acceptedTerms } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Full name, email, and password are required.' });
+    }
+
+    if (acceptedTerms !== true) {
+      return res.status(400).json({
+        message: 'You must accept the PetLink Terms of Service and Privacy Policy to create an account.'
+      });
+    }
+
+    const passwordError = validateStrongPassword(password);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
 
     // Check if user already exists
-    const userExists = await prisma.user.findUnique({ where: { email } });
+    const userExists = await prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } }
+    });
     if (userExists) {
       return res.status(400).json({ message: 'User already exists with this email address' });
     }
@@ -45,10 +81,10 @@ exports.registerUser = async (req, res) => {
     if (supabase) {
       try {
         const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-          email,
+          email: normalizedEmail,
           password,
           email_confirm: true,
-          user_metadata: { name, role }
+          user_metadata: { name, role, accepted_terms_at: new Date().toISOString() }
         });
         if (authError) {
           return res.status(400).json({ message: 'Supabase Auth registration failed: ' + authError.message });
@@ -63,8 +99,8 @@ exports.registerUser = async (req, res) => {
     const user = await prisma.user.create({
       data: {
         id: userId, // UUID string from Supabase (or default UUID if undefined)
-        name,
-        email,
+        name: String(name).trim(),
+        email: normalizedEmail,
         phone: phone || '',
         address: address || '',
         role: role || 'user',
@@ -187,86 +223,157 @@ exports.updateUserProfile = async (req, res) => {
   }
 };
 
-// @desc    Generate password reset OTP and email it
+// @desc    Generate hashed password reset OTP and email it (supports primary or recovery email)
 // @route   POST /api/auth/forgot-password
 // @access  Public
 exports.forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
-
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return res.status(404).json({ message: 'No user registered with this email address' });
+    const normalizedInput = String(req.body.email || '').trim().toLowerCase();
+    if (!normalizedInput) {
+      return res.status(400).json({ message: 'Please enter your registered email address.' });
     }
 
-    // Generate a clean 6-digit numeric OTP code
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Match primary email first, then recovery email
+    let user = await prisma.user.findFirst({
+      where: { email: { equals: normalizedInput, mode: 'insensitive' } }
+    });
+    let deliveryEmail = user?.email;
 
-    // Set OTP and 10 minute expiration
+    if (!user) {
+      user = await prisma.user.findFirst({
+        where: { recoveryEmail: { equals: normalizedInput, mode: 'insensitive' } }
+      });
+      deliveryEmail = user?.recoveryEmail || user?.email;
+    }
+
+    if (!user) {
+      return res.status(404).json({ message: 'No PetLink account found with this email address.' });
+    }
+
+    // Enforce resend cooldown
+    const lastSentAt = otpCooldownMap.get(user.id) || 0;
+    const elapsed = Date.now() - lastSentAt;
+    if (elapsed < OTP_COOLDOWN_MS) {
+      const waitSecs = Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000);
+      return res.status(429).json({
+        message: `Please wait ${waitSecs} seconds before requesting another verification code.`,
+        retryAfterSeconds: waitSecs
+      });
+    }
+
+    // Cryptographically random 6-digit OTP
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const hashedOtp = hashOtp(otp);
+
+    // Store SHA-256 hashed OTP with 10-minute expiration
     await prisma.user.update({
-      where: { email },
+      where: { id: user.id },
       data: {
-        resetPasswordToken: otp,
+        resetPasswordToken: hashedOtp,
         resetPasswordExpire: new Date(Date.now() + 10 * 60 * 1000)
       }
     });
 
+    otpCooldownMap.set(user.id, Date.now());
+    otpAttemptMap.set(user.id, 0);
+
     // Send Recovery Email
     const message = `
-      You are receiving this email because you (or someone else) has requested a password reset for your PetLink account.
-      
-      Your 6-Digit Password Reset OTP is:
-      
-      *** ${otp} ***
-      
-      If you did not request this, please ignore this email. This OTP code expires in 10 minutes.
+      Hello ${user.name || 'PetLink Member'},
+
+      You requested a password reset for your PetLink account.
+      Your 6-digit verification code is: ${otp}
+
+      This code expires in 10 minutes. If you did not request this, you can safely ignore this email.
     `;
 
     const html = `
-      <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #E5E7EB; border-radius: 12px; max-width: 480px;">
-        <h2 style="color: #0066CC; margin-bottom: 16px;">PetLink Security</h2>
-        <p>You requested a password reset for your PetLink account.</p>
-        <p>Please enter the following 6-digit verification code to complete the reset process:</p>
-        <div style="font-size: 28px; font-weight: bold; letter-spacing: 4px; text-align: center; background-color: #F9FAFB; padding: 16px; border-radius: 8px; margin: 24px 0; color: #111827; border: 1px dashed #0066CC;">
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px; max-width: 480px; margin: 0 auto; background: #FFFFFF;">
+        <div style="background: linear-gradient(135deg, #0066CC 0%, #111827 100%); padding: 18px 20px; border-radius: 12px; color: #FFFFFF; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-size: 20px; font-weight: 800;">PetLink Account Recovery</h2>
+          <p style="margin: 4px 0 0; font-size: 12.5px; color: #DBEAFE;">One-Time Security Verification Code</p>
+        </div>
+        <p style="color: #111827; font-size: 14px; line-height: 1.6;">Hi <strong>${user.name || 'there'}</strong>,</p>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Use the 6-digit verification code below to reset your PetLink password:</p>
+        <div style="font-size: 32px; font-weight: 800; letter-spacing: 8px; text-align: center; background-color: #EFF6FF; padding: 18px; border-radius: 12px; margin: 22px 0; color: #0066CC; border: 1.5px dashed #93C5FD;">
           ${otp}
         </div>
-        <p style="color: #64748B; font-size: 13px;">This verification code is valid for exactly 10 minutes. If you did not make this request, you can safely ignore this email.</p>
+        <p style="color: #64748B; font-size: 12.5px; line-height: 1.5;">This verification code expires in <strong>10 minutes</strong> and becomes invalid after 5 incorrect attempts. If you did not request a password reset, please ignore this message.</p>
       </div>
     `;
 
     await sendEmail({
-      email: user.email,
-      subject: 'PetLink Account Password Recovery OTP',
+      email: deliveryEmail,
+      subject: 'PetLink Password Recovery Code',
       message,
       html,
     });
 
-    res.status(200).json({ message: 'Password recovery OTP code successfully dispatched' });
+    const maskedEmail = maskEmailAddress(deliveryEmail);
+    res.status(200).json({
+      message: `6-digit verification code sent to ${maskedEmail}`,
+      maskedEmail,
+      cooldownSeconds: 60
+    });
   } catch (error) {
     res.status(500).json({ message: 'Forgot password operation failed', error: error.message });
   }
 };
 
-// @desc    Verify OTP and update password
+// @desc    Verify hashed OTP and update password (enforces strong password policy)
 // @route   POST /api/auth/reset-password
 // @access  Public
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const normalizedInput = String(req.body.email || '').trim().toLowerCase();
+    const otp = String(req.body.otp || '').trim();
+    const newPassword = String(req.body.newPassword || '');
 
-    const user = await prisma.user.findFirst({
-      where: {
-        email,
-        resetPasswordToken: otp,
-        resetPasswordExpire: { gt: new Date() }
-      }
-    });
-
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid or expired verification code' });
+    if (!normalizedInput || !otp || !newPassword) {
+      return res.status(400).json({ message: 'Email, 6-digit OTP code, and new password are required.' });
     }
 
-    // Encrypt password
+    const passwordError = validateStrongPassword(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
+    }
+
+    let user = await prisma.user.findFirst({
+      where: { email: { equals: normalizedInput, mode: 'insensitive' } }
+    });
+    if (!user) {
+      user = await prisma.user.findFirst({
+        where: { recoveryEmail: { equals: normalizedInput, mode: 'insensitive' } }
+      });
+    }
+
+    if (!user || !user.resetPasswordToken || !user.resetPasswordExpire || user.resetPasswordExpire <= new Date()) {
+      return res.status(400).json({ message: 'Verification code is invalid or has expired. Please request a new code.' });
+    }
+
+    const hashedInputOtp = hashOtp(otp);
+    if (user.resetPasswordToken !== hashedInputOtp) {
+      const attempts = (otpAttemptMap.get(user.id) || 0) + 1;
+      otpAttemptMap.set(user.id, attempts);
+
+      if (attempts >= OTP_MAX_ATTEMPTS) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { resetPasswordToken: null, resetPasswordExpire: null }
+        });
+        otpAttemptMap.delete(user.id);
+        return res.status(400).json({
+          message: 'Too many incorrect attempts. This verification code has been invalidated—please request a new one.'
+        });
+      }
+
+      const remaining = OTP_MAX_ATTEMPTS - attempts;
+      return res.status(400).json({
+        message: `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+      });
+    }
+
+    // Encrypt strong new password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
@@ -279,7 +386,7 @@ exports.resetPassword = async (req, res) => {
       }
     }
 
-    // Set new password
+    // Set new password & clear OTP
     await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -289,13 +396,16 @@ exports.resetPassword = async (req, res) => {
       }
     });
 
-    res.status(200).json({ message: 'Your password has been successfully updated' });
+    otpAttemptMap.delete(user.id);
+    otpCooldownMap.delete(user.id);
+
+    res.status(200).json({ message: 'Your password has been updated securely.' });
   } catch (error) {
     res.status(500).json({ message: 'Password reset operation failed', error: error.message });
   }
 };
 
-// @desc    Change password for logged-in user (verifies current password)
+// @desc    Change password for logged-in user (verifies current password + strong policy)
 // @route   PUT /api/auth/change-password
 // @access  Private
 exports.changePassword = async (req, res) => {
@@ -307,8 +417,9 @@ exports.changePassword = async (req, res) => {
       return res.status(400).json({ message: 'Current password and new password are required' });
     }
 
-    if (String(newPassword).length < 6) {
-      return res.status(400).json({ message: 'New password must be at least 6 characters long' });
+    const passwordError = validateStrongPassword(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
     }
 
     const user = await prisma.user.findUnique({ where: { id: targetId } });

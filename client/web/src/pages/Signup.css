@@ -117,11 +117,11 @@
 }
 
 .signup-card {
-  max-width: 510px;
+  max-width: 530px;
   width: 100%;
-  max-height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 18px);
   overflow: hidden;
-  padding: clamp(16px, 2.3vh, 28px) clamp(18px, 2.4vw, 30px);
+  padding: clamp(14px, 2vh, 24px) clamp(18px, 2.3vw, 28px);
   background-color: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 22px;
@@ -138,15 +138,15 @@
   border: none;
   background: transparent;
   color: #0066CC;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  padding: 0 0 6px 0;
+  padding: 0 0 4px 0;
   align-self: flex-start;
 }
 
 .signup-title-h2 {
-  font-size: clamp(20px, 2.1vw, 25px);
+  font-size: clamp(19px, 2vw, 24px);
   font-weight: 800;
   color: var(--color-dark);
   letter-spacing: -0.6px;
@@ -154,17 +154,17 @@
 }
 
 .signup-desc {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--color-muted);
-  margin-bottom: clamp(10px, 1.8vh, 18px);
-  line-height: 1.35;
+  margin-bottom: clamp(8px, 1.4vh, 14px);
+  line-height: 1.3;
   font-weight: 500;
 }
 
 .signup-form-compact {
   display: flex;
   flex-direction: column;
-  gap: clamp(9px, 1.35vh, 14px);
+  gap: clamp(7px, 1.15vh, 12px);
 }
 
 .signup-row-2 {
@@ -178,14 +178,14 @@
 }
 
 .signup-card .form-label {
-  font-size: 12px;
-  margin-bottom: 4px;
+  font-size: 11.5px;
+  margin-bottom: 3px;
 }
 
 .signup-card .form-control {
-  padding: 9px 12px 9px 40px;
-  font-size: 13.5px;
-  height: 40px;
+  padding: 7px 12px 7px 38px;
+  font-size: 13px;
+  height: 38px;
 }
 
 /* Inputs with left vector icons */
@@ -289,15 +289,59 @@
   text-align: left;
 }
 
+/* Mandatory Terms Clause Checkbox */
+.signup-terms-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.signup-terms-checkbox {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.signup-terms-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #334155;
+  font-weight: 500;
+}
+
+.signup-terms-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.signup-terms-link:hover {
+  color: var(--color-primary-hover);
+}
+
 .signup-submit-btn {
   width: 100%;
-  padding: 11px 18px !important;
+  padding: 10px 18px !important;
   margin-top: 2px;
 }
 
 .signup-footer-link {
-  margin-top: clamp(10px, 1.6vh, 16px);
-  font-size: 13px;
+  margin-top: clamp(8px, 1.3vh, 14px);
+  font-size: 12.5px;
   color: var(--color-muted);
   text-align: center;
   font-weight: 500;

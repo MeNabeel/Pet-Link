@@ -11,6 +11,8 @@ import {
   LogOut,
   Save
 } from 'lucide-react';
+import { validateStrongPassword } from '../utils/passwordPolicy';
+import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import './PreferencesSubpages.css';
 
 const DEFAULT_PRIVACY_PREFS = {
@@ -68,8 +70,9 @@ export default function PrivacySecurity({ user, onBack, onLogout }) {
       setBanner({ type: 'error', text: 'Please fill in all password fields.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setBanner({ type: 'error', text: 'New password must be at least 6 characters long.' });
+    const pwdErr = validateStrongPassword(newPassword);
+    if (pwdErr) {
+      setBanner({ type: 'error', text: pwdErr });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -195,7 +198,7 @@ export default function PrivacySecurity({ user, onBack, onLogout }) {
                   className="sec-input"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 6 characters"
+                  placeholder="8+ chars with A-Z, a-z, 0-9 & !@#"
                 />
                 <button
                   type="button"
@@ -206,6 +209,7 @@ export default function PrivacySecurity({ user, onBack, onLogout }) {
                   {showNew ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
+              <PasswordStrengthMeter password={newPassword} compact />
             </div>
 
             <div className="sec-field">

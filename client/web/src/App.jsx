@@ -78,6 +78,7 @@ function App() {
       {screen === 'forgot' && (
         <ForgotPassword 
           onNavigateToLogin={() => setScreen('login')}
+          onBackToHome={() => setScreen('landing')}
         />
       )}
 

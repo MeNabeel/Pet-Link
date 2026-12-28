@@ -17,6 +17,7 @@ const sendEmail = async (options) => {
     try {
       const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
+        timeout: 15000,
         headers: {
           'accept': 'application/json',
           'content-type': 'application/json',
@@ -34,7 +35,16 @@ const sendEmail = async (options) => {
       if (!response.ok) {
         const errBody = await response.text();
         console.error(`Brevo API error (${response.status}): ${errBody}`);
-        throw new Error('Email delivery failed via Brevo.');
+        let parsedMsg = 'Email delivery failed via Brevo.';
+        try {
+          const parsed = JSON.parse(errBody);
+          if (parsed?.message) {
+            parsedMsg = `Brevo delivery error: ${parsed.message}`;
+          }
+        } catch {
+          // keep default message
+        }
+        throw new Error(parsedMsg);
       }
 
       const data = await response.json();
@@ -42,10 +52,8 @@ const sendEmail = async (options) => {
       return { provider: 'brevo', messageId: data.messageId || null };
     } catch (error) {
       console.error(`Brevo dispatch failure: ${error.message}`);
-      // Fall through to SMTP if configured, otherwise throw
-      if (!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)) {
-        throw new Error('Email could not be delivered.');
-      }
+      // Do not silently hang on blocked SMTP ports when Brevo is explicitly configured
+      throw new Error(error.message || 'Email could not be delivered.');
     }
   }
 
@@ -58,6 +66,9 @@ const sendEmail = async (options) => {
       host: process.env.SMTP_HOST,
       port: parseInt(process.env.SMTP_PORT, 10) || 587,
       secure: process.env.SMTP_SECURE === 'true',
+      connectionTimeout: 12000,
+      greetingTimeout: 12000,
+      socketTimeout: 15000,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS.replace(/\s+/g, ''),

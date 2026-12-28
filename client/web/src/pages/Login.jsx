@@ -1,13 +1,35 @@
 import API_URL from '@/config';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
 import './Login.css';
 
 export default function Login({ onNavigateToSignup, onNavigateToForgot, onBackToHome, onLoginSuccess }) {
+  const brandPanelRef = useRef(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const handleBrandMouseMove = (e) => {
+    const el = brandPanelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    el.style.setProperty('--mx', `${xPct.toFixed(1)}%`);
+    el.style.setProperty('--my', `${yPct.toFixed(1)}%`);
+    el.style.setProperty('--tx', `${((xPct - 50) * 0.16).toFixed(1)}px`);
+    el.style.setProperty('--ty', `${((yPct - 50) * 0.16).toFixed(1)}px`);
+  };
+
+  const handleBrandMouseLeave = () => {
+    const el = brandPanelRef.current;
+    if (!el) return;
+    el.style.setProperty('--mx', '35%');
+    el.style.setProperty('--my', '30%');
+    el.style.setProperty('--tx', '0px');
+    el.style.setProperty('--ty', '0px');
+  };
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -69,8 +91,15 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onBackTo
 
   return (
     <div className="login-split-container">
-      {/* Left branding panel */}
-      <div className="login-left-panel">
+      {/* Left interactive branding panel */}
+      <div
+        ref={brandPanelRef}
+        className="login-left-panel"
+        onMouseMove={handleBrandMouseMove}
+        onMouseLeave={handleBrandMouseLeave}
+      >
+        <div className="login-interactive-glow" aria-hidden="true" />
+        <div className="login-interactive-orb" aria-hidden="true" />
         <div className="login-branding-wrapper">
           <img src="/logo/logo.jpeg" alt="PetLink Logo" className="login-branding-logo" />
           <h1 className="login-branding-title">PetLink</h1>

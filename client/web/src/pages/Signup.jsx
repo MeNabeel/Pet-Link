@@ -1,10 +1,11 @@
 import API_URL from '@/config';
-import React, { useState } from 'react';
-import { Mail, Lock, User, Phone, MapPin, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Mail, Lock, User, Phone, MapPin, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Shield, ChevronDown } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
 import './Signup.css';
 
 export default function Signup({ initialRole = 'user', onNavigateToLogin, onBackToHome, onSignupSuccess }) {
+  const brandPanelRef = useRef(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -16,6 +17,27 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const handleBrandMouseMove = (e) => {
+    const el = brandPanelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    el.style.setProperty('--mx', `${xPct.toFixed(1)}%`);
+    el.style.setProperty('--my', `${yPct.toFixed(1)}%`);
+    el.style.setProperty('--tx', `${((xPct - 50) * 0.16).toFixed(1)}px`);
+    el.style.setProperty('--ty', `${((yPct - 50) * 0.16).toFixed(1)}px`);
+  };
+
+  const handleBrandMouseLeave = () => {
+    const el = brandPanelRef.current;
+    if (!el) return;
+    el.style.setProperty('--mx', '35%');
+    el.style.setProperty('--my', '30%');
+    el.style.setProperty('--tx', '0px');
+    el.style.setProperty('--ty', '0px');
+  };
 
   const validateForm = () => {
     if (!name || !email || !phone || !address || !role || !password) {
@@ -87,8 +109,15 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
 
   return (
     <div className="signup-split-container">
-      {/* Left Panel logo */}
-      <div className="signup-left-panel">
+      {/* Left Interactive Branding Panel */}
+      <div
+        ref={brandPanelRef}
+        className="signup-left-panel"
+        onMouseMove={handleBrandMouseMove}
+        onMouseLeave={handleBrandMouseLeave}
+      >
+        <div className="signup-interactive-glow" aria-hidden="true" />
+        <div className="signup-interactive-orb" aria-hidden="true" />
         <div className="signup-branding-wrapper">
           <img src="/logo/logo.jpeg" alt="PetLink Logo" className="signup-branding-logo" />
           <h1 className="signup-branding-title">PetLink</h1>
@@ -98,90 +127,80 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
         </div>
       </div>
 
-      {/* Right Panel form */}
+      {/* Right Panel form — compact & non-scrollable */}
       <div className="signup-right-panel">
         <div className="signup-card fade-in">
           {onBackToHome && (
             <button
               type="button"
               onClick={onBackToHome}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                border: 'none',
-                background: 'transparent',
-                color: '#0066CC',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                padding: '0 0 10px 0'
-              }}
+              className="signup-back-btn"
             >
               <ArrowLeft size={14} />
               <span>Back to Home</span>
             </button>
           )}
-          <h2 className="signup-title-h2">Register</h2>
-          <p className="signup-desc">Create your centralized PetLink account</p>
+          <h2 className="signup-title-h2">Create Account</h2>
+          <p className="signup-desc">Join PetLink in seconds</p>
 
           {error && (
             <div className="signup-alert-error">
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
               <span>{error}</span>
             </div>
           )}
 
           {success && (
             <div className="signup-alert-success">
-              <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+              <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
               <span>{success}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate>
-            {/* Full Name */}
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <label className="form-label" htmlFor="name">Full Name</label>
-              <div className="input-wrapper">
-                <User className="input-icon-left" size={18} />
-                <input 
-                  type="text" 
-                  id="name"
-                  className="form-control signup-input"
-                  placeholder="Enter full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={submitting}
-                  required
-                />
+          <form onSubmit={handleSubmit} className="signup-form-compact" noValidate>
+            {/* Row 1: Full Name & Email */}
+            <div className="signup-row-2">
+              <div className="form-group">
+                <label className="form-label" htmlFor="name">Full Name</label>
+                <div className="input-wrapper">
+                  <User className="input-icon-left" size={16} />
+                  <input 
+                    type="text" 
+                    id="name"
+                    className="form-control signup-input"
+                    placeholder="Enter full name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={submitting}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="email">Email Address</label>
+                <div className="input-wrapper">
+                  <Mail className="input-icon-left" size={16} />
+                  <input 
+                    type="email" 
+                    id="email"
+                    className="form-control signup-input"
+                    placeholder="name@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={submitting}
+                    required
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Email Address */}
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <label className="form-label" htmlFor="email">Email Address</label>
-              <div className="input-wrapper">
-                <Mail className="input-icon-left" size={18} />
-                <input 
-                  type="email" 
-                  id="email"
-                  className="form-control signup-input"
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={submitting}
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Phone & Address row */}
-            <div style={{ display: 'flex', gap: '12px', marginBottom: '14px' }}>
-              <div style={{ flex: 1 }}>
+            {/* Row 2: Phone & City/Address */}
+            <div className="signup-row-2">
+              <div className="form-group">
                 <label className="form-label" htmlFor="phone">Phone Number</label>
                 <div className="input-wrapper">
-                  <Phone className="input-icon-left" size={18} />
+                  <Phone className="input-icon-left" size={16} />
                   <input 
                     type="tel" 
                     id="phone"
@@ -194,10 +213,11 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
                   />
                 </div>
               </div>
-              <div style={{ flex: 1.2 }}>
-                <label className="form-label" htmlFor="address">City/Address</label>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="address">City / Address</label>
                 <div className="input-wrapper">
-                  <MapPin className="input-icon-left" size={18} />
+                  <MapPin className="input-icon-left" size={16} />
                   <input 
                     type="text" 
                     id="address"
@@ -212,34 +232,37 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
               </div>
             </div>
 
-            {/* Role Select Grid */}
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <label className="form-label">Select Your Role</label>
-              <div className="signup-role-grid">
-                {roles.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className={`signup-role-btn ${role === item.value ? 'active' : ''}`}
-                    onClick={() => setRole(item.value)}
-                    disabled={submitting}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+            {/* Row 3: Account Role Dropdown (Default: User) */}
+            <div className="form-group">
+              <label className="form-label" htmlFor="role">Account Role</label>
+              <div className="input-wrapper">
+                <Shield className="input-icon-left" size={16} />
+                <select
+                  id="role"
+                  className="form-control signup-select"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  disabled={submitting}
+                >
+                  {roles.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="signup-select-chevron" size={16} />
               </div>
             </div>
 
-            {/* Password */}
-            <div className="form-group" style={{ marginBottom: '20px' }}>
+            {/* Row 4: Password */}
+            <div className="form-group">
               <label className="form-label" htmlFor="password">Password</label>
               <div className="input-wrapper">
-                <Lock className="input-icon-left" size={18} />
+                <Lock className="input-icon-left" size={16} />
                 <input 
                   type={showPassword ? "text" : "password"} 
                   id="password"
                   className="form-control signup-input-password"
-                  style={{ paddingRight: '46px' }}
                   placeholder="At least 6 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -251,6 +274,7 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
                   className="input-icon-right"
                   onClick={() => setShowPassword(!showPassword)}
                   disabled={submitting}
+                  title={showPassword ? 'Hide Password' : 'Show Password'}
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -260,8 +284,7 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
             {/* Submit */}
             <button 
               type="submit" 
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '14px 20px' }}
+              className="btn btn-primary signup-submit-btn"
               disabled={submitting}
             >
               {submitting ? 'Registering Account...' : 'Create Account'}

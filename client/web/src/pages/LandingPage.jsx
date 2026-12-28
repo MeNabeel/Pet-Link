@@ -7,7 +7,6 @@ import {
   Building2,
   Utensils,
   MapPin,
-  Star,
   Check,
   ShieldCheck,
   Navigation,
@@ -79,15 +78,11 @@ const DEMO_CLINICS = [
   { id: 'dha', name: 'DHA Veterinary Care', dist: '6.1 km', road: 'Phase 5 Commercial, Lahore', hours: '10:00 – 21:00', x: '72%', y: '68%' }
 ];
 
-const MARQUEE_ITEMS = [
-  'Lahore • Karachi • Islamabad',
-  'Verified Shelter Boarding',
-  'Live Meal & Care Logs',
-  'On-The-Road Pickup Tracking',
-  'GPS Red-Pin Vet Discovery',
-  'Safepay Pakistan & COD',
-  'Digital Vaccine Vault',
-  'Real Post-Stay Reviews'
+const MOSAIC_MAP_SPOTS = [
+  { id: 'm1', kind: 'vet', name: 'UVAS Pet Hospital', area: 'Outfall Rd, Lahore', badge: '2.0 km • 24/7 Vet', x: '24%', y: '34%' },
+  { id: 'm2', kind: 'shelter', name: 'Paw Pet Shelter', area: 'DHA Phase 5, Lahore', badge: '1,000 PKR/night • Pickup', x: '73%', y: '64%' },
+  { id: 'm3', kind: 'vet', name: 'Gulberg Pet Wellness', area: 'Block K, Gulberg 2', badge: '4.2 km • Verified Vet', x: '56%', y: '28%' },
+  { id: 'm4', kind: 'shelter', name: 'Happy Paws Boarding', area: 'Model Town, Lahore', badge: '1,200 PKR/night • Live Logs', x: '38%', y: '70%' }
 ];
 
 export default function LandingPage({ onNavigateToLogin, onNavigateToSignup }) {
@@ -103,6 +98,7 @@ export default function LandingPage({ onNavigateToLogin, onNavigateToSignup }) {
     { id: 1, title: 'Morning Meal Served', detail: 'Boiled chicken, kibble & fresh water', time: '09:15 AM' }
   ]);
   const [selectedPin, setSelectedPin] = useState(DEMO_CLINICS[0]);
+  const [activeMapSpot, setActiveMapSpot] = useState(MOSAIC_MAP_SPOTS[0]);
   const [demoPayMethod, setDemoPayMethod] = useState('safepay');
   const [expandedSplit, setExpandedSplit] = useState('parent');
 
@@ -358,19 +354,7 @@ export default function LandingPage({ onNavigateToLogin, onNavigateToSignup }) {
         </div>
       </section>
 
-      {/* SECTION 2: KINETIC EDITORIAL TICKER */}
-      <div className="plx-marquee-band" aria-hidden="true">
-        <div className="plx-marquee-track">
-          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((text, idx) => (
-            <span key={idx} className="plx-marquee-item">
-              <span>{text}</span>
-              <span className="plx-marquee-sep" />
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {/* SECTION 3: INTERACTIVE STICKY "A DAY IN PETLINK" SIMULATOR */}
+      {/* SECTION 2: INTERACTIVE STICKY "A DAY IN PETLINK" SIMULATOR */}
       <section id="story" className="plx-story-section">
         <div className="plx-container">
           <motion.div
@@ -801,33 +785,67 @@ export default function LandingPage({ onNavigateToLogin, onNavigateToSignup }) {
             </motion.div>
 
             <motion.div
-              className="plx-mosaic-card ink"
+              className="plx-mosaic-card ink plx-mosaic-map-card"
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ root: scrollRef, once: true, amount: 0.2 }}
               transition={{ duration: 0.5, delay: 0.08 }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <motion.span
-                    key={i}
-                    initial={{ scale: 0, rotate: -25 }}
-                    whileInView={{ scale: 1, rotate: 0 }}
-                    viewport={{ root: scrollRef, once: true, amount: 0.5 }}
-                    transition={{ delay: 0.08 * i, type: 'spring', stiffness: 320, damping: 18 }}
+              <div className="plx-mosaic-map">
+                {/* Stylized road network SVG */}
+                <svg className="plx-mosaic-map-svg" viewBox="0 0 460 190" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M-10 148 C 90 120, 180 140, 270 96 C 350 56, 405 64, 470 30" stroke="rgba(147, 197, 253, 0.34)" strokeWidth="2.5" />
+                  <path d="M40 -10 C 90 60, 128 118, 178 200" stroke="rgba(147, 197, 253, 0.22)" strokeWidth="2" />
+                  <path d="M230 -10 C 260 66, 300 122, 356 200" stroke="rgba(147, 197, 253, 0.2)" strokeWidth="2" />
+                  <path d="M-10 62 C 130 58, 225 78, 470 118" stroke="rgba(255, 255, 255, 0.14)" strokeWidth="1.5" strokeDasharray="5 5" />
+                  <circle cx="215" cy="94" r="56" stroke="rgba(56, 189, 248, 0.22)" strokeWidth="1.5" />
+                  <circle cx="215" cy="94" r="96" stroke="rgba(56, 189, 248, 0.12)" strokeWidth="1" />
+                </svg>
+
+                <div className="plx-mosaic-map-legend">
+                  <span><i className="dot-vet" /> Vet Clinics</span>
+                  <span><i className="dot-shelter" /> Shelters</span>
+                </div>
+
+                {MOSAIC_MAP_SPOTS.map((spot) => {
+                  const isActive = activeMapSpot.id === spot.id;
+                  return (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      className={`plx-mosaic-pin ${spot.kind} ${isActive ? 'active' : ''}`}
+                      style={{ left: spot.x, top: spot.y }}
+                      onMouseEnter={() => setActiveMapSpot(spot)}
+                      onClick={() => setActiveMapSpot(spot)}
+                      aria-label={spot.name}
+                    >
+                      <MapPin size={14} />
+                    </button>
+                  );
+                })}
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeMapSpot.id}
+                    className="plx-mosaic-map-hud"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.16 }}
                   >
-                    <Star size={20} fill="#F59E0B" color="#F59E0B" />
-                  </motion.span>
-                ))}
-                <span style={{ marginLeft: '8px', fontSize: '12.5px', fontWeight: 700, color: '#FCD34D' }}>
-                  100% Verified Stays
-                </span>
+                    <div>
+                      <div className="plx-hud-title">{activeMapSpot.name}</div>
+                      <div className="plx-hud-sub">{activeMapSpot.area}</div>
+                    </div>
+                    <span className={`plx-hud-pill ${activeMapSpot.kind}`}>{activeMapSpot.badge}</span>
+                  </motion.div>
+                </AnimatePresence>
               </div>
 
-              <div>
-                <h3 className="plx-mosaic-title">Dynamic Ratings You Can Trust</h3>
+              <div style={{ marginTop: '16px' }}>
+                <h3 className="plx-mosaic-title">Live Vet & Shelter Map</h3>
                 <p className="plx-mosaic-desc">
-                  No static placeholder stars. Every shelter rating on PetLink is calculated live from pet parents who actually completed a stay.
+                  Hover or tap pins across Lahore, Karachi & Islamabad to inspect nearby veterinary clinics and verified boarding shelters with one-tap directions.
                 </p>
               </div>
             </motion.div>

@@ -274,9 +274,6 @@ exports.forgotPassword = async (req, res) => {
       }
     });
 
-    otpCooldownMap.set(user.id, Date.now());
-    otpAttemptMap.set(user.id, 0);
-
     // Send Recovery Email
     const message = `
       Hello ${user.name || 'PetLink Member'},
@@ -309,6 +306,10 @@ exports.forgotPassword = async (req, res) => {
       html,
     });
 
+    // Only start cooldown & reset attempts after email actually dispatches
+    otpCooldownMap.set(user.id, Date.now());
+    otpAttemptMap.set(user.id, 0);
+
     const maskedEmail = maskEmailAddress(deliveryEmail);
     res.status(200).json({
       message: `6-digit verification code sent to ${maskedEmail}`,
@@ -316,7 +317,11 @@ exports.forgotPassword = async (req, res) => {
       cooldownSeconds: 60
     });
   } catch (error) {
-    res.status(500).json({ message: 'Forgot password operation failed', error: error.message });
+    console.error('forgotPassword error:', error);
+    res.status(500).json({
+      message: error.message || 'Forgot password operation failed',
+      error: error.message
+    });
   }
 };
 

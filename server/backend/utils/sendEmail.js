@@ -9,8 +9,17 @@ const fetch = require('node-fetch');
  *  3. Dynamic Ethereal test account / console fallback for local dev
  */
 const sendEmail = async (options) => {
-  const senderEmail = process.env.BREVO_SENDER_EMAIL || process.env.SMTP_FROM || process.env.SMTP_USER || 'noreply@petlink.com';
-  const senderName = process.env.BREVO_SENDER_NAME || 'PetLink Security';
+  const isPlaceholder = (addr) => !addr || addr.trim().toLowerCase() === 'noreply@petlink.com';
+  const rawBrevoSender = (process.env.BREVO_SENDER_EMAIL || '').trim();
+  const rawSmtpUser = (process.env.SMTP_USER || '').trim();
+  const rawSmtpFrom = (process.env.SMTP_FROM || '').trim();
+
+  const senderEmail =
+    (!isPlaceholder(rawBrevoSender) && rawBrevoSender) ||
+    (!isPlaceholder(rawSmtpUser) && rawSmtpUser) ||
+    (!isPlaceholder(rawSmtpFrom) && rawSmtpFrom) ||
+    'noreply@petlink.com';
+  const senderName = (process.env.BREVO_SENDER_NAME || 'PetLink Security').trim();
 
   // 1. Brevo HTTP Transactional API (300 free emails/day, HTTPS port 443)
   if (process.env.BREVO_API_KEY) {
@@ -120,7 +129,7 @@ const sendEmail = async (options) => {
     return { provider, messageId: info.messageId, previewUrl: previewUrl || null };
   } catch (error) {
     console.error(`Nodemailer delivery failure: ${error.message}`);
-    throw new Error('Email could not be delivered.');
+    throw new Error(`Email could not be delivered (${error.message}).`);
   }
 };
 

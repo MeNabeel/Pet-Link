@@ -79,7 +79,8 @@ export default function ForgotPassword({ onNavigateToLogin, onBackToHome }) {
         if (data.retryAfterSeconds) {
           setCooldown(data.retryAfterSeconds);
         }
-        throw new Error(data.message || 'Verification code dispatch failed.');
+        const detail = data.error && data.error !== data.message ? `${data.message}: ${data.error}` : data.message;
+        throw new Error(detail || 'Verification code dispatch failed.');
       }
 
       setMaskedEmail(data.maskedEmail || cleanEmail);

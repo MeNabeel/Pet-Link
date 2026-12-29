@@ -1,39 +1,53 @@
 import API_URL from '../config';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import {
+  StyleSheet, Text, View, Image, TextInput, TouchableOpacity,
+  ScrollView, ActivityIndicator, Modal
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { validateStrongPassword } from '../utils/passwordPolicy';
+import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 
 export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [role, setRole] = useState('user');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
+  const [termsVisible, setTermsVisible] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const validateForm = () => {
-    if (!name || !email || !phone || !address || !role || !password) {
+    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !password || !confirmPassword) {
       return 'All fields are required for registration.';
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(email.trim())) {
       return 'Please enter a valid email address.';
-    }
-
-    if (password.length < 6) {
-      return 'Password must be at least 6 characters.';
     }
 
     const pkPhoneRegex = /^((\+92)|(0092))?\s?3\d{2}\s?\d{7}$|^03\d{9}$/;
     if (!pkPhoneRegex.test(phone.replace(/[\s-]/g, ''))) {
       return 'Please enter a valid Pakistani mobile number (e.g. 03001234567).';
+    }
+
+    const pwdErr = validateStrongPassword(password);
+    if (pwdErr) return pwdErr;
+
+    if (password !== confirmPassword) {
+      return 'Password and Confirm Password do not match.';
+    }
+
+    if (!acceptedTerms) {
+      return 'You must agree to PetLink’s Terms of Service & Privacy Policy.';
     }
 
     return null;
@@ -54,7 +68,15 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
       const response = await fetch(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, phone, address, role, password }),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          address: address.trim(),
+          role: 'user', // Strictly Pet Parent account on Mobile App
+          password,
+          acceptedTerms: true,
+        }),
       });
 
       const data = await response.json();
@@ -63,55 +85,49 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
         throw new Error(data.message || 'Registration failed');
       }
 
-      setSuccess('Account created successfully! Auto-authenticating...');
+      setSuccess('Account created! Signing you in...');
       if (onSignupSuccess) {
         setTimeout(() => {
           onSignupSuccess(data);
-        }, 1500);
+        }, 1000);
       }
     } catch (err) {
-      setError(err.message || 'Registration failed. Network error or server inactive.');
+      setError(err.message || 'Registration failed. Check your connection.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const roles = [
-    { label: 'User', value: 'user' },
-    { label: 'Shelter Provider', value: 'shelter_provider' },
-    { label: 'Administrator', value: 'admin' },
-  ];
-
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.card}>
-        {/* Top Header */}
-        <View style={styles.header}>
-          <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
-          <Text style={styles.title}>Register</Text>
-          <Text style={styles.subtitle}>Create your centralized PetLink account</Text>
-        </View>
+      <View style={styles.brandBanner}>
+        <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
+        <Text style={styles.brandTitle}>Create Pet Parent Account</Text>
+        <Text style={styles.brandTagline}>One mobile app for all your pet’s care</Text>
+      </View>
 
+      <View style={styles.card}>
         {error ? (
           <View style={styles.errorAlert}>
-            <Text style={styles.errorText}>⚠️ {error}</Text>
+            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
 
         {success ? (
           <View style={styles.successAlert}>
-            <Text style={styles.successText}>✨ {success}</Text>
+            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
+            <Text style={styles.successText}>{success}</Text>
           </View>
         ) : null}
 
-        {/* Full Name */}
         <View style={styles.formGroup}>
           <Text style={styles.label}>Full Name</Text>
           <View style={styles.inputWrapper}>
-            <Feather name="user" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Enter full name" 
+            <Feather name="user" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="Enter full name"
               placeholderTextColor={COLORS.muted}
               value={name}
               onChangeText={setName}
@@ -120,14 +136,13 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           </View>
         </View>
 
-        {/* Email Address */}
         <View style={styles.formGroup}>
           <Text style={styles.label}>Email Address</Text>
           <View style={styles.inputWrapper}>
-            <Feather name="mail" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="name@example.com" 
+            <Feather name="mail" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="name@example.com"
               placeholderTextColor={COLORS.muted}
               keyboardType="email-address"
               autoCapitalize="none"
@@ -138,66 +153,46 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           </View>
         </View>
 
-        {/* Phone Number */}
+        <View style={styles.row2}>
+          <View style={[styles.formGroup, { flex: 1 }]}>
+            <Text style={styles.label}>Phone Number</Text>
+            <View style={styles.inputWrapper}>
+              <Feather name="phone" size={15} color={COLORS.muted} style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="03xxxxxxxxx"
+                placeholderTextColor={COLORS.muted}
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+                editable={!submitting}
+              />
+            </View>
+          </View>
+
+          <View style={[styles.formGroup, { flex: 1 }]}>
+            <Text style={styles.label}>City / Address</Text>
+            <View style={styles.inputWrapper}>
+              <Feather name="map-pin" size={15} color={COLORS.muted} style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="Lahore, PK"
+                placeholderTextColor={COLORS.muted}
+                value={address}
+                onChangeText={setAddress}
+                editable={!submitting}
+              />
+            </View>
+          </View>
+        </View>
+
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Phone Number</Text>
+          <Text style={styles.label}>Strong Password</Text>
           <View style={styles.inputWrapper}>
-            <Feather name="phone" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="03xxxxxxxxx" 
-              placeholderTextColor={COLORS.muted}
-              keyboardType="phone-pad"
-              value={phone}
-              onChangeText={setPhone}
-              editable={!submitting}
-            />
-          </View>
-        </View>
-
-        {/* Physical Address */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>Physical Address</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="map-pin" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Street address, City" 
-              placeholderTextColor={COLORS.muted}
-              value={address}
-              onChangeText={setAddress}
-              editable={!submitting}
-            />
-          </View>
-        </View>
-
-        {/* Role Selector Grid */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>Select Your Role</Text>
-          <View style={styles.roleGrid}>
-            {roles.map((item) => (
-              <TouchableOpacity
-                key={item.value}
-                style={[styles.roleBtn, role === item.value && styles.roleBtnSelected]}
-                onPress={() => setRole(item.value)}
-                disabled={submitting}
-              >
-                <Text style={[styles.roleBtnText, role === item.value && styles.roleBtnTextSelected]}>
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        {/* Password */}
-        <View style={styles.formGroup}>
-          <Text style={styles.label}>Password</Text>
-          <View style={styles.passwordContainer}>
-            <Feather name="lock" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.passwordInput} 
-              placeholder="Enter password" 
+            <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="8+ chars, A-Z, a-z, 0-9, !@#"
               placeholderTextColor={COLORS.muted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
@@ -205,17 +200,52 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
               onChangeText={setPassword}
               editable={!submitting}
             />
-            <TouchableOpacity 
-              style={styles.eyeBtn} 
+            <TouchableOpacity
+              style={styles.eyeBtn}
               onPress={() => setShowPassword(!showPassword)}
               disabled={submitting}
             >
-              <Feather name={showPassword ? "eye-off" : "eye"} size={16} color={COLORS.muted} />
+              <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={COLORS.muted} />
             </TouchableOpacity>
+          </View>
+          <PasswordStrengthMeter password={password} />
+        </View>
+
+        <View style={styles.formGroup}>
+          <Text style={styles.label}>Confirm Password</Text>
+          <View style={styles.inputWrapper}>
+            <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="Re-enter password"
+              placeholderTextColor={COLORS.muted}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              editable={!submitting}
+            />
           </View>
         </View>
 
-        {/* Create Button */}
+        {/* Mandatory Terms & Privacy Checkbox */}
+        <View style={styles.termsBox}>
+          <TouchableOpacity
+            style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}
+            onPress={() => setAcceptedTerms(!acceptedTerms)}
+            disabled={submitting}
+          >
+            {acceptedTerms && <Feather name="check" size={12} color="#FFFFFF" />}
+          </TouchableOpacity>
+          <Text style={styles.termsText}>
+            I agree to PetLink’s{' '}
+            <Text style={styles.termsLink} onPress={() => setTermsVisible(true)}>
+              Terms of Service &amp; Privacy Policy
+            </Text>
+            .
+          </Text>
+        </View>
+
         <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
           {submitting ? (
             <ActivityIndicator size="small" color={COLORS.white} />
@@ -224,196 +254,237 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           )}
         </TouchableOpacity>
 
-        {/* Footer Navigation */}
         <TouchableOpacity style={styles.footerLink} onPress={onNavigateToLogin} disabled={submitting}>
           <Text style={styles.footerLinkText}>
             Already have an account? <Text style={styles.linkText}>Sign In Here</Text>
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Terms & Privacy Modal */}
+      <Modal visible={termsVisible} transparent animationType="fade" onRequestClose={() => setTermsVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Terms &amp; Privacy Policy</Text>
+              <TouchableOpacity onPress={() => setTermsVisible(false)}>
+                <Feather name="x" size={20} color="#475569" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalSecTitle}>1. Accurate Pet &amp; Contact Information</Text>
+              <Text style={styles.modalPara}>
+                Provide truthful vaccination records, medical notes, and contact details for all pet profiles, shelter bookings, and marketplace listings.
+              </Text>
+              <Text style={styles.modalSecTitle}>2. Shelter Boarding &amp; One-Pet Protection</Text>
+              <Text style={styles.modalPara}>
+                Pets booked into an active boarding stay lock to In Shelter status until check-out. Cancellations are allowed before check-in.
+              </Text>
+              <Text style={styles.modalSecTitle}>3. Data Security &amp; Privacy</Text>
+              <Text style={styles.modalPara}>
+                Passwords use bcrypt encryption and recovery OTP codes are SHA-256 hashed with a 10-minute expiry. GPS coordinates are used strictly to locate nearby clinics and shelters.
+              </Text>
+            </ScrollView>
+            <View style={styles.modalFoot}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setTermsVisible(false)}>
+                <Text style={styles.modalCancelText}>Close</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalAcceptBtn}
+                onPress={() => {
+                  setAcceptedTerms(true);
+                  setTermsVisible(false);
+                }}
+              >
+                <Text style={styles.modalAcceptText}>I Understand &amp; Accept</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.native || StyleSheet.create({
+const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.bgLight,
-    paddingVertical: 40,
+    paddingBottom: 28,
   },
-  card: {
-    maxWidth: 440,
-    width: '90%',
-    backgroundColor: COLORS.white,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 24,
-    shadowColor: '#111827',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  header: {
+  brandBanner: {
+    width: '100%',
+    backgroundColor: '#0056B3',
+    paddingTop: 26,
+    paddingBottom: 38,
     alignItems: 'center',
-    marginBottom: 24,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
   logo: {
-    width: 50,
-    height: 50,
-    borderRadius: 12,
-    marginBottom: 10,
+    width: 68,
+    height: 68,
+    borderRadius: 18,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.28)',
+    marginBottom: 8,
   },
-  title: {
-    fontSize: 24,
+  brandTitle: {
+    fontSize: 21,
     fontWeight: '800',
-    color: COLORS.dark,
+    color: '#FFFFFF',
   },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.muted,
+  brandTagline: {
+    fontSize: 12,
+    color: '#DBEAFE',
+    fontWeight: '600',
     marginTop: 2,
-    fontWeight: '500',
-    textAlign: 'center',
+  },
+  card: {
+    width: '92%',
+    maxWidth: 440,
+    marginTop: -22,
+    backgroundColor: COLORS.white,
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
   },
   errorAlert: {
+    flexDirection: 'row',
+    gap: 8,
     backgroundColor: '#FEF2F2',
     borderColor: '#FCA5A5',
     borderWidth: 1,
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 18,
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 12,
   },
-  errorText: {
-    color: '#DC2626',
-    fontSize: 13,
-    fontWeight: '500',
-  },
+  errorText: { flex: 1, color: '#DC2626', fontSize: 12.5, fontWeight: '500' },
   successAlert: {
+    flexDirection: 'row',
+    gap: 8,
     backgroundColor: '#F0FDF4',
     borderColor: '#86EFAC',
     borderWidth: 1,
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 18,
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 12,
   },
-  successText: {
-    color: '#16A34A',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  formGroup: {
-    marginBottom: 16,
-    width: '100%',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.darkLight,
-    marginBottom: 6,
-  },
+  successText: { flex: 1, color: '#16A34A', fontSize: 12.5, fontWeight: '600' },
+  row2: { flexDirection: 'row', gap: 10 },
+  formGroup: { marginBottom: 12 },
+  label: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 5 },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderColor: COLORS.border,
+    borderColor: '#CBD5E1',
     borderWidth: 1,
     borderRadius: 12,
-    backgroundColor: COLORS.white,
+    backgroundColor: '#F8FAFC',
   },
-  inputIcon: {
-    paddingLeft: 14,
-    color: COLORS.muted,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  inputIcon: { paddingLeft: 11 },
   input: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: COLORS.dark,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    backgroundColor: COLORS.white,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: COLORS.dark,
-  },
-  eyeBtn: {
-    paddingHorizontal: 14,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  roleGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  roleBtn: {
-    flex: 1,
-    minWidth: '45%',
-    backgroundColor: COLORS.bgLight,
-    borderColor: COLORS.border,
-    borderWidth: 1,
     paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 10,
+    paddingHorizontal: 9,
+    fontSize: 13.5,
+    color: COLORS.dark,
+  },
+  eyeBtn: { paddingHorizontal: 11, paddingVertical: 10 },
+  termsBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 14,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
   },
-  roleBtnSelected: {
-    backgroundColor: COLORS.white,
+  checkboxChecked: {
+    backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
-    borderWidth: 1.5,
   },
-  roleBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.muted,
-    textAlign: 'center',
-  },
-  roleBtnTextSelected: {
-    color: COLORS.primary,
-  },
+  termsText: { flex: 1, fontSize: 12.5, color: '#334155', lineHeight: 18 },
+  termsLink: { color: COLORS.primary, fontWeight: '700', textDecorationLine: 'underline' },
   submitBtn: {
     backgroundColor: COLORS.primary,
-    paddingVertical: 14,
-    borderRadius: 24,
-    width: '100%',
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  footerLink: { marginTop: 14, alignItems: 'center' },
+  footerLinkText: { fontSize: 13, color: COLORS.muted, fontWeight: '500' },
+  linkText: { color: COLORS.primary, fontWeight: '700' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
+    padding: 18,
   },
-  submitBtnText: {
-    color: COLORS.white,
-    fontSize: 15,
-    fontWeight: '700',
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '78%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    overflow: 'hidden',
   },
-  footerLink: {
-    marginTop: 18,
+  modalHead: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
   },
-  footerLinkText: {
-    fontSize: 13,
-    color: COLORS.muted,
-    fontWeight: '500',
+  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  modalBody: { padding: 16 },
+  modalSecTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A', marginBottom: 4, marginTop: 8 },
+  modalPara: { fontSize: 13, color: '#475569', lineHeight: 19, marginBottom: 6 },
+  modalFoot: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    padding: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
   },
-  linkText: {
-    color: COLORS.primary,
-    fontWeight: '600',
+  modalCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
   },
+  modalCancelText: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  modalAcceptBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+  },
+  modalAcceptText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 });

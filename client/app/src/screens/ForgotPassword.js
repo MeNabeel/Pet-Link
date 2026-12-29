@@ -1,26 +1,45 @@
 import API_URL from '../config';
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  StyleSheet, Text, View, Image, TextInput, TouchableOpacity,
+  ScrollView, ActivityIndicator
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { validateStrongPassword } from '../utils/passwordPolicy';
+import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 
 export default function ForgotPassword({ onNavigateToLogin }) {
-  const [step, setStep] = useState(1); 
+  const otpRefs = useRef([]);
+  const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
+  const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSendOtp = async () => {
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+
+  const dispatchOtp = async () => {
     setError('');
     setSuccess('');
 
-    if (!email) {
-      setError('Please enter your email address.');
+    const cleanEmail = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+      setError('Please enter a valid registered or recovery email address.');
       return;
     }
 
@@ -29,24 +48,55 @@ export default function ForgotPassword({ onNavigateToLogin }) {
       const response = await fetch(`${API_URL}/api/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: cleanEmail }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'OTP dispatch failed');
+        if (data.retryAfterSeconds) setCooldown(data.retryAfterSeconds);
+        const detail = data.error && data.error !== data.message ? `${data.message}: ${data.error}` : data.message;
+        throw new Error(detail || 'Verification code dispatch failed.');
       }
 
-      setSuccess('Verification OTP sent! Check console logs if local.');
-      setTimeout(() => {
-        setStep(2);
-        setSuccess('');
-      }, 2000);
+      setMaskedEmail(data.maskedEmail || cleanEmail);
+      setCooldown(data.cooldownSeconds || 60);
+      setOtpDigits(['', '', '', '', '', '']);
+      setSuccess(data.message || '6-digit code sent! Check your email inbox.');
+      setStep(2);
+      setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch (err) {
-      setError(err.message || 'Recovery failed. Verify backend is running.');
+      setError(err.message || 'Recovery failed. Please try again.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOtpChange = (index, rawVal) => {
+    const cleaned = rawVal.replace(/\D/g, '');
+    if (!cleaned) {
+      const next = [...otpDigits];
+      next[index] = '';
+      setOtpDigits(next);
+      return;
+    }
+    if (cleaned.length > 1) {
+      const pasted = cleaned.slice(0, 6).split('');
+      const next = ['', '', '', '', '', ''];
+      pasted.forEach((d, i) => { next[i] = d; });
+      setOtpDigits(next);
+      otpRefs.current[Math.min(pasted.length, 5)]?.focus();
+      return;
+    }
+    const next = [...otpDigits];
+    next[index] = cleaned;
+    setOtpDigits(next);
+    if (index < 5) otpRefs.current[index + 1]?.focus();
+  };
+
+  const handleOtpKeyPress = (index, e) => {
+    if (e.nativeEvent.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
     }
   };
 
@@ -54,13 +104,20 @@ export default function ForgotPassword({ onNavigateToLogin }) {
     setError('');
     setSuccess('');
 
-    if (!otp || !newPassword) {
-      setError('Please enter the OTP and your new password.');
+    const otpCode = otpDigits.join('');
+    if (otpCode.length !== 6) {
+      setError('Please enter the complete 6-digit verification code.');
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters.');
+    const pwdErr = validateStrongPassword(newPassword);
+    if (pwdErr) {
+      setError(pwdErr);
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('New password and Confirm Password do not match.');
       return;
     }
 
@@ -69,21 +126,25 @@ export default function ForgotPassword({ onNavigateToLogin }) {
       const response = await fetch(`${API_URL}/api/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, newPassword }),
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          otp: otpCode,
+          newPassword,
+        }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Reset failed');
+        throw new Error(data.message || 'Password reset failed');
       }
 
-      setSuccess('Password updated successfully! Directing to Login...');
+      setSuccess('Password updated securely! Redirecting to Sign In...');
       setTimeout(() => {
         onNavigateToLogin();
-      }, 2000);
+      }, 1500);
     } catch (err) {
-      setError(err.message || 'Reset request failed. Check OTP code correctness.');
+      setError(err.message || 'Reset failed. Check your 6-digit code.');
     } finally {
       setSubmitting(false);
     }
@@ -91,41 +152,42 @@ export default function ForgotPassword({ onNavigateToLogin }) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+      <View style={styles.brandBanner}>
+        <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
+        <Text style={styles.brandTitle}>Recover Password</Text>
+        <Text style={styles.brandTagline}>Step {step} of 2 • 6-Digit Email Verification</Text>
+      </View>
+
       <View style={styles.card}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
-          <Text style={styles.title}>Reset Password</Text>
-          <Text style={styles.subtitle}>
-            {step === 1 
-              ? 'Enter email to receive your 6-digit OTP verification code.'
-              : 'Enter verification OTP code and your new password.'
-            }
-          </Text>
-        </View>
+        <Text style={styles.subtitle}>
+          {step === 1
+            ? 'Enter your registered email (or recovery email) to receive a 6-digit code.'
+            : `Enter the 6-digit code sent to ${maskedEmail || email} and set a strong password.`}
+        </Text>
 
         {error ? (
           <View style={styles.errorAlert}>
-            <Text style={styles.errorText}>⚠️ {error}</Text>
+            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
 
         {success ? (
           <View style={styles.successAlert}>
-            <Text style={styles.successText}>✨ {success}</Text>
+            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
+            <Text style={styles.successText}>{success}</Text>
           </View>
         ) : null}
 
         {step === 1 ? (
-          /* Step 1: Send OTP */
-          <View style={{ width: '100%' }}>
+          <View>
             <View style={styles.formGroup}>
               <Text style={styles.label}>Email Address</Text>
               <View style={styles.inputWrapper}>
                 <Feather name="mail" size={16} color={COLORS.muted} style={styles.inputIcon} />
-                <TextInput 
-                  style={styles.input} 
-                  placeholder="name@example.com" 
+                <TextInput
+                  style={styles.input}
+                  placeholder="name@example.com"
                   placeholderTextColor={COLORS.muted}
                   keyboardType="email-address"
                   autoCapitalize="none"
@@ -136,41 +198,48 @@ export default function ForgotPassword({ onNavigateToLogin }) {
               </View>
             </View>
 
-            <TouchableOpacity style={styles.submitBtn} onPress={handleSendOtp} disabled={submitting}>
+            <TouchableOpacity style={styles.submitBtn} onPress={dispatchOtp} disabled={submitting}>
               {submitting ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.submitBtnText}>Send Verification OTP</Text>
+                <Text style={styles.submitBtnText}>Send Verification Code</Text>
               )}
             </TouchableOpacity>
           </View>
         ) : (
-          /* Step 2: Reset password */
-          <View style={{ width: '100%' }}>
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>Verification OTP</Text>
-              <View style={styles.inputWrapper}>
-                <Feather name="key" size={16} color={COLORS.muted} style={styles.inputIcon} />
-                <TextInput 
-                  style={styles.input} 
-                  placeholder="Enter 6-digit code" 
-                  placeholderTextColor={COLORS.muted}
-                  maxLength={6}
+          <View>
+            <View style={styles.otpHead}>
+              <Text style={styles.label}>6-Digit Code</Text>
+              <TouchableOpacity disabled={cooldown > 0 || submitting} onPress={dispatchOtp}>
+                <Text style={[styles.resendText, (cooldown > 0 || submitting) && { color: '#94A3B8' }]}>
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend Code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.otpRow}>
+              {otpDigits.map((digit, idx) => (
+                <TextInput
+                  key={idx}
+                  ref={(el) => { otpRefs.current[idx] = el; }}
+                  style={styles.otpBox}
                   keyboardType="number-pad"
-                  value={otp}
-                  onChangeText={setOtp}
+                  maxLength={6}
+                  value={digit}
+                  onChangeText={(val) => handleOtpChange(idx, val)}
+                  onKeyPress={(e) => handleOtpKeyPress(idx, e)}
                   editable={!submitting}
                 />
-              </View>
+              ))}
             </View>
 
             <View style={styles.formGroup}>
-              <Text style={styles.label}>New Password</Text>
-              <View style={styles.passwordContainer}>
-                <Feather name="lock" size={16} color={COLORS.muted} style={styles.inputIcon} />
-                <TextInput 
-                  style={styles.passwordInput} 
-                  placeholder="Enter new password" 
+              <Text style={styles.label}>New Strong Password</Text>
+              <View style={styles.inputWrapper}>
+                <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="8+ chars, A-Z, a-z, 0-9, !@#"
                   placeholderTextColor={COLORS.muted}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
@@ -178,19 +247,33 @@ export default function ForgotPassword({ onNavigateToLogin }) {
                   onChangeText={setNewPassword}
                   editable={!submitting}
                 />
-                <TouchableOpacity 
-                  style={styles.eyeBtn} 
-                  onPress={() => setShowPassword(!showPassword)}
-                  disabled={submitting}
-                >
-                  <Feather name={showPassword ? "eye-off" : "eye"} size={16} color={COLORS.muted} />
+                <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+                  <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={COLORS.muted} />
                 </TouchableOpacity>
+              </View>
+              <PasswordStrengthMeter password={newPassword} />
+            </View>
+
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Confirm New Password</Text>
+              <View style={styles.inputWrapper}>
+                <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Re-enter password"
+                  placeholderTextColor={COLORS.muted}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  editable={!submitting}
+                />
               </View>
             </View>
 
             <TouchableOpacity style={styles.submitBtn} onPress={handleResetPassword} disabled={submitting}>
               {submitting ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Text style={styles.submitBtnText}>Reset Password</Text>
               )}
@@ -198,10 +281,9 @@ export default function ForgotPassword({ onNavigateToLogin }) {
           </View>
         )}
 
-        {/* Return link */}
         <TouchableOpacity style={styles.footerLink} onPress={onNavigateToLogin} disabled={submitting}>
           <Text style={styles.footerLinkText}>
-            Remember credentials? <Text style={styles.linkText}>Sign In Here</Text>
+            Remember your password? <Text style={styles.linkText}>Sign In Here</Text>
           </Text>
         </TouchableOpacity>
       </View>
@@ -209,155 +291,98 @@ export default function ForgotPassword({ onNavigateToLogin }) {
   );
 }
 
-const styles = StyleSheet.native || StyleSheet.create({
-  container: {
-    flexGrow: 1,
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, backgroundColor: '#F1F5F9', alignItems: 'center', paddingBottom: 28 },
+  brandBanner: {
+    width: '100%',
+    backgroundColor: '#0056B3',
+    paddingTop: 28,
+    paddingBottom: 40,
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.bgLight,
-    paddingVertical: 40,
-  },
-  card: {
-    maxWidth: 440,
-    width: '90%',
-    backgroundColor: COLORS.white,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 24,
-    shadowColor: '#111827',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 24,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
   logo: {
-    width: 50,
-    height: 50,
-    borderRadius: 12,
-    marginBottom: 10,
+    width: 70,
+    height: 70,
+    borderRadius: 18,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.28)',
+    marginBottom: 8,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: COLORS.dark,
-    textAlign: 'center',
+  brandTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
+  brandTagline: { fontSize: 12, color: '#DBEAFE', fontWeight: '600', marginTop: 2 },
+  card: {
+    width: '92%',
+    maxWidth: 440,
+    marginTop: -22,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 4,
   },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.muted,
-    marginTop: 4,
-    fontWeight: '500',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
+  subtitle: { fontSize: 13, color: COLORS.muted, marginBottom: 16, lineHeight: 19 },
   errorAlert: {
+    flexDirection: 'row',
+    gap: 8,
     backgroundColor: '#FEF2F2',
     borderColor: '#FCA5A5',
     borderWidth: 1,
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 18,
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 12,
   },
-  errorText: {
-    color: '#DC2626',
-    fontSize: 13,
-    fontWeight: '500',
-  },
+  errorText: { flex: 1, color: '#DC2626', fontSize: 12.5, fontWeight: '500' },
   successAlert: {
+    flexDirection: 'row',
+    gap: 8,
     backgroundColor: '#F0FDF4',
     borderColor: '#86EFAC',
     borderWidth: 1,
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 18,
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 12,
   },
-  successText: {
-    color: '#16A34A',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  formGroup: {
-    marginBottom: 16,
-    width: '100%',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.darkLight,
-    marginBottom: 6,
-  },
+  successText: { flex: 1, color: '#16A34A', fontSize: 12.5, fontWeight: '600' },
+  formGroup: { marginBottom: 14 },
+  label: { fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 5 },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderColor: COLORS.border,
+    borderColor: '#CBD5E1',
     borderWidth: 1,
     borderRadius: 12,
-    backgroundColor: COLORS.white,
+    backgroundColor: '#F8FAFC',
   },
-  inputIcon: {
-    paddingLeft: 14,
-    color: COLORS.muted,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  input: {
+  inputIcon: { paddingLeft: 12 },
+  input: { flex: 1, paddingVertical: 11, paddingHorizontal: 10, fontSize: 14, color: COLORS.dark },
+  eyeBtn: { paddingHorizontal: 12, paddingVertical: 10 },
+  otpHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  resendText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  otpRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  otpBox: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    fontSize: 14,
-    color: COLORS.dark,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderColor: COLORS.border,
-    borderWidth: 1,
+    height: 46,
     borderRadius: 12,
-    backgroundColor: COLORS.white,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    fontSize: 14,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    textAlign: 'center',
+    fontSize: 20,
+    fontWeight: '800',
     color: COLORS.dark,
-  },
-  eyeBtn: {
-    paddingHorizontal: 14,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   submitBtn: {
     backgroundColor: COLORS.primary,
-    paddingVertical: 14,
-    borderRadius: 24,
-    width: '100%',
+    paddingVertical: 13,
+    borderRadius: 14,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
+    marginTop: 4,
   },
-  submitBtnText: {
-    color: COLORS.white,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  footerLink: {
-    marginTop: 20,
-    alignItems: 'center',
-  },
-  footerLinkText: {
-    fontSize: 13,
-    color: COLORS.muted,
-    fontWeight: '500',
-  },
-  linkText: {
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
+  submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  footerLink: { marginTop: 16, alignItems: 'center' },
+  footerLinkText: { fontSize: 13, color: COLORS.muted, fontWeight: '500' },
+  linkText: { color: COLORS.primary, fontWeight: '700' },
 });

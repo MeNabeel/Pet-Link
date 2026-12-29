@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import UserAvatar from '../components/UserAvatar';
 
 const { width } = Dimensions.get('window');
 
@@ -150,13 +151,12 @@ export default function Dashboard({ user, onLogout, onNavigate }) {
       <View style={styles.greetingRow}>
         <View style={styles.greetingLeft}>
           <View style={styles.avatarWrapper}>
-            {user.profilePic ? (
-              <Image source={{ uri: user.profilePic }} style={styles.userAvatar} />
-            ) : (
-              <View style={styles.defaultAvatarIcon}>
-                <Feather name="user" size={20} color="#5C6B73" />
-              </View>
-            )}
+            <UserAvatar
+              src={user.profilePic}
+              name={user.name}
+              email={user.email}
+              size={44}
+            />
             <View style={styles.activeIndicator} />
           </View>
 

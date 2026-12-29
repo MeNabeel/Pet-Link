@@ -1,6 +1,9 @@
 import API_URL from '../config';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Image, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import {
+  StyleSheet, Text, View, Image, TextInput, TouchableOpacity,
+  ScrollView, ActivityIndicator
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 
@@ -14,11 +17,11 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
   const [submitting, setSubmitting] = useState(false);
 
   const validateForm = () => {
-    if (!email || !password) {
+    if (!email.trim() || !password) {
       return 'Please enter both email and password.';
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(email.trim())) {
       return 'Please enter a valid email address.';
     }
     if (password.length < 6) {
@@ -42,7 +45,7 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
       const response = await fetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
 
       const data = await response.json();
@@ -51,14 +54,22 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
         throw new Error(data.message || 'Authentication failed');
       }
 
+      // Mobile App is strictly for Pet Parent (user) accounts only
+      if (data.role === 'admin' || data.role === 'shelter_provider') {
+        setError(
+          'PetLink Mobile App is exclusively for Pet Parents. Please sign in on the PetLink Web Portal (pet-link-ashen.vercel.app) for Admin or Shelter Provider accounts.'
+        );
+        return;
+      }
+
       setSuccess(`Welcome back, ${data.name}!`);
       if (onLoginSuccess) {
         setTimeout(() => {
           onLoginSuccess(data);
-        }, 1200);
+        }, 900);
       }
     } catch (err) {
-      setError(err.message || 'Network error. Make sure backend is running.');
+      setError(err.message || 'Network error. Please check your internet connection.');
     } finally {
       setSubmitting(false);
     }
@@ -66,25 +77,30 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
 
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+      {/* PetLink Blue Brand Hero */}
+      <View style={styles.brandBanner}>
+        <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
+        <Text style={styles.brandTitle}>PetLink</Text>
+        <Text style={styles.brandTagline}>Pet Parent Mobile Companion</Text>
+      </View>
+
       <View style={styles.card}>
-        {/* Top Logo and Tagline */}
-        <View style={styles.header}>
-          <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
-          <Text style={styles.title}>Welcome back</Text>
-          <Text style={styles.subtitle}>
-            Log in to manage your pet's health and wellness journey.
-          </Text>
-        </View>
+        <Text style={styles.title}>Welcome back</Text>
+        <Text style={styles.subtitle}>
+          Log in to manage your pets, shelter stays, nearby vets, and orders.
+        </Text>
 
         {error ? (
           <View style={styles.errorAlert}>
-            <Text style={styles.errorText}>⚠️ {error}</Text>
+            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
 
         {success ? (
           <View style={styles.successAlert}>
-            <Text style={styles.successText}>✨ {success}</Text>
+            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
+            <Text style={styles.successText}>{success}</Text>
           </View>
         ) : null}
 
@@ -93,9 +109,9 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
           <Text style={styles.label}>Email Address</Text>
           <View style={styles.inputWrapper}>
             <Feather name="mail" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Enter your email" 
+            <TextInput
+              style={styles.input}
+              placeholder="name@example.com"
               placeholderTextColor={COLORS.muted}
               keyboardType="email-address"
               autoCapitalize="none"
@@ -109,11 +125,11 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
         {/* Password Field */}
         <View style={styles.formGroup}>
           <Text style={styles.label}>Password</Text>
-          <View style={styles.passwordContainer}>
+          <View style={styles.inputWrapper}>
             <Feather name="lock" size={16} color={COLORS.muted} style={styles.inputIcon} />
-            <TextInput 
-              style={styles.passwordInput} 
-              placeholder="Enter your password" 
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your password"
               placeholderTextColor={COLORS.muted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
@@ -121,184 +137,193 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
               onChangeText={setPassword}
               editable={!submitting}
             />
-            <TouchableOpacity 
-              style={styles.eyeBtn} 
+            <TouchableOpacity
+              style={styles.eyeBtn}
               onPress={() => setShowPassword(!showPassword)}
               disabled={submitting}
             >
-              <Feather name={showPassword ? "eye-off" : "eye"} size={16} color={COLORS.muted} />
+              <Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={COLORS.muted} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Forgot Password */}
-        <TouchableOpacity style={styles.forgotBtn} onPress={onNavigateToForgot} disabled={submitting}>
+        <TouchableOpacity
+          style={styles.forgotWrap}
+          onPress={onNavigateToForgot}
+          disabled={submitting}
+        >
           <Text style={styles.forgotText}>Forgot Password?</Text>
         </TouchableOpacity>
 
-        {/* Login Button */}
         <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
           {submitting ? (
             <ActivityIndicator size="small" color={COLORS.white} />
           ) : (
-            <Text style={styles.submitBtnText}>Login</Text>
+            <Text style={styles.submitBtnText}>Sign In</Text>
           )}
         </TouchableOpacity>
 
-        {/* Divider */}
-        <View style={styles.dividerContainer}>
+        <View style={styles.dividerRow}>
           <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or</Text>
+          <Text style={styles.dividerText}>OR</Text>
           <View style={styles.dividerLine} />
         </View>
 
-        {/* Signup Outline Button */}
-        <TouchableOpacity style={styles.signupOutlineBtn} onPress={onNavigateToSignup} disabled={submitting}>
-          <Text style={styles.signupOutlineBtnText}>Sign Up for PetLink</Text>
+        <TouchableOpacity
+          style={styles.outlineBtn}
+          onPress={onNavigateToSignup}
+          disabled={submitting}
+        >
+          <Text style={styles.outlineBtnText}>Create Pet Parent Account</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.native || StyleSheet.create({
+const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.bgLight,
-    paddingVertical: 40,
+    paddingBottom: 28,
   },
-  card: {
-    maxWidth: 440,
-    width: '90%',
-    backgroundColor: COLORS.white,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 24,
-    shadowColor: '#111827',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  header: {
+  brandBanner: {
+    width: '100%',
+    backgroundColor: '#0056B3',
+    paddingTop: 34,
+    paddingBottom: 46,
     alignItems: 'center',
-    marginBottom: 24,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
   logo: {
-    width: 50,
-    height: 50,
-    borderRadius: 12,
-    marginBottom: 12,
+    width: 84,
+    height: 84,
+    borderRadius: 22,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.28)',
+    marginBottom: 10,
+  },
+  brandTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.6,
+  },
+  brandTagline: {
+    fontSize: 12.5,
+    color: '#DBEAFE',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  card: {
+    width: '92%',
+    maxWidth: 430,
+    marginTop: -26,
+    backgroundColor: COLORS.white,
+    borderRadius: 22,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
   },
   title: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
     color: COLORS.dark,
-    textAlign: 'center',
+    letterSpacing: -0.4,
   },
   subtitle: {
     fontSize: 13,
     color: COLORS.muted,
     marginTop: 4,
-    fontWeight: '500',
-    textAlign: 'center',
+    marginBottom: 18,
     lineHeight: 18,
   },
   errorAlert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
     backgroundColor: '#FEF2F2',
     borderColor: '#FCA5A5',
     borderWidth: 1,
-    padding: 12,
+    padding: 11,
     borderRadius: 12,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   errorText: {
+    flex: 1,
     color: '#DC2626',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '500',
+    lineHeight: 18,
   },
   successAlert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
     backgroundColor: '#F0FDF4',
     borderColor: '#86EFAC',
     borderWidth: 1,
-    padding: 12,
+    padding: 11,
     borderRadius: 12,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   successText: {
+    flex: 1,
     color: '#16A34A',
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   formGroup: {
-    marginBottom: 16,
-    width: '100%',
+    marginBottom: 14,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.darkLight,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#334155',
     marginBottom: 6,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderColor: COLORS.border,
+    borderColor: '#CBD5E1',
     borderWidth: 1,
     borderRadius: 12,
-    backgroundColor: COLORS.white,
+    backgroundColor: '#F8FAFC',
   },
   inputIcon: {
-    paddingLeft: 14,
-    color: COLORS.muted,
-    justifyContent: 'center',
-    alignItems: 'center',
+    paddingLeft: 13,
   },
   input: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: COLORS.dark,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    backgroundColor: COLORS.white,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
     fontSize: 14,
     color: COLORS.dark,
   },
   eyeBtn: {
-    paddingHorizontal: 14,
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
-  forgotBtn: {
+  forgotWrap: {
     alignSelf: 'flex-end',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   forgotText: {
+    fontSize: 12.5,
+    fontWeight: '700',
     color: COLORS.primary,
-    fontSize: 13,
-    fontWeight: '600',
   },
   submitBtn: {
     backgroundColor: COLORS.primary,
-    paddingVertical: 14,
-    borderRadius: 24,
-    width: '100%',
+    paddingVertical: 13,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -307,36 +332,33 @@ const styles = StyleSheet.native || StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  dividerContainer: {
+  dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: 20,
+    marginVertical: 16,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: COLORS.border,
+    backgroundColor: '#E2E8F0',
   },
   dividerText: {
-    paddingHorizontal: 12,
-    fontSize: 12,
-    color: COLORS.muted,
-    fontWeight: '600',
-    textTransform: 'uppercase',
+    paddingHorizontal: 10,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94A3B8',
   },
-  signupOutlineBtn: {
-    backgroundColor: 'transparent',
+  outlineBtn: {
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
     borderColor: COLORS.primary,
-    borderWidth: 1,
-    paddingVertical: 14,
-    borderRadius: 24,
-    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  signupOutlineBtnText: {
+  outlineBtnText: {
     color: COLORS.primary,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
 });

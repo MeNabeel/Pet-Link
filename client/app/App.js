@@ -20,14 +20,14 @@ import AccountSettings from './src/screens/AccountSettings';
 import MyPets from './src/screens/MyPets';
 import PetForm from './src/screens/PetForm';
 import PetDetails from './src/screens/PetDetails';
-import AdminDashboard from './src/screens/AdminDashboard';
 import Store from './src/screens/Store';
-import ShelterProviderDashboard from './src/screens/ShelterProviderDashboard';
 import FindShelters from './src/screens/FindShelters';
 import ShelterDetails from './src/screens/ShelterDetails';
 import ServicesChooser from './src/screens/ServicesChooser';
 import FindClinics from './src/screens/FindClinics';
 import ClinicDetails from './src/screens/ClinicDetails';
+import Notifications from './src/screens/Notifications';
+import { UIThemeProvider, useUITheme } from './src/components/ui';
 import { COLORS } from './src/constants/theme';
 
 // Override global Text rendering styles to map standard font family and weights
@@ -55,7 +55,8 @@ Text.render = function (...args) {
   });
 };
 
-export default function App() {
+function AppContent() {
+  const { tokens, isDark } = useUITheme();
   const [screen, setScreen] = useState('splash');
   const [user, setUser] = useState(null);
   const [petSubView, setPetSubView] = useState('list');
@@ -63,6 +64,7 @@ export default function App() {
   const [selectedShelterId, setSelectedShelterId] = useState(null);
   const [selectedClinicId, setSelectedClinicId] = useState(null);
   const [storeInitialMode, setStoreInitialMode] = useState('products');
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const [fontsLoaded] = useFonts({
     'Outfit-Regular': Outfit_400Regular,
@@ -94,11 +96,12 @@ export default function App() {
 
   const handleUpdateUser = async (updatedUser) => {
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+
       const response = await fetch(`${API_URL}/api/auth/profile`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           userId: updatedUser._id,
           name: updatedUser.name,
@@ -119,7 +122,7 @@ export default function App() {
 
       const data = await response.json();
       if (response.ok) {
-        setUser(data);
+        setUser((prev) => ({ ...data, token: data.token || prev?.token }));
       } else {
         alert(data.message || 'Failed to update profile details on server');
       }
@@ -135,17 +138,24 @@ export default function App() {
     setScreen('profile');
   };
 
-  // Pull freshest profile data from MongoDB backend on screen transitions
+  // Sync profile (preserving JWT token) + lightweight unread notification count
   React.useEffect(() => {
     if (user && user._id && ['dashboard', 'profile'].includes(screen)) {
       fetch(`${API_URL}/api/auth/profile/${user._id}`)
         .then(res => res.json())
         .then(data => {
           if (data && data._id) {
-            setUser(data);
+            setUser((prev) => ({ ...data, token: data.token || prev?.token }));
           }
         })
         .catch(err => console.log('Error syncing profile:', err));
+
+      fetch(`${API_URL}/api/notifications/unread-count/${user._id}`)
+        .then(res => res.json())
+        .then(data => {
+          if (typeof data?.count === 'number') setUnreadNotifications(data.count);
+        })
+        .catch(() => {});
     }
   }, [screen]);
 
@@ -153,7 +163,10 @@ export default function App() {
     return null;
   }
 
-  const showNav = ['dashboard', 'profile', 'settings', 'mypets', 'store', 'findShelters', 'shelterDetails', 'services', 'findClinics', 'clinicDetails'].includes(screen) && !(user && (user.role === 'admin' || user.role === 'shelter_provider'));
+  const showNav = [
+    'dashboard', 'profile', 'settings', 'mypets', 'store',
+    'findShelters', 'shelterDetails', 'services', 'findClinics', 'clinicDetails', 'notifications'
+  ].includes(screen);
 
   const handleTabPress = (tabName) => {
     if (tabName === 'home') {
@@ -184,18 +197,28 @@ export default function App() {
   const activeTab = getActiveTab();
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        <StatusBar style="dark" />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: tokens.bg }]}>
+      <View style={[styles.container, { backgroundColor: tokens.bg }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
 
         {showNav && user && (
-          <View style={styles.headerBar}>
+          <View style={[styles.headerBar, { backgroundColor: tokens.surface, borderBottomColor: tokens.border }]}>
             <TouchableOpacity style={styles.headerBrandRow} onPress={() => setScreen('dashboard')}>
               <Image source={require('./assets/logo/logo.jpeg')} style={styles.headerLogo} />
-              <Text style={styles.headerTitle}>PetLink</Text>
+              <Text style={[styles.headerTitle, { color: tokens.text }]}>PetLink</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.headerNotification} onPress={() => alert('No new notifications')}>
-              <Feather name="bell" size={18} color={COLORS.dark} />
+            <TouchableOpacity
+              style={[styles.headerNotification, { backgroundColor: tokens.surfaceSubtle }]}
+              onPress={() => setScreen('notifications')}
+            >
+              <Feather name="bell" size={18} color={tokens.text} />
+              {unreadNotifications > 0 && (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>
+                    {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                  </Text>
+                </View>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -227,17 +250,7 @@ export default function App() {
             />
           )}
 
-          {screen === 'dashboard' && user && user.role === 'shelter_provider' ? (
-            <ShelterProviderDashboard
-              user={user}
-              onLogout={handleLogout}
-            />
-          ) : screen === 'dashboard' && user && user.role === 'admin' ? (
-            <AdminDashboard
-              user={user}
-              onLogout={handleLogout}
-            />
-          ) : screen === 'dashboard' && (
+          {screen === 'dashboard' && (
             <Dashboard
               user={user}
               onLogout={handleLogout}
@@ -249,6 +262,14 @@ export default function App() {
                   setStoreInitialMode(subView);
                 }
               }}
+            />
+          )}
+
+          {screen === 'notifications' && (
+            <Notifications
+              user={user}
+              onBack={() => setScreen('dashboard')}
+              onUnreadChange={setUnreadNotifications}
             />
           )}
 
@@ -366,77 +387,85 @@ export default function App() {
           )}
         </View>
 
-        {/* Instagram-Style Bottom Navigation Tab Bar */}
+        {/* Bottom Navigation Tab Bar — adapts cleanly to Light & Dark mode */}
         {showNav && user && (
-          <View style={styles.bottomTabBar}>
+          <View style={[styles.bottomTabBar, { backgroundColor: tokens.surface, borderTopColor: tokens.border }]}>
             {/* Tab 1: Home */}
             <TouchableOpacity 
-              style={[styles.tabItem, activeTab === 'home' && styles.tabItemActive]} 
+              style={[styles.tabItem, activeTab === 'home' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]} 
               onPress={() => handleTabPress('home')}
             >
               <Feather 
                 name="home" 
                 size={20} 
-                color={activeTab === 'home' ? COLORS.white : '#5C6B73'} 
+                color={activeTab === 'home' ? COLORS.white : tokens.textMuted} 
               />
-              <Text style={[styles.tabText, activeTab === 'home' && styles.tabTextActive]}>Home</Text>
+              <Text style={[styles.tabText, { color: tokens.textMuted }, activeTab === 'home' && styles.tabTextActive]}>Home</Text>
             </TouchableOpacity>
 
             {/* Tab 2: Store */}
             <TouchableOpacity 
-              style={[styles.tabItem, activeTab === 'store' && styles.tabItemActive]} 
+              style={[styles.tabItem, activeTab === 'store' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]} 
               onPress={() => handleTabPress('store')}
             >
               <Feather 
                 name="shopping-bag" 
                 size={20} 
-                color={activeTab === 'store' ? COLORS.white : '#5C6B73'} 
+                color={activeTab === 'store' ? COLORS.white : tokens.textMuted} 
               />
-              <Text style={[styles.tabText, activeTab === 'store' && styles.tabTextActive]}>Store</Text>
+              <Text style={[styles.tabText, { color: tokens.textMuted }, activeTab === 'store' && styles.tabTextActive]}>Store</Text>
             </TouchableOpacity>
 
             {/* Tab 3: My Pets */}
             <TouchableOpacity 
-              style={[styles.tabItem, activeTab === 'pets' && styles.tabItemActive]} 
+              style={[styles.tabItem, activeTab === 'pets' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]} 
               onPress={() => handleTabPress('pets')}
             >
               <FontAwesome 
                 name="paw" 
                 size={22} 
-                color={activeTab === 'pets' ? COLORS.white : '#5C6B73'} 
+                color={activeTab === 'pets' ? COLORS.white : tokens.textMuted} 
               />
-              <Text style={[styles.tabText, activeTab === 'pets' && styles.tabTextActive]}>My Pets</Text>
+              <Text style={[styles.tabText, { color: tokens.textMuted }, activeTab === 'pets' && styles.tabTextActive]}>My Pets</Text>
             </TouchableOpacity>
 
             {/* Tab 4: Services */}
             <TouchableOpacity 
-              style={[styles.tabItem, activeTab === 'services' && styles.tabItemActive]} 
+              style={[styles.tabItem, activeTab === 'services' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]} 
               onPress={() => handleTabPress('services')}
             >
               <FontAwesome 
                 name="medkit" 
                 size={20} 
-                color={activeTab === 'services' ? COLORS.white : '#5C6B73'} 
+                color={activeTab === 'services' ? COLORS.white : tokens.textMuted} 
               />
-              <Text style={[styles.tabText, activeTab === 'services' && styles.tabTextActive]}>Services</Text>
+              <Text style={[styles.tabText, { color: tokens.textMuted }, activeTab === 'services' && styles.tabTextActive]}>Services</Text>
             </TouchableOpacity>
 
             {/* Tab 5: Profile */}
             <TouchableOpacity 
-              style={[styles.tabItem, activeTab === 'profile' && styles.tabItemActive]} 
+              style={[styles.tabItem, activeTab === 'profile' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]} 
               onPress={() => handleTabPress('profile')}
             >
               <Feather 
                 name="user" 
                 size={20} 
-                color={activeTab === 'profile' ? COLORS.white : '#5C6B73'} 
+                color={activeTab === 'profile' ? COLORS.white : tokens.textMuted} 
               />
-              <Text style={[styles.tabText, activeTab === 'profile' && styles.tabTextActive]}>Profile</Text>
+              <Text style={[styles.tabText, { color: tokens.textMuted }, activeTab === 'profile' && styles.tabTextActive]}>Profile</Text>
             </TouchableOpacity>
           </View>
         )}
       </View>
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <UIThemeProvider>
+      <AppContent />
+    </UIThemeProvider>
   );
 }
 
@@ -477,10 +506,32 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   headerNotification: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  notifBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
   screenWrapper: {
     flex: 1,

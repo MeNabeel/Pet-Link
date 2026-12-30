@@ -1,25 +1,62 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, Image, TouchableOpacity, 
-  ScrollView, Modal, TextInput, Switch, Alert, ActivityIndicator 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  StyleSheet,
+  View,
+  Image,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  Alert,
 } from 'react-native';
-import { Feather, FontAwesome } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { COLORS } from '../constants/theme';
 import PetImage from '../components/PetImage';
+import DatePickerField from '../components/DatePickerField';
 import { uploadUriToCloudinary } from '../utils/uploadMedia';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  Divider,
+  UIButton,
+  UIInput,
+  SkeletonBox,
+  useUITheme,
+} from '../components/ui';
+
+function InfoRow({ label, value, isLast = false }) {
+  const { tokens } = useUITheme();
+  return (
+    <View
+      style={[
+        styles.infoRow,
+        !isLast && { borderBottomWidth: StyleSheet.hairlineWidth || 1, borderBottomColor: tokens.border },
+      ]}
+    >
+      <UIText size="xs" tone="muted">{label}</UIText>
+      <UIText size="xs" bold style={{ maxWidth: '62%', textAlign: 'right' }}>
+        {value || 'N/A'}
+      </UIText>
+    </View>
+  );
+}
 
 export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSuccess }) {
+  const { tokens } = useUITheme();
   const [pet, setPet] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const isOwner = user && pet && (pet.owner === user._id || pet.owner._id === user._id);
-
-  // Sub-drawers modals
   const [activeModal, setActiveModal] = useState(null); // 'health' | 'vaccine' | 'medical' | 'delete'
   const [behaviourExpanded, setBehaviourExpanded] = useState(false);
   const [locationExpanded, setLocationExpanded] = useState(false);
+  const [savingRecord, setSavingRecord] = useState(false);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   // Vaccine Form
   const [vName, setVName] = useState('');
@@ -41,712 +78,584 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
   const [mNextVisit, setMNextVisit] = useState('');
   const [mAttachment, setMAttachment] = useState('');
 
-  const fetchPetDetails = async () => {
+  const userId = user?._id || user?.id;
+
+  const authHeaders = useCallback(() => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (userId) headers['x-requester-id'] = userId;
+    if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+    return headers;
+  }, [userId, user?.token]);
+
+  const fetchPetDetails = useCallback(async () => {
+    if (!petId) return;
+    setLoading(true);
+    setError('');
     try {
-      const response = await fetch(`${API_URL}/api/pets/${petId}`);
+      const response = await fetch(`${API_URL}/api/pets/${petId}`, { headers: authHeaders() });
       const data = await response.json();
       if (response.ok) {
         setPet(data);
+      } else {
+        setError(data.message || 'Companion profile not found.');
       }
     } catch (err) {
-      console.log('Error fetching pet details:', err);
+      setError('Unable to load pet details.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [petId, authHeaders]);
 
   useEffect(() => {
-    if (petId) {
-      fetchPetDetails();
-    }
-  }, [petId]);
+    fetchPetDetails();
+  }, [fetchPetDetails]);
+
+  const ownerId = pet && (pet.ownerId || (typeof pet.owner === 'string' ? pet.owner : pet.owner?._id || pet.owner?.id));
+  const isOwner = Boolean(userId && ownerId && String(ownerId) === String(userId));
+  const isInShelter = String(pet?.activeStatus || '').toUpperCase() === 'IN_SHELTER';
 
   const handleDelete = async () => {
+    if (isInShelter) {
+      Alert.alert('Protected Pet', 'This pet is currently checked into a shelter and cannot be deleted.');
+      setActiveModal(null);
+      return;
+    }
     try {
       const response = await fetch(`${API_URL}/api/pets/${petId}`, {
         method: 'DELETE',
-        headers: {
-          'x-requester-id': user._id
-        }
+        headers: authHeaders(),
       });
       if (response.ok) {
         setActiveModal(null);
         onDeleteSuccess();
       } else {
-        Alert.alert("Error", "Failed to delete companion profile.");
+        const data = await response.json().catch(() => ({}));
+        Alert.alert('Error', data.message || 'Failed to delete companion profile.');
       }
-    } catch (err) {
-      console.log('Error deleting pet:', err);
+    } catch {
+      Alert.alert('Error', 'Network error while deleting pet.');
     }
   };
 
   const handleAddVaccine = async () => {
-    if (!vName || !vDate) {
-      Alert.alert("Error", "Vaccine Name and Date are required.");
+    if (!vName.trim() || !vDate.trim()) {
+      Alert.alert('Required', 'Vaccine Name and Date are required.');
       return;
     }
-
+    setSavingRecord(true);
     try {
       const response = await fetch(`${API_URL}/api/pets/${petId}/vaccine`, {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-requester-id': user._id
-        },
+        headers: authHeaders(),
         body: JSON.stringify({
-          vaccineName: vName,
-          dose: vDose,
-          date: vDate,
-          nextDueDate: vNextDate,
-          veterinarian: vVet,
-          notes: vNotes
+          vaccineName: vName.trim(),
+          dose: vDose.trim(),
+          date: vDate.trim(),
+          nextDueDate: vNextDate.trim(),
+          veterinarian: vVet.trim(),
+          notes: vNotes.trim(),
         }),
       });
-
       if (response.ok) {
         setVName(''); setVDose(''); setVDate(''); setVNextDate(''); setVVet(''); setVNotes('');
         setActiveModal('health');
         fetchPetDetails();
       } else {
-        Alert.alert("Error", "Failed to save vaccine record.");
+        Alert.alert('Error', 'Failed to save vaccine record.');
       }
-    } catch (err) {
-      console.log(err);
+    } catch {
+      Alert.alert('Error', 'Network error saving vaccine record.');
+    } finally {
+      setSavingRecord(false);
     }
   };
 
   const handleAddMedical = async () => {
-    if (!mDisease || !mVisitDate) {
-      Alert.alert("Error", "Disease and Visit Date are required.");
+    if (!mDisease.trim() || !mVisitDate.trim()) {
+      Alert.alert('Required', 'Condition / Disease and Visit Date are required.');
       return;
     }
-
+    setSavingRecord(true);
     try {
       const response = await fetch(`${API_URL}/api/pets/${petId}/medical-record`, {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-requester-id': user._id
-        },
+        headers: authHeaders(),
         body: JSON.stringify({
-          disease: mDisease,
-          symptoms: mSymptoms,
-          diagnosis: mDiagnosis,
-          treatment: mTreatment,
-          medicine: mMedicine,
-          doctor: mDoctor,
-          clinic: mClinic,
-          visitDate: mVisitDate,
-          nextVisitDate: mNextVisit,
+          disease: mDisease.trim(),
+          symptoms: mSymptoms.trim(),
+          diagnosis: mDiagnosis.trim(),
+          treatment: mTreatment.trim(),
+          medicine: mMedicine.trim(),
+          doctor: mDoctor.trim(),
+          clinic: mClinic.trim(),
+          visitDate: mVisitDate.trim(),
+          nextVisitDate: mNextVisit.trim(),
           attachments: mAttachment ? [mAttachment] : [],
         }),
       });
-
       if (response.ok) {
-        setMDisease(''); setMSymptoms(''); setMDiagnosis(''); setMTreatment(''); setMMedicine(''); setMDoctor(''); setMClinic(''); setMVisitDate(''); setMNextVisit(''); setMAttachment('');
+        setMDisease(''); setMSymptoms(''); setMDiagnosis(''); setMTreatment('');
+        setMMedicine(''); setMDoctor(''); setMClinic(''); setMVisitDate(''); setMNextVisit(''); setMAttachment('');
         setActiveModal('health');
         fetchPetDetails();
       } else {
-        Alert.alert("Error", "Failed to save medical history.");
+        Alert.alert('Error', 'Failed to save medical history.');
       }
-    } catch (err) {
-      console.log(err);
+    } catch {
+      Alert.alert('Error', 'Network error saving medical record.');
+    } finally {
+      setSavingRecord(false);
     }
   };
 
   const handlePickAttachment = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.8,
-    });
-
-    if (!result.canceled) {
-      const uri = result.assets[0].uri;
-      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/medical-records');
-      setMAttachment(uploadedUrl);
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Needed', 'Please allow photo library access to attach a lab report.');
+      return;
+    }
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setUploadingAttachment(true);
+        const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/medical-records');
+        if (!uploadedUrl) throw new Error('Upload failed');
+        setMAttachment(uploadedUrl);
+      }
+    } catch {
+      Alert.alert('Upload Failed', 'Could not upload report attachment. Please try again.');
+    } finally {
+      setUploadingAttachment(false);
     }
   };
 
   if (loading) {
     return (
-      <View style={[styles.container, { justifyContent: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
+      <Box flex={1} bg="bg" p="lg">
+        <VStack space="md">
+          <SkeletonBox height={220} radius={18} />
+          <SkeletonBox width="60%" height={22} />
+          <SkeletonBox height={140} radius={16} />
+        </VStack>
+      </Box>
     );
   }
 
-  if (!pet) {
+  if (error || !pet) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text>Companion profile not found.</Text>
-        <TouchableOpacity style={styles.btnOutline} onPress={onBack}>
-          <Text>Go Back</Text>
-        </TouchableOpacity>
-      </View>
+      <Box flex={1} bg="bg" p="lg" style={{ justifyContent: 'center' }}>
+        <Card p="xl" variant="outline">
+          <VStack space="md" align="center">
+            <Feather name="alert-circle" size={28} color={tokens.danger} />
+            <Heading size="md" center>{error || 'Companion profile not found.'}</Heading>
+            <UIButton title="Go Back" action="secondary" onPress={onBack} />
+          </VStack>
+        </Card>
+      </Box>
     );
   }
+
+  const vaccines = Array.isArray(pet.vaccinations) ? pet.vaccinations : [];
+  const medRecords = Array.isArray(pet.medicalRecords) ? pet.medicalRecords : [];
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
-      
-      {/* Back Button */}
-      <View style={styles.backHeader}>
-        <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <Feather name="arrow-left" size={20} color={COLORS.dark} />
-          <Text style={styles.backText}>Back</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Hero card */}
-      <View style={styles.heroCard}>
-        <View style={styles.heroImgWrapper}>
-          <PetImage src={pet.image} imageSettings={pet.imageSettings} type="hero" />
-
+    <Box flex={1} bg="bg">
+      {/* Header */}
+      <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <HStack justify="space-between" align="center">
+          <TouchableOpacity onPress={onBack}>
+            <HStack space="xs" align="center">
+              <Feather name="arrow-left" size={18} color={tokens.text} />
+              <Heading size="sm">Companion Profile</Heading>
+            </HStack>
+          </TouchableOpacity>
           {isOwner && (
-            <TouchableOpacity 
-              style={styles.floatingEditBtn} 
-              onPress={() => onEdit(pet._id)}
-            >
-              <Feather name="edit-2" size={16} color={COLORS.primary} />
-            </TouchableOpacity>
-          )}
-
-          <View style={styles.badgesRow}>
-            <View style={[styles.badge, { backgroundColor: COLORS.dark }]}><Text style={styles.badgeText}>{pet.activeStatus.replace('_', ' ')}</Text></View>
-          </View>
-        </View>
-
-        <View style={styles.heroContent}>
-          <Text style={styles.heroName}>{pet.name}</Text>
-          <Text style={styles.heroBreed}>{pet.breed} • {pet.species}</Text>
-
-          {/* Action Toolbar buttons group (Side-by-side) */}
-          <View style={styles.actionsGroup}>
-            <TouchableOpacity style={[styles.btnOutline, { flex: 1 }]} onPress={() => setActiveModal('health')}>
-              <Feather name="heart" size={13} color={COLORS.darkLight} style={styles.btnIcon} />
-              <Text style={styles.btnOutlineText}>View Health Record</Text>
-            </TouchableOpacity>
-
-            {isOwner && (
-              <TouchableOpacity style={[styles.btnOutline, { flex: 1 }]} onPress={() => setActiveModal('vaccine')}>
-                <Feather name="activity" size={13} color={COLORS.darkLight} style={styles.btnIcon} />
-                <Text style={styles.btnOutlineText}>Add Vaccine</Text>
+            <HStack space="xs">
+              <TouchableOpacity
+                onPress={() => onEdit(pet._id || pet.id)}
+                style={[styles.iconPill, { backgroundColor: tokens.primarySoft }]}
+              >
+                <Feather name="edit-2" size={15} color={tokens.primary} />
               </TouchableOpacity>
-            )}
-          </View>
-        </View>
-      </View>
-
-      {/* Info details list */}
-      <View style={styles.section}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, borderBottomWidth: 1, borderBottomColor: COLORS.bgLight, paddingBottom: 6 }}>
-          <Text style={[styles.sectionTitle, { marginBottom: 0, borderBottomWidth: 0, paddingBottom: 0 }]}>Basic Information</Text>
-          {isOwner && (
-            <TouchableOpacity onPress={() => onEdit(pet._id)}>
-              <Feather name="edit-2" size={14} color={COLORS.primary} />
-            </TouchableOpacity>
+              {!isInShelter && (
+                <TouchableOpacity
+                  onPress={() => setActiveModal('delete')}
+                  style={[styles.iconPill, { backgroundColor: tokens.dangerSoft }]}
+                >
+                  <Feather name="trash-2" size={15} color={tokens.danger} />
+                </TouchableOpacity>
+              )}
+            </HStack>
           )}
-        </View>
-        <View style={styles.infoRow}><Text style={styles.infoLabel}>Age</Text><Text style={styles.infoValue}>{pet.age}</Text></View>
-        <View style={styles.infoRow}><Text style={styles.infoLabel}>Gender</Text><Text style={styles.infoValue}>{pet.gender}</Text></View>
-        <View style={styles.infoRow}><Text style={styles.infoLabel}>Weight</Text><Text style={styles.infoValue}>{pet.weight}</Text></View>
-        <View style={styles.infoRow}><Text style={styles.infoLabel}>Color</Text><Text style={styles.infoValue}>{pet.color || 'N/A'}</Text></View>
-        <View style={styles.infoRow}><Text style={styles.infoLabel}>Size</Text><Text style={styles.infoValue}>{pet.size || 'N/A'}</Text></View>
-        <View style={styles.infoRow} style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 0, paddingBottom: 0 }}><Text style={styles.infoLabel}>Microchip ID</Text><Text style={styles.infoValue}>{pet.microchipNumber || 'N/A'}</Text></View>
-      </View>
+        </HStack>
+      </Box>
 
-      <View style={styles.section}>
-        <TouchableOpacity 
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: behaviourExpanded ? 12 : 0, borderBottomWidth: behaviourExpanded ? 1 : 0, borderBottomColor: COLORS.bgLight, paddingBottom: behaviourExpanded ? 6 : 0 }} 
-          onPress={() => setBehaviourExpanded(!behaviourExpanded)}
-          activeOpacity={0.7}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Feather name="heart" size={15} color={COLORS.primary} style={{ marginRight: 4 }} />
-            <Text style={[styles.sectionTitle, { marginBottom: 0, borderBottomWidth: 0, paddingBottom: 0 }]}>Behaviour & Personality</Text>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 36 }} showsVerticalScrollIndicator={false}>
+        {/* Hero Card */}
+        <Card p="none" style={{ overflow: 'hidden' }}>
+          <View style={styles.heroImgWrap}>
+            <PetImage src={pet.image} imageSettings={pet.imageSettings} type="hero" />
+            <View style={styles.heroBadgeOverlay}>
+              <Badge
+                label={String(pet.activeStatus || 'ACTIVE').replace('_', ' ')}
+                action={isInShelter ? 'warning' : 'info'}
+              />
+              {pet.isVaccinated && <Badge label="Vaccinated" action="success" icon="check-circle" />}
+            </View>
           </View>
-          <Feather name={behaviourExpanded ? "chevron-up" : "chevron-down"} size={16} color={COLORS.muted} />
-        </TouchableOpacity>
-        
-        {behaviourExpanded && (
-          <View style={{ marginTop: 8 }}>
-            <Text style={styles.label}>Biography</Text>
-            <Text style={styles.aboutText}>{pet.aboutPet || 'No bio registered.'}</Text>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>Friendly with Kids</Text><Text style={styles.infoValue}>{pet.friendlyWithKids ? 'Yes' : 'No'}</Text></View>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>Friendly with Pets</Text><Text style={styles.infoValue}>{pet.friendlyWithPets ? 'Yes' : 'No'}</Text></View>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>Training Level</Text><Text style={styles.infoValue}>{pet.trainingLevel}</Text></View>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>Food Preference</Text><Text style={styles.infoValue}>{pet.foodPreference || 'N/A'}</Text></View>
-            <View style={styles.infoRow} style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 0, paddingBottom: 0 }}><Text style={styles.infoLabel}>Neutered</Text><Text style={styles.infoValue}>{pet.neuteredSpayed ? 'Yes' : 'No'}</Text></View>
-          </View>
-        )}
-      </View>
 
-      <View style={styles.section}>
-        <TouchableOpacity 
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: locationExpanded ? 12 : 0, borderBottomWidth: locationExpanded ? 1 : 0, borderBottomColor: COLORS.bgLight, paddingBottom: locationExpanded ? 6 : 0 }} 
-          onPress={() => setLocationExpanded(!locationExpanded)}
-          activeOpacity={0.7}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Feather name="map-pin" size={15} color={COLORS.primary} style={{ marginRight: 4 }} />
-            <Text style={[styles.sectionTitle, { marginBottom: 0, borderBottomWidth: 0, paddingBottom: 0 }]}>Location Details</Text>
-          </View>
-          <Feather name={locationExpanded ? "chevron-up" : "chevron-down"} size={16} color={COLORS.muted} />
-        </TouchableOpacity>
-        
-        {locationExpanded && (
-          <View style={{ marginTop: 8 }}>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>City</Text><Text style={styles.infoValue}>{pet.city}</Text></View>
-            <View style={styles.infoRow}><Text style={styles.infoLabel}>Province</Text><Text style={styles.infoValue}>{pet.province}</Text></View>
-            <View style={styles.infoRow} style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 0, paddingBottom: 0 }}><Text style={styles.infoLabel}>Address</Text><Text style={styles.infoValue}>{pet.address || 'N/A'}</Text></View>
-          </View>
-        )}
-      </View>
+          <Box p="lg">
+            <VStack space="md">
+              <View>
+                <Heading size="xl">{pet.name}</Heading>
+                <UIText size="sm" tone="muted">{pet.breed} • {pet.species}</UIText>
+              </View>
 
-      {/* Drawer: Health Timeline */}
-      <Modal visible={activeModal === 'health'} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.drawerHeader}>
-              <Text style={styles.modalTitle}>Medical Log History</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {isInShelter && (
+                <Box
+                  p="sm"
+                  rounded="md"
+                  style={{
+                    backgroundColor: tokens.warningSoft,
+                    borderWidth: 1,
+                    borderColor: tokens.warningBorder,
+                  }}
+                >
+                  <HStack space="xs" align="center">
+                    <Feather name="home" size={14} color={tokens.warning} />
+                    <UIText size="xs" bold tone="warning" style={{ flex: 1 }}>
+                      Currently staying in a verified PetLink boarding shelter.
+                    </UIText>
+                  </HStack>
+                </Box>
+              )}
+
+              <HStack space="sm">
+                <UIButton
+                  title="Health Vault"
+                  size="sm"
+                  leftIcon="heart"
+                  onPress={() => setActiveModal('health')}
+                  style={{ flex: 1 }}
+                />
                 {isOwner && (
-                  <>
-                    <TouchableOpacity style={[styles.btnOutline, { paddingVertical: 5, paddingHorizontal: 10 }]} onPress={() => { setActiveModal('medical'); }}>
-                      <Feather name="plus" size={12} color={COLORS.primary} />
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.primary }}>Medical</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.btnOutline, { paddingVertical: 5, paddingHorizontal: 10, borderColor: '#EF4444' }]} onPress={() => { setActiveModal('delete'); }}>
-                      <Feather name="trash-2" size={12} color="#EF4444" />
-                    </TouchableOpacity>
-                  </>
+                  <UIButton
+                    title="Add Vaccine"
+                    size="sm"
+                    action="outline"
+                    leftIcon="plus-circle"
+                    onPress={() => setActiveModal('vaccine')}
+                    style={{ flex: 1 }}
+                  />
                 )}
-                <TouchableOpacity onPress={() => setActiveModal(null)} style={{ marginLeft: 6 }}>
-                  <Feather name="x" size={20} color={COLORS.dark} />
-                </TouchableOpacity>
-              </View>
-            </View>
+              </HStack>
+            </VStack>
+          </Box>
+        </Card>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
-              <View style={styles.infoRow}><Text style={styles.infoLabel}>Blood Group</Text><Text style={styles.infoValue}>{pet.bloodGroup || 'DEA 1.1'}</Text></View>
-              <View style={styles.infoRow}><Text style={styles.infoLabel}>Chronic Diseases</Text><Text style={styles.infoValue}>{pet.diseases || 'None'}</Text></View>
-              <View style={styles.infoRow}><Text style={styles.infoLabel}>Allergies</Text><Text style={styles.infoValue}>{pet.allergies || 'None'}</Text></View>
-              <View style={styles.infoRow} style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 0, paddingBottom: 16 }}><Text style={styles.infoLabel}>Medical History</Text><Text style={styles.infoValue}>{pet.medicalHistory || 'None'}</Text></View>
+        {/* Basic Info */}
+        <Card p="lg">
+          <VStack space="xs">
+            <Heading size="md" style={{ marginBottom: 4 }}>Basic Information</Heading>
+            <InfoRow label="Age" value={pet.age} />
+            <InfoRow label="Gender" value={pet.gender} />
+            <InfoRow label="Weight" value={pet.weight} />
+            <InfoRow label="Color" value={pet.color} />
+            <InfoRow label="Size" value={pet.size} />
+            <InfoRow label="Microchip ID" value={pet.microchipNumber} isLast />
+          </VStack>
+        </Card>
 
-              {/* Vaccines timeline */}
-              <Text style={styles.sectionTitle} style={{ fontSize: 13, fontWeight: '800', marginTop: 10 }}>Vaccinations & Treatments</Text>
-              <View style={styles.timeline}>
-                {pet.vaccines && pet.vaccines.map((vac, idx) => (
-                  <View key={`v-${idx}`} style={styles.timelineItem}>
-                    <View style={[styles.timelineDot, { backgroundColor: '#16A34A' }]} />
-                    <Text style={styles.timelineDate}>{vac.date}</Text>
-                    <Text style={styles.timelineTitle}>{vac.vaccineName} ({vac.dose})</Text>
-                    <Text style={styles.timelineBody}>Vet: {vac.veterinarian || 'Not specified'}. {vac.notes}</Text>
-                  </View>
-                ))}
+        {/* Collapsible Behaviour & Personality */}
+        <Card p="lg">
+          <TouchableOpacity onPress={() => setBehaviourExpanded((v) => !v)} activeOpacity={0.75}>
+            <HStack justify="space-between" align="center">
+              <HStack space="sm" align="center">
+                <Feather name="heart" size={16} color={tokens.primary} />
+                <Heading size="md">Behaviour &amp; Care</Heading>
+              </HStack>
+              <Feather name={behaviourExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={tokens.textMuted} />
+            </HStack>
+          </TouchableOpacity>
 
-                {pet.medicalRecords && pet.medicalRecords.map((med, idx) => (
-                  <View key={`m-${idx}`} style={styles.timelineItem}>
-                    <View style={[styles.timelineDot, { backgroundColor: '#EF4444' }]} />
-                    <Text style={styles.timelineDate}>{med.visitDate}</Text>
-                    <Text style={styles.timelineTitle}>Visit: {med.disease}</Text>
-                    <Text style={styles.timelineBody}>Diagnosis: {med.diagnosis}. Prescribed: {med.medicine}</Text>
-                  </View>
-                ))}
+          {behaviourExpanded && (
+            <VStack space="xs" style={{ marginTop: 12 }}>
+              <UIText size="xs" tone="secondary" style={{ marginBottom: 6, lineHeight: 18 }}>
+                {pet.aboutPet || 'No biography registered.'}
+              </UIText>
+              <InfoRow label="Friendly with Kids" value={pet.friendlyWithKids ? 'Yes' : 'No'} />
+              <InfoRow label="Friendly with Pets" value={pet.friendlyWithPets ? 'Yes' : 'No'} />
+              <InfoRow label="Training Level" value={pet.trainingLevel} />
+              <InfoRow label="Food Preference" value={pet.foodPreference} />
+              <InfoRow label="Neutered / Spayed" value={pet.neuteredSpayed ? 'Yes' : 'No'} isLast />
+            </VStack>
+          )}
+        </Card>
 
-                {(!pet.vaccines || pet.vaccines.length === 0) && (!pet.medicalRecords || pet.medicalRecords.length === 0) && (
-                  <Text style={styles.aboutText}>No timeline events logged.</Text>
+        {/* Collapsible Location */}
+        <Card p="lg">
+          <TouchableOpacity onPress={() => setLocationExpanded((v) => !v)} activeOpacity={0.75}>
+            <HStack justify="space-between" align="center">
+              <HStack space="sm" align="center">
+                <Feather name="map-pin" size={16} color={tokens.primary} />
+                <Heading size="md">Location Details</Heading>
+              </HStack>
+              <Feather name={locationExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={tokens.textMuted} />
+            </HStack>
+          </TouchableOpacity>
+
+          {locationExpanded && (
+            <VStack space="xs" style={{ marginTop: 12 }}>
+              <InfoRow label="City" value={pet.city} />
+              <InfoRow label="Province" value={pet.province} />
+              <InfoRow label="Address" value={pet.address} isLast />
+            </VStack>
+          )}
+        </Card>
+      </ScrollView>
+
+      {/* Health Vault Modal (Vaccines & Medical History) */}
+      <Modal visible={activeModal === 'health'} transparent animationType="slide" onRequestClose={() => setActiveModal(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 460, maxHeight: '86%' }}>
+            <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+              <Heading size="lg">Health &amp; Vaccine Vault</Heading>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <Feather name="x" size={20} color={tokens.textMuted} />
+              </TouchableOpacity>
+            </HStack>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <VStack space="md">
+                <Card p="md" variant="filled">
+                  <VStack space="xs">
+                    <InfoRow label="Vaccinated" value={pet.isVaccinated ? 'Yes' : 'No'} />
+                    <InfoRow label="Last Vaccine" value={pet.vaccinationDate} />
+                    <InfoRow label="Next Booster" value={pet.nextVaccinationDate} />
+                    <InfoRow label="Allergies" value={pet.allergies} />
+                    <InfoRow label="Blood Group" value={pet.bloodGroup} isLast />
+                  </VStack>
+                </Card>
+
+                <HStack justify="space-between" align="center">
+                  <Heading size="sm">Vaccinations ({vaccines.length})</Heading>
+                  {isOwner && (
+                    <UIButton title="Add" size="sm" leftIcon="plus" onPress={() => setActiveModal('vaccine')} />
+                  )}
+                </HStack>
+                {vaccines.length === 0 ? (
+                  <UIText size="xs" tone="muted">No detailed vaccination entries added yet.</UIText>
+                ) : (
+                  vaccines.map((v, i) => (
+                    <Box key={v._id || i} p="md" rounded="md" bg="subtle" border>
+                      <Heading size="xs">{v.vaccineName}</Heading>
+                      <UIText size="xs" tone="muted">
+                        Date: {v.date}{v.nextDueDate ? ` • Next: ${v.nextDueDate}` : ''}
+                      </UIText>
+                      {v.veterinarian ? <UIText size="xs" tone="secondary">Vet: {v.veterinarian}</UIText> : null}
+                    </Box>
+                  ))
                 )}
-              </View>
+
+                <Divider />
+
+                <HStack justify="space-between" align="center">
+                  <Heading size="sm">Medical Visits ({medRecords.length})</Heading>
+                  {isOwner && (
+                    <UIButton title="Add" size="sm" action="outline" leftIcon="plus" onPress={() => setActiveModal('medical')} />
+                  )}
+                </HStack>
+                {medRecords.length === 0 ? (
+                  <UIText size="xs" tone="muted">No clinical visits recorded yet.</UIText>
+                ) : (
+                  medRecords.map((m, i) => (
+                    <Box key={m._id || i} p="md" rounded="md" bg="subtle" border>
+                      <Heading size="xs">{m.disease}</Heading>
+                      <UIText size="xs" tone="muted">
+                        Visit: {m.visitDate}{m.nextVisitDate ? ` • Follow-up: ${m.nextVisitDate}` : ''}
+                      </UIText>
+                      {m.doctor || m.clinic ? (
+                        <UIText size="xs" tone="secondary">
+                          {[m.doctor, m.clinic].filter(Boolean).join(' • ')}
+                        </UIText>
+                      ) : null}
+                      {m.treatment ? <UIText size="xs" tone="secondary">Treatment: {m.treatment}</UIText> : null}
+                      {m.medicine ? <UIText size="xs" tone="secondary">Medicine: {m.medicine}</UIText> : null}
+                    </Box>
+                  ))
+                )}
+              </VStack>
             </ScrollView>
-          </View>
+          </Card>
         </View>
       </Modal>
 
-      {/* Modal: Add Vaccine */}
-      <Modal visible={activeModal === 'vaccine'} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.drawerHeader}>
-              <Text style={styles.modalTitle}>Log Vaccine</Text>
+      {/* Add Vaccine Modal */}
+      <Modal visible={activeModal === 'vaccine'} transparent animationType="slide" onRequestClose={() => setActiveModal(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 440, maxHeight: '85%' }}>
+            <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+              <Heading size="lg">Add Vaccination Record</Heading>
               <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <Feather name="x" size={20} color={COLORS.dark} />
+                <Feather name="x" size={20} color={tokens.textMuted} />
               </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
-              <Text style={styles.label}>Vaccine Name *</Text>
-              <TextInput style={styles.input} value={vName} onChangeText={setVName} placeholder="e.g. DHPP" />
-
-              <Text style={styles.label}>Dose</Text>
-              <TextInput style={styles.input} value={vDose} onChangeText={setVDose} placeholder="e.g. Booster" />
-
-              <Text style={styles.label}>Vaccination Date *</Text>
-              <TextInput style={styles.input} value={vDate} onChangeText={setVDate} placeholder="YYYY-MM-DD" />
-
-              <Text style={styles.label}>Next Due Date</Text>
-              <TextInput style={styles.input} value={vNextDate} onChangeText={setVNextDate} placeholder="YYYY-MM-DD" />
-
-              <Text style={styles.label}>Veterinarian</Text>
-              <TextInput style={styles.input} value={vVet} onChangeText={setVVet} placeholder="Dr. Haris" />
-
-              <Text style={styles.label}>Notes</Text>
-              <TextInput style={styles.input} value={vNotes} onChangeText={setVNotes} />
-
-              <View style={styles.modalActions} style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
-                <TouchableOpacity style={styles.cancelBtn} onPress={() => setActiveModal(null)}>
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.saveBtn} onPress={handleAddVaccine}>
-                  <Text style={styles.saveBtnText}>Save</Text>
-                </TouchableOpacity>
-              </View>
+            </HStack>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <VStack space="sm">
+                <UIInput label="Vaccine Name *" value={vName} onChangeText={setVName} placeholder="e.g. Rabies, DHPP" />
+                <UIInput label="Dose" value={vDose} onChangeText={setVDose} placeholder="e.g. 1st Booster" />
+                <DatePickerField
+                  label="Date Given *"
+                  value={vDate}
+                  onChange={setVDate}
+                  maxDate={new Date()}
+                  placeholder="Select date administered"
+                  presets={[{ label: 'Today', date: new Date() }]}
+                />
+                <DatePickerField
+                  label="Next Due Date"
+                  value={vNextDate}
+                  onChange={setVNextDate}
+                  minDate={new Date()}
+                  placeholder="Select next booster date"
+                  allowClear
+                  presets={[
+                    { label: '+3 Months', date: new Date(Date.now() + 90 * 86400000) },
+                    { label: '+6 Months', date: new Date(Date.now() + 180 * 86400000) },
+                    { label: '+1 Year', date: new Date(Date.now() + 365 * 86400000) },
+                  ]}
+                />
+                <UIInput label="Veterinarian / Clinic" value={vVet} onChangeText={setVVet} placeholder="Dr. Name or Clinic" />
+                <UIInput label="Notes" value={vNotes} onChangeText={setVNotes} placeholder="Optional clinical notes" />
+                <UIButton title="Save Vaccination" loading={savingRecord} onPress={handleAddVaccine} fullWidth />
+              </VStack>
             </ScrollView>
-          </View>
+          </Card>
         </View>
       </Modal>
 
-      {/* Modal: Add Medical */}
-      <Modal visible={activeModal === 'medical'} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.drawerHeader}>
-              <Text style={styles.modalTitle}>Log Clinic Record</Text>
+      {/* Add Medical Record Modal */}
+      <Modal visible={activeModal === 'medical'} transparent animationType="slide" onRequestClose={() => setActiveModal(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 440, maxHeight: '86%' }}>
+            <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+              <Heading size="lg">Add Medical Visit</Heading>
               <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <Feather name="x" size={20} color={COLORS.dark} />
+                <Feather name="x" size={20} color={tokens.textMuted} />
               </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
-              <Text style={styles.label}>Disease / Checkup *</Text>
-              <TextInput style={styles.input} value={mDisease} onChangeText={setMDisease} placeholder="e.g. Ear Infection" />
-
-              <Text style={styles.label}>Symptoms</Text>
-              <TextInput style={styles.input} value={mSymptoms} onChangeText={setMSymptoms} placeholder="Scratching ear..." />
-
-              <Text style={styles.label}>Diagnosis</Text>
-              <TextInput style={styles.input} value={mDiagnosis} onChangeText={setMDiagnosis} />
-
-              <Text style={styles.label}>Treatment</Text>
-              <TextInput style={styles.input} value={mTreatment} onChangeText={setMTreatment} />
-
-              <Text style={styles.label}>Medicine</Text>
-              <TextInput style={styles.input} value={mMedicine} onChangeText={setMMedicine} />
-
-              <Text style={styles.label}>Doctor</Text>
-              <TextInput style={styles.input} value={mDoctor} onChangeText={setMDoctor} />
-
-              <Text style={styles.label}>Clinic</Text>
-              <TextInput style={styles.input} value={mClinic} onChangeText={setMClinic} />
-
-              <Text style={styles.label}>Visit Date *</Text>
-              <TextInput style={styles.input} value={mVisitDate} onChangeText={setMVisitDate} placeholder="YYYY-MM-DD" />
-
-              <Text style={styles.label}>Next Visit Due</Text>
-              <TextInput style={styles.input} value={mNextVisit} onChangeText={setMNextVisit} placeholder="YYYY-MM-DD" />
-
-              <TouchableOpacity style={styles.uploadBox} onPress={handlePickAttachment} style={{ marginTop: 12, padding: 12, borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed', alignItems: 'center', borderRadius: 10 }}>
-                <Feather name="image" size={18} color={COLORS.muted} />
-                <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.muted, marginTop: 4 }}>Attach Report Photo</Text>
-              </TouchableOpacity>
-
-              <View style={styles.modalActions} style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
-                <TouchableOpacity style={styles.cancelBtn} onPress={() => setActiveModal(null)}>
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.saveBtn} onPress={handleAddMedical}>
-                  <Text style={styles.saveBtnText}>Save</Text>
-                </TouchableOpacity>
-              </View>
+            </HStack>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <VStack space="sm">
+                <UIInput label="Condition / Disease *" value={mDisease} onChangeText={setMDisease} placeholder="e.g. Routine Checkup" />
+                <DatePickerField
+                  label="Visit Date *"
+                  value={mVisitDate}
+                  onChange={setMVisitDate}
+                  maxDate={new Date()}
+                  placeholder="Select visit date"
+                  presets={[{ label: 'Today', date: new Date() }]}
+                />
+                <DatePickerField
+                  label="Next Follow-Up Visit"
+                  value={mNextVisit}
+                  onChange={setMNextVisit}
+                  minDate={new Date()}
+                  placeholder="Optional follow-up date"
+                  allowClear
+                  presets={[
+                    { label: '+1 Week', date: new Date(Date.now() + 7 * 86400000) },
+                    { label: '+1 Month', date: new Date(Date.now() + 30 * 86400000) },
+                  ]}
+                />
+                <UIInput label="Symptoms" value={mSymptoms} onChangeText={setMSymptoms} placeholder="Observed symptoms" />
+                <UIInput label="Diagnosis" value={mDiagnosis} onChangeText={setMDiagnosis} placeholder="Vet diagnosis" />
+                <UIInput label="Treatment" value={mTreatment} onChangeText={setMTreatment} placeholder="Prescribed treatment" />
+                <UIInput label="Prescribed Medicine" value={mMedicine} onChangeText={setMMedicine} placeholder="Medication name & dosage" />
+                <UIInput label="Veterinarian / Doctor" value={mDoctor} onChangeText={setMDoctor} placeholder="Dr. Name" />
+                <UIInput label="Clinic Name" value={mClinic} onChangeText={setMClinic} placeholder="Veterinary clinic" />
+                <UIButton
+                  title={
+                    uploadingAttachment
+                      ? 'Uploading Report...'
+                      : mAttachment
+                      ? 'Report Attached (Change)'
+                      : 'Attach Lab Report Photo'
+                  }
+                  action="outline"
+                  leftIcon="paperclip"
+                  loading={uploadingAttachment}
+                  onPress={handlePickAttachment}
+                  fullWidth
+                />
+                {mAttachment ? <Image source={{ uri: mAttachment }} style={styles.attachPreview} /> : null}
+                <UIButton title="Save Medical Record" loading={savingRecord} onPress={handleAddMedical} fullWidth />
+              </VStack>
             </ScrollView>
-          </View>
+          </Card>
         </View>
       </Modal>
 
-      {/* Modal: Delete confirm */}
-      <Modal visible={activeModal === 'delete'} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { maxWidth: 300, textAlign: 'center' }]}>
-            <Text style={[styles.modalTitle, { color: '#EF4444', borderBottomWidth: 0 }]}>Delete Pet</Text>
-            <Text style={styles.aboutText} style={{ textAlign: 'center', fontSize: 12, color: COLORS.muted, marginBottom: 20, fontWeight: '500' }}>
-              Are you sure you want to permanently delete this pet?
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setActiveModal(null)}>
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.saveBtn, { backgroundColor: '#EF4444' }]} onPress={handleDelete}>
-                <Text style={styles.saveBtnText}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+      {/* Confirm Delete Modal */}
+      <Modal visible={activeModal === 'delete'} transparent animationType="fade" onRequestClose={() => setActiveModal(null)}>
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 380 }}>
+            <VStack space="md" align="center">
+              <Box p="md" rounded="full" bg={tokens.dangerSoft}>
+                <Feather name="trash-2" size={24} color={tokens.danger} />
+              </Box>
+              <Heading size="md" center>Delete {pet.name}?</Heading>
+              <UIText size="sm" tone="muted" center>
+                This permanently removes the pet profile and its health records.
+              </UIText>
+              <HStack space="sm" style={{ width: '100%' }}>
+                <UIButton title="Cancel" action="secondary" onPress={() => setActiveModal(null)} style={{ flex: 1 }} />
+                <UIButton title="Delete" action="dangerSolid" onPress={handleDelete} style={{ flex: 1 }} />
+              </HStack>
+            </VStack>
+          </Card>
         </View>
       </Modal>
-
-    </ScrollView>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bgLight,
-  },
-  backHeader: {
-    padding: 12,
-    backgroundColor: COLORS.white,
-  },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  backText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.darkLight,
-  },
-  heroCard: {
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    overflow: 'hidden',
-  },
-  heroImgWrapper: {
-    width: '100%',
-    height: 240,
-    backgroundColor: COLORS.bgLight,
-  },
-  heroImg: {
-    width: '100%',
-    height: '100%',
-  },
-  heroPlaceholder: {
-    width: '100%',
-    height: '100%',
+  iconPill: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgesRow: {
+  heroImgWrap: {
+    position: 'relative',
+  },
+  heroBadgeOverlay: {
     position: 'absolute',
-    bottom: 12,
+    bottom: 10,
     left: 12,
     flexDirection: 'row',
     gap: 6,
   },
-  badge: {
-    backgroundColor: COLORS.primary,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.white,
-    textTransform: 'uppercase',
-  },
-  heroContent: {
-    padding: 16,
-  },
-  heroName: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  heroBreed: {
-    fontSize: 13,
-    color: COLORS.muted,
-    fontWeight: '600',
-    marginTop: 2,
-    marginBottom: 16,
-  },
-  actionsGroup: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  floatingEditBtn: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
-    zIndex: 2,
-  },
-  btnOutline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-    justifyContent: 'center',
-  },
-  btnOutlineText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.darkLight,
-  },
-  btnIcon: {
-    marginRight: 6,
-  },
-  section: {
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    padding: 16,
-    margin: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.primary,
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.bgLight,
-    paddingBottom: 6,
-  },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.bgLight,
-  },
-  infoLabel: {
-    fontSize: 12,
-    color: COLORS.muted,
-    fontWeight: '600',
-  },
-  infoValue: {
-    fontSize: 12,
-    color: COLORS.darkLight,
-    fontWeight: '700',
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.muted,
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  aboutText: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: COLORS.darkLight,
-    fontWeight: '500',
-    marginBottom: 12,
+    alignItems: 'center',
+    paddingVertical: 9,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: 16,
   },
-  modalContent: {
-    backgroundColor: COLORS.white,
-    borderRadius: 24,
-    padding: 20,
-    maxHeight: '80%',
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingBottom: 10,
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    fontSize: 13,
-    color: COLORS.dark,
-    marginBottom: 12,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    backgroundColor: COLORS.white,
-  },
-  cancelBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.muted,
-  },
-  saveBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 20,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-  },
-  saveBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.white,
-  },
-  timeline: {
-    marginTop: 10,
-    borderLeftWidth: 1.5,
-    borderLeftColor: COLORS.border,
-    paddingLeft: 16,
-  },
-  timelineItem: {
-    marginBottom: 16,
-    position: 'relative',
-  },
-  timelineDot: {
-    position: 'absolute',
-    left: -22,
-    top: 4,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: COLORS.white,
-  },
-  timelineDate: {
-    fontSize: 10,
-    color: COLORS.muted,
-    fontWeight: '700',
-  },
-  timelineTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.dark,
-    marginTop: 2,
-  },
-  timelineBody: {
-    fontSize: 11,
-    color: COLORS.muted,
-    lineHeight: 14,
-    marginTop: 2,
+  attachPreview: {
+    width: '100%',
+    height: 120,
+    borderRadius: 10,
   },
 });

@@ -1,103 +1,164 @@
 import React from 'react';
-import { StyleSheet, Text, View, Image, TouchableOpacity } from 'react-native';
-import { COLORS } from '../constants/theme';
+import { StyleSheet, View, Image } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  UIButton,
+  useUITheme,
+} from '../components/ui';
 
 export default function Splash({ onProceed }) {
+  const { tokens } = useUITheme();
+
+  const pillars = [
+    { icon: 'shield', label: 'Digital Vaccine & Health Vault' },
+    { icon: 'home', label: 'Verified Boarding & Live Care Logs' },
+    { icon: 'map-pin', label: 'Nearby GPS Vets & Pet Store' },
+  ];
+
   return (
-    <View style={styles.container}>
-      {/* Upper content / Circular logo */}
-      <View style={styles.content}>
-        <View style={styles.logoRing}>
-          <Image 
-            source={require('../../assets/logo/logo.jpeg')} 
-            style={styles.logo} 
-            resizeMode="contain"
+    <Box flex={1} style={[styles.container, { backgroundColor: tokens.heroBg }]}>
+      <View style={styles.orbTop} />
+      <View style={styles.orbBottom} />
+
+      {/* Center Brand Identity */}
+      <VStack space="lg" align="center" style={styles.centerContent}>
+        <View style={styles.logoFrame}>
+          <Image
+            source={require('../../assets/logo/logo.jpeg')}
+            style={styles.logo}
+            resizeMode="cover"
           />
         </View>
-        <Text style={styles.title}>PetLink</Text>
-        <Text style={styles.tagline}>Your Pet's Complete Digital Companion</Text>
-      </View>
 
-      {/* Get Started Button at bottom */}
-      <View style={styles.footer}>
-        <TouchableOpacity style={styles.button} onPress={onProceed}>
-          <Text style={styles.buttonText}>Get Started  →</Text>
-        </TouchableOpacity>
-        <Text style={styles.groupTag}>Group ID: S26SE025 | UCP</Text>
-      </View>
-    </View>
+        <VStack space="xs" align="center">
+          <Heading size="2xl" tone="inverse" style={styles.brandTitle}>
+            PetLink
+          </Heading>
+          <UIText size="md" center style={styles.tagline}>
+            Your Pet’s Complete Digital Companion
+          </UIText>
+        </VStack>
+
+        <VStack space="sm" style={styles.pillarsList}>
+          {pillars.map((item) => (
+            <HStack key={item.label} space="sm" align="center" style={styles.pillarPill}>
+              <Feather name={item.icon} size={15} color="#93C5FD" />
+              <UIText size="xs" semibold tone="inverse">{item.label}</UIText>
+            </HStack>
+          ))}
+        </VStack>
+      </VStack>
+
+      {/* Bottom CTA */}
+      <VStack space="md" align="center" style={styles.footer}>
+        <UIButton
+          title="Get Started"
+          size="lg"
+          rightIcon="arrow-right"
+          onPress={onProceed}
+          fullWidth
+          style={styles.ctaBtn}
+        />
+        <UIText size="2xs" style={styles.groupTag}>
+          Group ID: S26SE025 | UCP
+        </UIText>
+      </VStack>
+    </Box>
   );
 }
 
-const styles = StyleSheet.native || StyleSheet.create({
+const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    backgroundColor: COLORS.bgLight,
-    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 50,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 48,
+    paddingBottom: 34,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  content: {
+  orbTop: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    right: -90,
+    top: -90,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  orbBottom: {
+    position: 'absolute',
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    left: -95,
+    bottom: -75,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+  },
+  centerContent: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
+    maxWidth: 360,
+    zIndex: 2,
   },
-  logoRing: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: COLORS.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: '0px 6px 16px rgba(17, 24, 39, 0.08)',
-    elevation: 5,
-    marginBottom: 24,
+  logoFrame: {
+    width: 124,
+    height: 124,
+    borderRadius: 34,
+    backgroundColor: '#FFFFFF',
+    padding: 8,
+    borderWidth: 4,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.22,
+    shadowRadius: 20,
+    elevation: 8,
   },
   logo: {
-    width: 76,
-    height: 76,
-    borderRadius: 18,
+    width: '100%',
+    height: '100%',
+    borderRadius: 24,
   },
-  title: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: COLORS.dark,
-    marginBottom: 8,
-    letterSpacing: -0.5,
+  brandTitle: {
+    fontSize: 36,
+    lineHeight: 42,
+    letterSpacing: -0.8,
   },
   tagline: {
-    fontSize: 15,
-    color: COLORS.muted,
-    textAlign: 'center',
-    maxWidth: 240,
-    lineHeight: 20,
-    fontWeight: '500',
+    color: 'rgba(219, 234, 254, 0.92)',
+    maxWidth: 270,
+  },
+  pillarsList: {
+    width: '100%',
+    marginTop: 8,
+  },
+  pillarPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
   footer: {
-    width: '90%',
-    maxWidth: 380,
-    alignItems: 'center',
-  },
-  button: {
-    backgroundColor: COLORS.primary,
-    paddingVertical: 15,
-    borderRadius: 24,
     width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: '0px 4px 10px rgba(0, 102, 204, 0.15)',
-    elevation: 3,
+    maxWidth: 360,
+    zIndex: 2,
   },
-  buttonText: {
-    color: COLORS.white,
-    fontSize: 16,
-    fontWeight: '700',
+  ctaBtn: {
+    backgroundColor: '#0A2540',
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    borderRadius: 16,
   },
   groupTag: {
-    marginTop: 20,
-    fontSize: 11,
-    color: COLORS.muted,
-    fontWeight: '600',
-    letterSpacing: 0.5,
+    color: 'rgba(219, 234, 254, 0.72)',
+    letterSpacing: 0.6,
   },
 });

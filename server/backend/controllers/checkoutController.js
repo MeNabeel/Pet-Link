@@ -398,10 +398,15 @@ exports.createCheckoutSession = async (req, res) => {
 
     if (!initRes.ok || !trackerToken) {
       console.error('[Safepay Init Error]:', initRes.status, JSON.stringify(initJson));
+      const rawErr = initJson?.status?.errors?.[0] || initJson?.message || '';
+      const friendlyMsg =
+        initRes.status === 401 || String(rawErr).toLowerCase().includes('unauthorized')
+          ? `Safepay (${safepay.env}) rejected the configured Merchant API/Secret keys. Please refresh SAFEPAY_API_KEY and SAFEPAY_SECRET_KEY from your Safepay Dashboard → Developers → API Keys.`
+          : rawErr || 'Failed to initialize Safepay payment session.';
       return res.status(502).json({
         success: false,
         safepayError: true,
-        message: initJson?.status?.errors?.[0] || initJson?.message || 'Failed to initialize Safepay payment session.'
+        message: friendlyMsg
       });
     }
 
@@ -424,29 +429,68 @@ exports.createCheckoutSession = async (req, res) => {
       });
     }
 
-    // 7. Record Pending Order in Database (stores trackerToken in stripeSessionId column for zero-migration compatibility)
+    // 7. Record Pending Order in Database (reuse recent identical unpaid pending Safepay attempt for same user to avoid duplicate abandoned rows)
     let orderId = `PL-SP-${Date.now().toString().slice(-6)}`;
     try {
       if (pool) {
-        const orderInsert = await pool.query(
-          `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "shippingAddress", "customerEmail", "customerName")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id`,
-          [
-            userId,
-            JSON.stringify(validatedItems),
-            totalAmount,
-            'PKR',
-            'pending',
-            'safepay',
-            trackerToken,
-            JSON.stringify(shippingAddress || {}),
-            (customerEmail || '').trim(),
-            (customerName || '').trim()
-          ]
-        );
-        if (orderInsert.rows[0]?.id) {
-          orderId = orderInsert.rows[0].id;
+        let reusedId = null;
+        if (userId) {
+          const existingPending = await pool.query(
+            `SELECT id FROM orders
+             WHERE "userId"::text = $1::text
+               AND "paymentMethod" = 'safepay'
+               AND status = 'pending'
+               AND amount = $2
+               AND "createdAt" >= NOW() - INTERVAL '15 minutes'
+             ORDER BY "createdAt" DESC
+             LIMIT 1`,
+            [String(userId), totalAmount]
+          );
+          if (existingPending.rows.length > 0) {
+            reusedId = existingPending.rows[0].id;
+            await pool.query(
+              `UPDATE orders
+               SET items = $1,
+                   "stripeSessionId" = $2,
+                   "shippingAddress" = $3,
+                   "customerEmail" = $4,
+                   "customerName" = $5,
+                   "updatedAt" = NOW()
+               WHERE id = $6`,
+              [
+                JSON.stringify(validatedItems),
+                trackerToken,
+                JSON.stringify(shippingAddress || {}),
+                (customerEmail || '').trim(),
+                (customerName || '').trim(),
+                reusedId
+              ]
+            );
+            orderId = reusedId;
+          }
+        }
+
+        if (!reusedId) {
+          const orderInsert = await pool.query(
+            `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "shippingAddress", "customerEmail", "customerName")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             RETURNING id`,
+            [
+              userId,
+              JSON.stringify(validatedItems),
+              totalAmount,
+              'PKR',
+              'pending',
+              'safepay',
+              trackerToken,
+              JSON.stringify(shippingAddress || {}),
+              (customerEmail || '').trim(),
+              (customerName || '').trim()
+            ]
+          );
+          if (orderInsert.rows[0]?.id) {
+            orderId = orderInsert.rows[0].id;
+          }
         }
       }
     } catch (dbOrderErr) {
@@ -552,6 +596,44 @@ exports.createCheckoutSession = async (req, res) => {
   }
 };
 
+const SAFEPAY_PAID_STATES = [
+  'TRACKER_ENDED',
+  'TRACKER_AUTHORIZED',
+  'TRACKER_CAPTURED',
+  'PAID',
+  'COMPLETED',
+  'CAPTURED',
+  'AUTHORIZED'
+];
+
+const extractSafepayState = (payload) => {
+  if (!payload || typeof payload !== 'object') return 'UNKNOWN';
+  const raw =
+    payload?.data?.tracker?.state ||
+    payload?.data?.payment?.state ||
+    payload?.data?.state ||
+    payload?.tracker?.state ||
+    payload?.state ||
+    'UNKNOWN';
+  return String(raw).toUpperCase();
+};
+
+/**
+ * @desc    Lightweight non-hash return landing page for Mobile WebView Safepay redirects
+ * @route   GET /api/checkout/mobile-return
+ * @access  Public
+ */
+exports.mobileReturnPage = (req, res) => {
+  const status = String(req.query.checkout || req.query.shelter_payment || 'return');
+  const title = status === 'cancel' ? 'Payment Cancelled' : 'Confirming Payment...';
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(
+    `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>` +
+      `<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;text-align:center;padding:24px;">` +
+      `<div><h2 style="margin:0 0 8px;">${title}</h2><p style="margin:0;color:#475569;font-size:14px;">Returning safely to PetLink...</p></div></body></html>`
+  );
+};
+
 /**
  * @desc    Verify Safepay Payment Tracker on return redirect and mark order paid
  * @route   GET /api/checkout/verify/:tracker
@@ -571,19 +653,38 @@ exports.verifySafepayPayment = async (req, res) => {
     let isPaid = false;
 
     if (safepay.secretKey) {
-      const reportRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
-        method: 'GET',
-        headers: {
-          'X-SFPY-MERCHANT-SECRET': safepay.secretKey
-        }
-      });
-
-      if (reportRes.ok) {
-        const reportJson = await reportRes.json().catch(() => ({}));
-        safepayState = reportJson?.data?.state || 'UNKNOWN';
-        isPaid = ['TRACKER_ENDED', 'TRACKER_AUTHORIZED', 'TRACKER_CAPTURED', 'PAID'].includes(
-          String(safepayState).toUpperCase()
+      const authHdr = { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey };
+      // 1. Primary authoritative check: Safepay Reporter API
+      try {
+        const reportRes = await fetch(
+          `${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`,
+          { method: 'GET', headers: authHdr }
         );
+        if (reportRes.ok) {
+          const reportJson = await reportRes.json().catch(() => ({}));
+          safepayState = extractSafepayState(reportJson);
+          isPaid = SAFEPAY_PAID_STATES.includes(safepayState);
+        }
+      } catch (repErr) {
+        console.warn('[checkoutController] Safepay reporter lookup warning:', repErr.message);
+      }
+
+      // 2. Secondary authoritative check: Safepay Order v3 Tracker API (in case Reporter lags or nests state differently)
+      if (!isPaid) {
+        try {
+          const trackerRes = await fetch(
+            `${safepay.apiBase}/order/payments/v3/${encodeURIComponent(tracker)}`,
+            { method: 'GET', headers: authHdr }
+          );
+          if (trackerRes.ok) {
+            const trackerJson = await trackerRes.json().catch(() => ({}));
+            const nextState = extractSafepayState(trackerJson);
+            if (nextState !== 'UNKNOWN') safepayState = nextState;
+            isPaid = SAFEPAY_PAID_STATES.includes(safepayState);
+          }
+        } catch (trkErr) {
+          console.warn('[checkoutController] Safepay tracker v3 lookup warning:', trkErr.message);
+        }
       }
     }
 
@@ -600,26 +701,31 @@ exports.verifySafepayPayment = async (req, res) => {
       if (orderQuery.rows.length > 0) {
         order = orderQuery.rows[0];
         if (isPaid && order.status !== 'paid') {
-          await pool.query(
+          // Atomic status flip prevents duplicate inventory decrements under concurrent requests
+          const updated = await pool.query(
             `UPDATE orders
              SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW()
-             WHERE id = $2`,
+             WHERE id = $2 AND status <> 'paid'
+             RETURNING id`,
             [safepayState, order.id]
           );
-          order.status = 'paid';
-
-          const parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-          await decrementInventoryForOrder(parsedItems);
+          if (updated.rows.length > 0) {
+            order.status = 'paid';
+            const parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+            await decrementInventoryForOrder(parsedItems);
+          }
         }
       }
     }
 
+    const finalPaid = Boolean(isPaid || order?.status === 'paid');
     return res.status(200).json({
       success: true,
       provider: 'safepay',
       tracker,
       state: safepayState,
-      paid: isPaid || order?.status === 'paid',
+      paid: finalPaid,
+      orderId: order?.id || null,
       order
     });
   } catch (error) {

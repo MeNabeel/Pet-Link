@@ -411,8 +411,22 @@ export function UIInput({
   );
 }
 
+/** gluestack-style standalone Switch primitive */
+export function UISwitch({ value, onValueChange, disabled = false }) {
+  const { tokens } = useUITheme();
+  return (
+    <RNSwitch
+      value={Boolean(value)}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      trackColor={{ false: tokens.borderStrong, true: tokens.primary }}
+      thumbColor="#FFFFFF"
+    />
+  );
+}
+
 /** gluestack-style Switch Row primitive */
-export function UISwitchRow({ icon, iconBg, iconColor, title, description, value, onValueChange }) {
+export function UISwitchRow({ icon, iconBg, iconColor, title, description, value, onValueChange, disabled = false }) {
   const { tokens } = useUITheme();
 
   return (
@@ -437,13 +451,130 @@ export function UISwitchRow({ icon, iconBg, iconColor, title, description, value
           {description ? <UIText size="xs" tone="muted" style={{ marginTop: 1 }}>{description}</UIText> : null}
         </View>
       </HStack>
-      <RNSwitch
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ false: tokens.borderStrong, true: tokens.primary }}
-        thumbColor="#FFFFFF"
-      />
+      <UISwitch value={value} onValueChange={onValueChange} disabled={disabled} />
     </HStack>
+  );
+}
+
+/** Reusable themed inline feedback banner */
+export function FeedbackBanner({ type = 'info', text, onDismiss, style }) {
+  const { tokens } = useUITheme();
+  if (!text) return null;
+  const map = {
+    success: { bg: tokens.successSoft, border: tokens.successBorder, icon: 'check-circle', color: tokens.success, tone: 'success' },
+    error: { bg: tokens.dangerSoft, border: tokens.dangerBorder, icon: 'alert-circle', color: tokens.danger, tone: 'danger' },
+    warning: { bg: tokens.warningSoft, border: tokens.warningBorder, icon: 'alert-triangle', color: tokens.warning, tone: 'warning' },
+    info: { bg: tokens.primarySoft, border: tokens.primaryBorder, icon: 'info', color: tokens.primary, tone: 'primary' },
+  };
+  const cfg = map[type] || map.info;
+
+  return (
+    <Box
+      px="md"
+      py="sm"
+      rounded="md"
+      style={[
+        {
+          backgroundColor: cfg.bg,
+          borderWidth: 1,
+          borderColor: cfg.border,
+        },
+        style,
+      ]}
+    >
+      <HStack space="sm" align="center">
+        <Feather name={cfg.icon} size={15} color={cfg.color} />
+        <UIText size="xs" semibold tone={cfg.tone} style={{ flex: 1 }}>
+          {text}
+        </UIText>
+        {onDismiss ? (
+          <TouchableOpacity onPress={onDismiss} style={{ padding: 2 }}>
+            <Feather name="x" size={14} color={cfg.color} />
+          </TouchableOpacity>
+        ) : null}
+      </HStack>
+    </Box>
+  );
+}
+
+/** Reusable screen sub-header with back arrow */
+export function ScreenHeader({ title, subtitle, onBack, rightElement }) {
+  const { tokens } = useUITheme();
+  return (
+    <Box
+      px="lg"
+      py="md"
+      bg="surface"
+      style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}
+    >
+      <HStack space="md" align="center" justify="space-between">
+        <HStack space="md" align="center" style={{ flex: 1 }}>
+          {onBack ? (
+            <TouchableOpacity
+              onPress={onBack}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                backgroundColor: tokens.surfaceSubtle,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityLabel="Go back"
+            >
+              <Feather name="arrow-left" size={18} color={tokens.text} />
+            </TouchableOpacity>
+          ) : null}
+          <View style={{ flex: 1 }}>
+            <Heading size="md" numberOfLines={1}>{title}</Heading>
+            {subtitle ? <UIText size="xs" tone="muted" numberOfLines={1}>{subtitle}</UIText> : null}
+          </View>
+        </HStack>
+        {rightElement || null}
+      </HStack>
+    </Box>
+  );
+}
+
+/** Reusable empty / error state card */
+export function StatusStateCard({
+  icon = 'info',
+  tone = 'muted',
+  title,
+  description,
+  actionLabel,
+  actionIcon,
+  onAction,
+  secondaryLabel,
+  onSecondaryAction,
+  style,
+}) {
+  const { tokens } = useUITheme();
+  const iconBg =
+    tone === 'danger' ? tokens.dangerSoft : tone === 'primary' ? tokens.primarySoft : tokens.surfaceSubtle;
+  const iconColor =
+    tone === 'danger' ? tokens.danger : tone === 'primary' ? tokens.primary : tokens.textMuted;
+
+  return (
+    <Card p="2xl" variant="outline" style={style}>
+      <VStack space="sm" align="center">
+        <Box p="md" rounded="full" bg={iconBg}>
+          <Feather name={icon} size={26} color={iconColor} />
+        </Box>
+        {title ? <Heading size="md" center>{title}</Heading> : null}
+        {description ? <UIText size="sm" tone="muted" center>{description}</UIText> : null}
+        {(actionLabel || secondaryLabel) ? (
+          <HStack space="sm" style={{ marginTop: 4 }}>
+            {secondaryLabel && onSecondaryAction ? (
+              <UIButton title={secondaryLabel} size="sm" action="secondary" onPress={onSecondaryAction} />
+            ) : null}
+            {actionLabel && onAction ? (
+              <UIButton title={actionLabel} size="sm" leftIcon={actionIcon} onPress={onAction} />
+            ) : null}
+          </HStack>
+        ) : null}
+      </VStack>
+    </Card>
   );
 }
 

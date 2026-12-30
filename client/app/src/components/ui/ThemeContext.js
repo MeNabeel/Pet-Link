@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { useColorScheme } from 'react-native';
+import { loadThemeMode, saveThemeMode } from '../../utils/storage';
 
 export const LIGHT_TOKENS = {
   bg: '#F8FAFC',
@@ -68,6 +69,7 @@ export const DARK_TOKENS = {
 const UIThemeContext = createContext({
   colorMode: 'light',
   isDark: false,
+  themeReady: false,
   tokens: LIGHT_TOKENS,
   toggleColorMode: () => {},
   setColorMode: () => {},
@@ -75,18 +77,52 @@ const UIThemeContext = createContext({
 
 export function UIThemeProvider({ children, initialMode }) {
   const systemScheme = useColorScheme();
-  const [colorMode, setColorMode] = useState(initialMode || (systemScheme === 'dark' ? 'dark' : 'light'));
+  const [colorMode, setColorModeState] = useState(
+    initialMode || (systemScheme === 'dark' ? 'dark' : 'light')
+  );
+  const [themeReady, setThemeReady] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    loadThemeMode()
+      .then((saved) => {
+        if (mounted && saved) {
+          setColorModeState(saved);
+        }
+      })
+      .finally(() => {
+        if (mounted) setThemeReady(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const setColorMode = useCallback((nextMode) => {
+    if (nextMode !== 'light' && nextMode !== 'dark') return;
+    setColorModeState(nextMode);
+    saveThemeMode(nextMode);
+  }, []);
+
+  const toggleColorMode = useCallback(() => {
+    setColorModeState((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      saveThemeMode(next);
+      return next;
+    });
+  }, []);
 
   const value = useMemo(() => {
     const isDark = colorMode === 'dark';
     return {
       colorMode,
       isDark,
+      themeReady,
       tokens: isDark ? DARK_TOKENS : LIGHT_TOKENS,
       setColorMode,
-      toggleColorMode: () => setColorMode((prev) => (prev === 'dark' ? 'light' : 'dark')),
+      toggleColorMode,
     };
-  }, [colorMode]);
+  }, [colorMode, themeReady, setColorMode, toggleColorMode]);
 
   return <UIThemeContext.Provider value={value}>{children}</UIThemeContext.Provider>;
 }

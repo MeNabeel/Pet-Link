@@ -1,314 +1,630 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, TextInput, TouchableOpacity, FlatList, 
-  ActivityIndicator, Image, ScrollView
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  TouchableOpacity,
+  FlatList,
+  ScrollView,
+  RefreshControl,
+  Linking,
+  Platform,
 } from 'react-native';
+import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  UIButton,
+  UIInput,
+  SkeletonBox,
+  useUITheme,
+} from '../components/ui';
+
+const DEFAULT_FALLBACK = {
+  city: 'Lahore',
+  lat: 31.5204,
+  lng: 74.3587,
+};
+
+const CITY_COORDS = {
+  Lahore: { lat: 31.5204, lng: 74.3587 },
+  Karachi: { lat: 24.8607, lng: 67.0011 },
+  Islamabad: { lat: 33.6844, lng: 73.0479 },
+  Rawalpindi: { lat: 33.5651, lng: 73.0169 },
+  Faisalabad: { lat: 31.4504, lng: 73.135 },
+  Multan: { lat: 30.1575, lng: 71.5249 },
+};
+
+const CITY_OPTIONS = ['Lahore', 'Karachi', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan'];
+
+const getClinicInitials = (name = '') => {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'VC';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+};
+
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
+  ) {
+    return null;
+  }
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
+
+const extractClinicCoords = (clinic) => {
+  const lat = Number(
+    clinic?.latitude ??
+      clinic?.lat ??
+      (Array.isArray(clinic?.location?.coordinates) ? clinic.location.coordinates[1] : NaN)
+  );
+  const lng = Number(
+    clinic?.longitude ??
+      clinic?.lng ??
+      (Array.isArray(clinic?.location?.coordinates) ? clinic.location.coordinates[0] : NaN)
+  );
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+    return { lat, lng };
+  }
+  return null;
+};
 
 export default function FindClinics({ user, onNavigate }) {
+  const { tokens } = useUITheme();
   const [clinics, setClinics] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [cityFilter, setCityFilter] = useState('');
   const [emergencyFilter, setEmergencyFilter] = useState(false);
 
-  const [latitude, setLatitude] = useState(31.5204);
-  const [longitude, setLongitude] = useState(74.3587);
+  // Foreground GPS + manual fallback location state
+  const [locationState, setLocationState] = useState({
+    status: 'detecting', // 'detecting' | 'gps' | 'denied' | 'disabled' | 'unavailable' | 'manual'
+    lat: DEFAULT_FALLBACK.lat,
+    lng: DEFAULT_FALLBACK.lng,
+    label: 'Detecting your location...',
+    detail: '',
+    canOpenSettings: false,
+  });
+  const [locating, setLocating] = useState(false);
+  const mountedRef = useRef(true);
 
-  const fetchClinics = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const detectDeviceLocation = useCallback(async () => {
+    setLocating(true);
+    setLocationState((prev) => ({
+      ...prev,
+      status: 'detecting',
+      label: 'Detecting device GPS...',
+      detail: '',
+      canOpenSettings: false,
+    }));
+
     try {
-      setLoading(true);
-      let url = `${API_URL}/api/clinics/nearby?`;
-      if (latitude && longitude) {
-        url += `lat=${latitude}&lng=${longitude}&`;
-      }
-      if (cityFilter) {
-        url += `city=${encodeURIComponent(cityFilter)}&`;
-      }
-      if (emergencyFilter) {
-        url += `providesEmergency=true&`;
+      // Check if device location services are enabled (native platforms)
+      if (Platform.OS !== 'web' && typeof Location.hasServicesEnabledAsync === 'function') {
+        const servicesEnabled = await Location.hasServicesEnabledAsync();
+        if (!servicesEnabled) {
+          if (!mountedRef.current) return;
+          setLocationState({
+            status: 'disabled',
+            lat: DEFAULT_FALLBACK.lat,
+            lng: DEFAULT_FALLBACK.lng,
+            label: 'Fallback: Lahore (Default)',
+            detail: 'Device GPS is turned off. Enable Location Services or pick a city below.',
+            canOpenSettings: true,
+          });
+          return;
+        }
       }
 
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        let filtered = data;
-        if (searchTerm) {
-          filtered = filtered.filter(c => 
-            c.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-            c.formattedAddress.toLowerCase().includes(searchTerm.toLowerCase())
-          );
-        }
-        setClinics(filtered);
+      // Foreground permission only (never background)
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        if (!mountedRef.current) return;
+        setLocationState({
+          status: 'denied',
+          lat: DEFAULT_FALLBACK.lat,
+          lng: DEFAULT_FALLBACK.lng,
+          label: 'Fallback: Lahore (Default)',
+          detail: 'Location permission denied. Enable permission or select a city manually.',
+          canOpenSettings: perm.canAskAgain === false && Platform.OS !== 'web',
+        });
+        return;
       }
-    } catch (err) {
-      console.log('Error fetching clinics on mobile:', err);
+
+      // Race GPS fix against a 10-second timeout so UI never hangs
+      const gpsPromise = Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('GPS timeout')), 10000)
+      );
+
+      let position = null;
+      try {
+        position = await Promise.race([gpsPromise, timeoutPromise]);
+      } catch (_gpsErr) {
+        if (typeof Location.getLastKnownPositionAsync === 'function') {
+          position = await Location.getLastKnownPositionAsync().catch(() => null);
+        }
+      }
+
+      if (
+        position &&
+        position.coords &&
+        Number.isFinite(position.coords.latitude) &&
+        Number.isFinite(position.coords.longitude)
+      ) {
+        if (!mountedRef.current) return;
+        setCityFilter('');
+        setLocationState({
+          status: 'gps',
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          label: 'Live Device GPS Active',
+          detail: `Coordinates ${position.coords.latitude.toFixed(3)}, ${position.coords.longitude.toFixed(3)}`,
+          canOpenSettings: false,
+        });
+      } else {
+        if (!mountedRef.current) return;
+        setLocationState({
+          status: 'unavailable',
+          lat: DEFAULT_FALLBACK.lat,
+          lng: DEFAULT_FALLBACK.lng,
+          label: 'Fallback: Lahore (Default)',
+          detail: 'Could not lock GPS signal right now. Showing Lahore clinics or pick a city.',
+          canOpenSettings: false,
+        });
+      }
+    } catch (_err) {
+      if (!mountedRef.current) return;
+      setLocationState({
+        status: 'unavailable',
+        lat: DEFAULT_FALLBACK.lat,
+        lng: DEFAULT_FALLBACK.lng,
+        label: 'Fallback: Lahore (Default)',
+        detail: 'GPS is unavailable on this device. Select a city manually or retry.',
+        canOpenSettings: false,
+      });
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLocating(false);
     }
+  }, []);
+
+  useEffect(() => {
+    detectDeviceLocation();
+  }, [detectDeviceLocation]);
+
+  const handleSelectCity = (city) => {
+    if (!city) {
+      setCityFilter('');
+      detectDeviceLocation();
+      return;
+    }
+    const preset = CITY_COORDS[city] || DEFAULT_FALLBACK;
+    setCityFilter(city);
+    setLocationState({
+      status: 'manual',
+      lat: preset.lat,
+      lng: preset.lng,
+      label: `Manual Location: ${city}`,
+      detail: 'Showing clinics around selected city center.',
+      canOpenSettings: false,
+    });
   };
+
+  const fetchClinics = useCallback(
+    async (isRefresh = false) => {
+      if (locationState.status === 'detecting' && !isRefresh) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setFetchError('');
+
+      try {
+        let url = `${API_URL}/api/clinics/nearby?lat=${encodeURIComponent(locationState.lat)}&lng=${encodeURIComponent(locationState.lng)}&`;
+        if (cityFilter) url += `city=${encodeURIComponent(cityFilter)}&`;
+        if (emergencyFilter) url += `providesEmergency=true&`;
+
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`Unable to fetch nearby clinics (HTTP ${res.status}).`);
+        }
+
+        const data = await res.json();
+        let list = Array.isArray(data) ? data : data.clinics || [];
+
+        // Enrich/compute accurate Haversine distance when backend omits it
+        list = list.map((clinic) => {
+          const existingDist = Number(clinic.distance);
+          if (Number.isFinite(existingDist) && existingDist >= 0) {
+            return { ...clinic, computedDistanceKm: existingDist };
+          }
+          const coords = extractClinicCoords(clinic);
+          const dist = coords
+            ? haversineKm(locationState.lat, locationState.lng, coords.lat, coords.lng)
+            : null;
+          return { ...clinic, computedDistanceKm: dist };
+        });
+
+        // Sort nearest first when distances are known
+        list.sort((a, b) => {
+          const da = Number.isFinite(a.computedDistanceKm) ? a.computedDistanceKm : 99999;
+          const db = Number.isFinite(b.computedDistanceKm) ? b.computedDistanceKm : 99999;
+          return da - db;
+        });
+
+        if (mountedRef.current) setClinics(list);
+      } catch (err) {
+        console.log('Mobile clinics error:', err);
+        if (mountedRef.current) {
+          setFetchError(err.message || 'Could not load nearby clinics. Check your internet connection.');
+        }
+      } finally {
+        if (mountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [locationState.status, locationState.lat, locationState.lng, cityFilter, emergencyFilter]
+  );
+
+  const visibleClinics = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return clinics;
+    return clinics.filter(
+      (c) =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.formattedAddress || c.address || '').toLowerCase().includes(q) ||
+        (c.city || '').toLowerCase().includes(q)
+    );
+  }, [clinics, searchTerm]);
 
   useEffect(() => {
     fetchClinics();
-  }, [searchTerm, cityFilter, emergencyFilter]);
+  }, [fetchClinics]);
+
+  const openDirections = (item) => {
+    const coords = extractClinicCoords(item);
+    if (coords) {
+      Linking.openURL(
+        `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}`
+      ).catch(() => {});
+      return;
+    }
+    const query = encodeURIComponent(`${item.name} ${item.formattedAddress || item.address || ''}`);
+    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`).catch(() => {});
+  };
+
+  const openReviews = (item) => {
+    const query = encodeURIComponent(`${item.name} veterinary clinic reviews`);
+    Linking.openURL(`https://www.google.com/search?q=${query}`).catch(() => {});
+  };
+
+  const isFallback =
+    locationState.status === 'denied' ||
+    locationState.status === 'disabled' ||
+    locationState.status === 'unavailable';
+
+  const statusToneBg =
+    locationState.status === 'gps'
+      ? tokens.successSoft
+      : isFallback
+      ? tokens.warningSoft
+      : tokens.primarySoft;
+
+  const statusToneBorder =
+    locationState.status === 'gps'
+      ? tokens.successBorder
+      : isFallback
+      ? tokens.warningBorder
+      : tokens.primaryBorder;
+
+  const statusIconColor =
+    locationState.status === 'gps'
+      ? tokens.success
+      : isFallback
+      ? tokens.warning
+      : tokens.primary;
+
+  const statusTextTone =
+    locationState.status === 'gps'
+      ? 'success'
+      : isFallback
+      ? 'warning'
+      : 'primary';
 
   return (
-    <View style={styles.container}>
-      {/* Search Header */}
-      <View style={styles.searchHeader}>
-        <View style={styles.searchRow}>
-          <Feather name="search" size={16} color="#64748B" />
-          <TextInput 
-            style={styles.searchInput} 
-            value={searchTerm} 
-            onChangeText={setSearchTerm} 
-            placeholder="Search real clinics by name or area..." 
-          />
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
-          <TouchableOpacity 
-            style={[styles.filterBtn, cityFilter === '' && styles.filterBtnActive]}
-            onPress={() => setCityFilter('')}
-          >
-            <Text style={[styles.filterText, cityFilter === '' && styles.filterTextActive]}>All Cities</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBtn, cityFilter === 'Lahore' && styles.filterBtnActive]}
-            onPress={() => setCityFilter('Lahore')}
-          >
-            <Text style={[styles.filterText, cityFilter === 'Lahore' && styles.filterTextActive]}>Lahore</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBtn, cityFilter === 'Karachi' && styles.filterBtnActive]}
-            onPress={() => setCityFilter('Karachi')}
-          >
-            <Text style={[styles.filterText, cityFilter === 'Karachi' && styles.filterTextActive]}>Karachi</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBtn, emergencyFilter && styles.filterBtnActive]}
-            onPress={() => setEmergencyFilter(!emergencyFilter)}
-          >
-            <Text style={[styles.filterText, emergencyFilter && styles.filterTextActive]}>Emergency Only</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Fetching places near you...</Text>
-        </View>
-      ) : clinics.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Feather name="activity" size={40} color="#94A3B8" />
-          <Text style={styles.emptyText}>No veterinary clinics match your filters.</Text>
-        </View>
-      ) : (
-        <FlatList 
-          data={clinics}
-          keyExtractor={(item) => item.googlePlaceId}
-          contentContainerStyle={styles.listPadding}
-          renderItem={({ item }) => (
-            <TouchableOpacity 
-              style={styles.card}
-              onPress={() => onNavigate('clinicDetails', item.googlePlaceId)}
+    <Box flex={1} bg="bg">
+      <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <VStack space="sm">
+          <HStack justify="space-between" align="center">
+            <Heading size="md">Nearby Veterinary Clinics</Heading>
+            <TouchableOpacity
+              style={[
+                styles.gpsRetryBtn,
+                { backgroundColor: tokens.primarySoft, borderColor: tokens.primaryBorder },
+              ]}
+              onPress={detectDeviceLocation}
+              disabled={locating}
             >
-              <Image source={{ uri: item.photo || 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=320' }} style={styles.cardImage} />
-              
-              <View style={styles.cardInfo}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>{item.name}</Text>
-                  {item.rating && (
-                    <View style={styles.ratingBox}>
-                      <Feather name="star" size={12} color="#F59E0B" fill="#F59E0B" />
-                      <Text style={styles.ratingVal}>{item.rating}</Text>
-                    </View>
-                  )}
-                </View>
-
-                <Text style={styles.cardLocation} numberOfLines={1}>
-                  <Feather name="map-pin" size={11} /> {item.formattedAddress}
-                </Text>
-
-                {item.distance && (
-                  <Text style={styles.distanceText}>
-                    Estimated {parseFloat(item.distance).toFixed(1)} km away
-                  </Text>
-                )}
-
-                <View style={styles.cardFooter}>
-                  {item.connected ? (
-                    <>
-                      <Text style={styles.feeText}>Consultation: {item.startingFee} PKR</Text>
-                      <View style={[styles.badgeContainer, { backgroundColor: '#F0FDF4' }]}>
-                        <Text style={[styles.badgeText, { color: '#16A34A' }]}>Connected</Text>
-                      </View>
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.feeText}>External Listing</Text>
-                      <View style={[styles.badgeContainer, { backgroundColor: '#F1F5F9' }]}>
-                        <Text style={[styles.badgeText, { color: '#475569' }]}>Directory</Text>
-                      </View>
-                    </>
-                  )}
-                </View>
-              </View>
+              <Feather name="crosshair" size={13} color={tokens.primary} />
+              <UIText size="2xs" bold tone="primary">
+                {locating ? 'Locating...' : 'Use GPS'}
+              </UIText>
             </TouchableOpacity>
+          </HStack>
+
+          {/* Transparent Location Status Banner */}
+          <Box
+            px="md"
+            py="sm"
+            rounded="md"
+            style={{
+              backgroundColor: statusToneBg,
+              borderWidth: 1,
+              borderColor: statusToneBorder,
+            }}
+          >
+            <HStack space="sm" align="center">
+              <Feather
+                name={locationState.status === 'gps' ? 'navigation' : isFallback ? 'alert-circle' : 'map-pin'}
+                size={15}
+                color={statusIconColor}
+              />
+              <VStack space="xs" style={{ flex: 1 }}>
+                <UIText size="xs" bold tone={statusTextTone}>
+                  {locationState.label}
+                </UIText>
+                {locationState.detail ? (
+                  <UIText size="2xs" tone="secondary">
+                    {locationState.detail}
+                  </UIText>
+                ) : null}
+              </VStack>
+              {locationState.canOpenSettings ? (
+                <TouchableOpacity onPress={() => Linking.openSettings().catch(() => {})}>
+                  <UIText size="2xs" bold tone="primary">Settings</UIText>
+                </TouchableOpacity>
+              ) : null}
+            </HStack>
+          </Box>
+
+          <UIInput
+            icon="search"
+            value={searchTerm}
+            onChangeText={setSearchTerm}
+            placeholder="Search clinics by name or area..."
+          />
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: !cityFilter ? tokens.primary : tokens.surfaceSubtle,
+                },
+              ]}
+              onPress={() => handleSelectCity('')}
+            >
+              <UIText size="xs" bold tone={!cityFilter ? 'inverse' : 'secondary'}>
+                Near Me
+              </UIText>
+            </TouchableOpacity>
+
+            {CITY_OPTIONS.map((c) => {
+              const active = cityFilter === c;
+              return (
+                <TouchableOpacity
+                  key={c}
+                  style={[
+                    styles.chip,
+                    { backgroundColor: active ? tokens.primary : tokens.surfaceSubtle },
+                  ]}
+                  onPress={() => handleSelectCity(c)}
+                >
+                  <UIText size="xs" bold tone={active ? 'inverse' : 'secondary'}>
+                    {c}
+                  </UIText>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                { backgroundColor: emergencyFilter ? tokens.danger : tokens.surfaceSubtle },
+              ]}
+              onPress={() => setEmergencyFilter((v) => !v)}
+            >
+              <UIText size="xs" bold tone={emergencyFilter ? 'inverse' : 'secondary'}>
+                24/7 Emergency
+              </UIText>
+            </TouchableOpacity>
+          </ScrollView>
+        </VStack>
+      </Box>
+
+      {loading || locationState.status === 'detecting' ? (
+        <VStack space="md" style={{ padding: 16 }}>
+          {[1, 2, 3].map((k) => (
+            <Card key={k} p="lg">
+              <HStack space="md" align="center">
+                <SkeletonBox width={46} height={46} radius={12} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <SkeletonBox width="70%" height={14} />
+                  <SkeletonBox width="90%" height={11} />
+                </View>
+              </HStack>
+            </Card>
+          ))}
+        </VStack>
+      ) : fetchError ? (
+        <Box p="lg">
+          <Card p="xl" variant="outline">
+            <VStack space="sm" align="center">
+              <Feather name="wifi-off" size={26} color={tokens.danger} />
+              <Heading size="md" center>Connection Issue</Heading>
+              <UIText size="sm" tone="muted" center>{fetchError}</UIText>
+              <UIButton title="Try Again" size="sm" leftIcon="refresh-cw" onPress={() => fetchClinics(false)} />
+            </VStack>
+          </Card>
+        </Box>
+      ) : (
+        <FlatList
+          data={visibleClinics}
+          keyExtractor={(item, idx) => String(item.googlePlaceId || item.id || item._id || idx)}
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchClinics(true)}
+              tintColor={tokens.primary}
+            />
+          }
+          ListEmptyComponent={
+            <Card p="2xl" variant="outline">
+              <VStack space="sm" align="center">
+                <Feather name="map-pin" size={28} color={tokens.textMuted} />
+                <Heading size="md" center>No Clinics Found</Heading>
+                <UIText size="sm" tone="muted" center>
+                  Try switching cities, disabling the emergency filter, or refreshing GPS.
+                </UIText>
+                <UIButton
+                  title="Reset Filters"
+                  size="sm"
+                  action="outline"
+                  onPress={() => {
+                    setSearchTerm('');
+                    setEmergencyFilter(false);
+                    handleSelectCity('Lahore');
+                  }}
+                />
+              </VStack>
+            </Card>
+          }
+          renderItem={({ item }) => (
+            <Card p="lg">
+              <VStack space="md">
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const resolvedId = item.clinicId || item.googlePlaceId || item.placeId || item.id || item._id;
+                    if (onNavigate && resolvedId) onNavigate('clinicDetails', String(resolvedId));
+                  }}
+                >
+                  <HStack space="md" align="flex-start">
+                    <Box
+                      rounded="md"
+                      style={{
+                        width: 46,
+                        height: 46,
+                        backgroundColor: item.connected ? tokens.successSoft : tokens.primarySoft,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <UIText size="md" bold tone={item.connected ? 'success' : 'primary'}>
+                        {getClinicInitials(item.name)}
+                      </UIText>
+                    </Box>
+                    <View style={{ flex: 1 }}>
+                      <Heading size="sm" numberOfLines={2}>{item.name}</Heading>
+                      <HStack space="xs" align="center" wrap style={{ marginTop: 4 }}>
+                        {Number.isFinite(item.computedDistanceKm) ? (
+                          <Badge
+                            label={`${item.computedDistanceKm.toFixed(1)} km away`}
+                            action="info"
+                          />
+                        ) : null}
+                        {item.connected ? <Badge label="PetLink Verified" action="success" /> : null}
+                        {item.providesEmergency ? <Badge label="24/7 Emergency" action="error" /> : null}
+                      </HStack>
+                    </View>
+                  </HStack>
+                </TouchableOpacity>
+
+                <VStack space="xs">
+                  <HStack space="xs" align="center">
+                    <Feather name="map-pin" size={13} color={tokens.textMuted} />
+                    <UIText size="xs" tone="secondary" style={{ flex: 1 }} numberOfLines={2}>
+                      {item.formattedAddress || item.address || 'Pakistan'}
+                    </UIText>
+                  </HStack>
+                  {item.phone ? (
+                    <HStack space="xs" align="center">
+                      <Feather name="phone" size={13} color={tokens.textMuted} />
+                      <UIText size="xs" tone="secondary">{item.phone}</UIText>
+                    </HStack>
+                  ) : null}
+                </VStack>
+
+                <HStack space="sm">
+                  <UIButton
+                    title="Directions"
+                    size="sm"
+                    leftIcon="navigation"
+                    onPress={() => openDirections(item)}
+                    style={{ flex: 1 }}
+                  />
+                  <UIButton
+                    title="Google Reviews"
+                    size="sm"
+                    action="outline"
+                    rightIcon="external-link"
+                    onPress={() => openReviews(item)}
+                    style={{ flex: 1 }}
+                  />
+                </HStack>
+              </VStack>
+            </Card>
           )}
         />
       )}
-    </View>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC'
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
-  searchHeader: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0'
-  },
-  searchRow: {
+  gpsRetryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    height: 40
-  },
-  searchInput: {
-    flex: 1,
-    marginLeft: 8,
-    fontSize: 14,
-    color: '#0F172A'
-  },
-  filterScroll: {
-    marginTop: 12,
-    flexDirection: 'row'
-  },
-  filterBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 99,
-    backgroundColor: '#F1F5F9',
-    marginRight: 8
-  },
-  filterBtnActive: {
-    backgroundColor: COLORS.primary
-  },
-  filterText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569'
-  },
-  filterTextActive: {
-    color: COLORS.white
-  },
-  centerContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 13,
-    color: '#64748B'
-  },
-  listPadding: {
-    padding: 16
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 48,
-    flex: 1
-  },
-  emptyText: {
-    marginTop: 12,
-    fontSize: 13,
-    color: '#64748B'
-  },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 16,
-    overflow: 'hidden'
   },
-  cardImage: {
-    width: '100%',
-    height: 120,
-    resizeMode: 'cover'
-  },
-  cardInfo: {
-    padding: 16
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center'
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    flex: 1,
-    marginRight: 8
-  },
-  ratingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4
-  },
-  ratingVal: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#1E293B'
-  },
-  cardLocation: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4
-  },
-  distanceText: {
-    fontSize: 12,
-    color: COLORS.primary,
-    fontWeight: '700',
-    marginTop: 6
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 12
-  },
-  feeText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#334155'
-  },
-  badgeContainer: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700'
-  }
 });

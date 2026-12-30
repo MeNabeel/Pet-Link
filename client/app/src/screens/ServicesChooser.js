@@ -1,100 +1,190 @@
 import React from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, Dimensions } from 'react-native';
-import { Feather, FontAwesome5 } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
+import { StyleSheet, View, ScrollView, TouchableOpacity, Image } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  UIButton,
+  useUITheme,
+} from '../components/ui';
 
 export default function ServicesChooser({ onNavigate }) {
+  const { tokens } = useUITheme();
+
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>PetLink Services</Text>
-        <Text style={styles.subtitle}>Select a pet service category below</Text>
-      </View>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: tokens.bg }}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <VStack space="lg">
+        {/* Clean Editorial Header */}
+        <VStack space="xs">
+          <UIText size="xs" bold tone="primary" style={{ letterSpacing: 0.9 }}>
+            PETLINK SERVICES
+          </UIText>
+          <Heading size="2xl">Care Made Simple</Heading>
+          <UIText size="sm" tone="muted">
+            Locate nearby veterinary clinics or book verified pet boarding shelters.
+          </UIText>
+        </VStack>
 
-      <View style={styles.cardContainer}>
-        {/* Card 1: Vets */}
-        <TouchableOpacity 
-          style={styles.card}
-          onPress={() => onNavigate('findClinics')}
-        >
-          <View style={[styles.iconCircle, { backgroundColor: '#FEF2F2' }]}>
-            <Feather name="activity" size={32} color="#EF4444" />
-          </View>
-          <Text style={styles.cardTitle}>Veterinary Clinics</Text>
-          <Text style={styles.cardDesc}>Locate nearby pet clinics, check operating hours, and request appointments.</Text>
+        {/* Service 1: Veterinary Clinics */}
+        <TouchableOpacity activeOpacity={0.92} onPress={() => onNavigate('findClinics')}>
+          <Card p="none" style={{ overflow: 'hidden' }}>
+            <View style={styles.photoWrap}>
+              <Image
+                source={{
+                  uri: 'https://images.unsplash.com/photo-1628009368231-7bb7cfcb0def?auto=format&fit=crop&w=900&q=80',
+                }}
+                style={styles.photo}
+              />
+              <View style={styles.scrim} />
+              <View style={styles.topRowOverlay}>
+                <Badge label="Live GPS" action="error" icon="map-pin" />
+              </View>
+              <View style={styles.bottomTitleOverlay}>
+                <Heading size="xl" tone="inverse">Veterinary Clinics</Heading>
+                <UIText size="xs" style={{ color: 'rgba(241, 245, 249, 0.92)', marginTop: 2 }}>
+                  Verified clinics, distance, directions &amp; Google Reviews
+                </UIText>
+              </View>
+            </View>
+
+            <Box p="lg">
+              <HStack justify="space-between" align="center" space="sm">
+                <HStack space="sm" align="center" style={{ flex: 1 }}>
+                  <Box
+                    rounded="md"
+                    style={{
+                      width: 38,
+                      height: 38,
+                      backgroundColor: tokens.dangerSoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Feather name="activity" size={18} color={tokens.danger} />
+                  </Box>
+                  <View style={{ flex: 1 }}>
+                    <UIText size="sm" bold>Find Vets Around You</UIText>
+                    <UIText size="xs" tone="muted">Instant maps &amp; clinic hours</UIText>
+                  </View>
+                </HStack>
+                <View style={[styles.arrowCircle, { backgroundColor: tokens.primary }]}>
+                  <Feather name="arrow-right" size={16} color="#FFFFFF" />
+                </View>
+              </HStack>
+            </Box>
+          </Card>
         </TouchableOpacity>
 
-        {/* Card 2: Boarding */}
-        <TouchableOpacity 
-          style={styles.card}
-          onPress={() => onNavigate('findShelters')}
-        >
-          <View style={[styles.iconCircle, { backgroundColor: '#F0FDF4' }]}>
-            <Feather name="home" size={32} color="#16A34A" />
-          </View>
-          <Text style={styles.cardTitle}>Boarding Shelters</Text>
-          <Text style={styles.cardDesc}>Board your pets with verified temporary shelter hosts while away.</Text>
+        {/* Service 2: Boarding Shelters */}
+        <TouchableOpacity activeOpacity={0.92} onPress={() => onNavigate('findShelters')}>
+          <Card p="none" style={{ overflow: 'hidden' }}>
+            <View style={styles.photoWrap}>
+              <Image
+                source={{
+                  uri: 'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=900&q=80',
+                }}
+                style={styles.photo}
+              />
+              <View style={styles.scrim} />
+              <View style={styles.topRowOverlay}>
+                <Badge label="Verified Hosts" action="success" icon="shield" />
+              </View>
+              <View style={styles.bottomTitleOverlay}>
+                <Heading size="xl" tone="inverse">Boarding Shelters</Heading>
+                <UIText size="xs" style={{ color: 'rgba(241, 245, 249, 0.92)', marginTop: 2 }}>
+                  Daily meal logs, kennel photos &amp; road pickup tracker
+                </UIText>
+              </View>
+            </View>
+
+            <Box p="lg">
+              <VStack space="md">
+                <HStack justify="space-between" align="center" space="sm">
+                  <HStack space="sm" align="center" style={{ flex: 1 }}>
+                    <Box
+                      rounded="md"
+                      style={{
+                        width: 38,
+                        height: 38,
+                        backgroundColor: tokens.successSoft,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Feather name="home" size={18} color={tokens.success} />
+                    </Box>
+                    <View style={{ flex: 1 }}>
+                      <UIText size="sm" bold>Explore Boarding Shelters</UIText>
+                      <UIText size="xs" tone="muted">Book stays &amp; track live care</UIText>
+                    </View>
+                  </HStack>
+                  <View style={[styles.arrowCircle, { backgroundColor: tokens.primary }]}>
+                    <Feather name="arrow-right" size={16} color="#FFFFFF" />
+                  </View>
+                </HStack>
+
+                <UIButton
+                  title="Track My Sheltered Pets"
+                  size="sm"
+                  action="outline"
+                  leftIcon="clipboard"
+                  onPress={() => onNavigate('findShelters', 'my_pets')}
+                  fullWidth
+                />
+              </VStack>
+            </Box>
+          </Card>
         </TouchableOpacity>
-      </View>
-    </View>
+      </VStack>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    padding: 24,
-    justifyContent: 'center'
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 28,
   },
-  header: {
-    alignItems: 'center',
-    marginBottom: 40
+  photoWrap: {
+    width: '100%',
+    height: 158,
+    position: 'relative',
+    backgroundColor: '#0F172A',
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#0F172A'
+  photo: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
   },
-  subtitle: {
-    fontSize: 14,
-    color: '#64748B',
-    marginTop: 6
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.44)',
   },
-  cardContainer: {
-    gap: 20
+  topRowOverlay: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
   },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 24,
-    alignItems: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 4
+  bottomTitleOverlay: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 12,
   },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+  arrowCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16
   },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 8
-  },
-  cardDesc: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    lineHeight: 18
-  }
 });

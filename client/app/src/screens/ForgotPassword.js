@@ -8,8 +8,10 @@ import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 import { validateStrongPassword } from '../utils/passwordPolicy';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import { useUITheme, FeedbackBanner } from '../components/ui';
 
 export default function ForgotPassword({ onNavigateToLogin }) {
+  const { tokens } = useUITheme();
   const otpRefs = useRef([]);
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
@@ -151,44 +153,34 @@ export default function ForgotPassword({ onNavigateToLogin }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.brandBanner}>
+    <ScrollView contentContainerStyle={[styles.container, { backgroundColor: tokens.bg }]} showsVerticalScrollIndicator={false}>
+      <View style={[styles.brandBanner, { backgroundColor: tokens.heroBg }]}>
         <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
         <Text style={styles.brandTitle}>Recover Password</Text>
         <Text style={styles.brandTagline}>Step {step} of 2 • 6-Digit Email Verification</Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.subtitle}>
+      <View style={[styles.card, { backgroundColor: tokens.surface, borderColor: tokens.border }]}>
+        <Text style={[styles.subtitle, { color: tokens.textMuted }]}>
           {step === 1
             ? 'Enter your registered email (or recovery email) to receive a 6-digit code.'
             : `Enter the 6-digit code sent to ${maskedEmail || email} and set a strong password.`}
         </Text>
 
-        {error ? (
-          <View style={styles.errorAlert}>
-            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+        {error ? <FeedbackBanner type="error" text={error} style={{ marginBottom: 14 }} /> : null}
 
-        {success ? (
-          <View style={styles.successAlert}>
-            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
-            <Text style={styles.successText}>{success}</Text>
-          </View>
-        ) : null}
+        {success ? <FeedbackBanner type="success" text={success} style={{ marginBottom: 14 }} /> : null}
 
         {step === 1 ? (
           <View>
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Email Address</Text>
-              <View style={styles.inputWrapper}>
-                <Feather name="mail" size={16} color={COLORS.muted} style={styles.inputIcon} />
+              <Text style={[styles.label, { color: tokens.textSecondary }]}>Email Address</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+                <Feather name="mail" size={16} color={tokens.textMuted} style={styles.inputIcon} />
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, { color: tokens.text }]}
                   placeholder="name@example.com"
-                  placeholderTextColor={COLORS.muted}
+                  placeholderTextColor={tokens.textMuted}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={email}
@@ -198,7 +190,7 @@ export default function ForgotPassword({ onNavigateToLogin }) {
               </View>
             </View>
 
-            <TouchableOpacity style={styles.submitBtn} onPress={dispatchOtp} disabled={submitting}>
+            <TouchableOpacity style={[styles.submitBtn, { backgroundColor: tokens.primary }]} onPress={dispatchOtp} disabled={submitting}>
               {submitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
@@ -209,9 +201,9 @@ export default function ForgotPassword({ onNavigateToLogin }) {
         ) : (
           <View>
             <View style={styles.otpHead}>
-              <Text style={styles.label}>6-Digit Code</Text>
+              <Text style={[styles.label, { color: tokens.textSecondary }]}>6-Digit Code</Text>
               <TouchableOpacity disabled={cooldown > 0 || submitting} onPress={dispatchOtp}>
-                <Text style={[styles.resendText, (cooldown > 0 || submitting) && { color: '#94A3B8' }]}>
+                <Text style={[styles.resendText, { color: cooldown > 0 || submitting ? tokens.textMuted : tokens.primary }]}>
                   {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend Code'}
                 </Text>
               </TouchableOpacity>
@@ -222,7 +214,14 @@ export default function ForgotPassword({ onNavigateToLogin }) {
                 <TextInput
                   key={idx}
                   ref={(el) => { otpRefs.current[idx] = el; }}
-                  style={styles.otpBox}
+                  style={[
+                    styles.otpBox,
+                    {
+                      backgroundColor: tokens.surfaceSubtle,
+                      borderColor: digit ? tokens.primary : tokens.borderStrong,
+                      color: tokens.text,
+                    },
+                  ]}
                   keyboardType="number-pad"
                   maxLength={6}
                   value={digit}
@@ -234,13 +233,13 @@ export default function ForgotPassword({ onNavigateToLogin }) {
             </View>
 
             <View style={styles.formGroup}>
-              <Text style={styles.label}>New Strong Password</Text>
-              <View style={styles.inputWrapper}>
-                <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+              <Text style={[styles.label, { color: tokens.textSecondary }]}>New Strong Password</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+                <Feather name="lock" size={15} color={tokens.textMuted} style={styles.inputIcon} />
                 <TextInput
-                  style={styles.input}
-                  placeholder="8+ chars, A-Z, a-z, 0-9, !@#"
-                  placeholderTextColor={COLORS.muted}
+                  style={[styles.input, { color: tokens.text }]}
+                  placeholder="Enter new strong password"
+                  placeholderTextColor={tokens.textMuted}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   value={newPassword}
@@ -248,20 +247,20 @@ export default function ForgotPassword({ onNavigateToLogin }) {
                   editable={!submitting}
                 />
                 <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
-                  <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={COLORS.muted} />
+                  <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={tokens.textMuted} />
                 </TouchableOpacity>
               </View>
               <PasswordStrengthMeter password={newPassword} />
             </View>
 
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Confirm New Password</Text>
-              <View style={styles.inputWrapper}>
-                <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+              <Text style={[styles.label, { color: tokens.textSecondary }]}>Confirm New Password</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+                <Feather name="lock" size={15} color={tokens.textMuted} style={styles.inputIcon} />
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, { color: tokens.text }]}
                   placeholder="Re-enter password"
-                  placeholderTextColor={COLORS.muted}
+                  placeholderTextColor={tokens.textMuted}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   value={confirmPassword}
@@ -271,7 +270,7 @@ export default function ForgotPassword({ onNavigateToLogin }) {
               </View>
             </View>
 
-            <TouchableOpacity style={styles.submitBtn} onPress={handleResetPassword} disabled={submitting}>
+            <TouchableOpacity style={[styles.submitBtn, { backgroundColor: tokens.primary }]} onPress={handleResetPassword} disabled={submitting}>
               {submitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
@@ -282,8 +281,8 @@ export default function ForgotPassword({ onNavigateToLogin }) {
         )}
 
         <TouchableOpacity style={styles.footerLink} onPress={onNavigateToLogin} disabled={submitting}>
-          <Text style={styles.footerLinkText}>
-            Remember your password? <Text style={styles.linkText}>Sign In Here</Text>
+          <Text style={[styles.footerLinkText, { color: tokens.textMuted }]}>
+            Remember your password? <Text style={[styles.linkText, { color: tokens.primary }]}>Sign In Here</Text>
           </Text>
         </TouchableOpacity>
       </View>

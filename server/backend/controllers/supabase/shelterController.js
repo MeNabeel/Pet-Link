@@ -2084,55 +2084,97 @@ exports.verifyShelterPayment = async (req, res) => {
 
     const booking = rows[0];
     let verifiedPaid = (booking.paymentStatus || '').toLowerCase() === 'paid';
+    let safepayState = verifiedPaid ? 'PAID' : 'UNKNOWN';
+
+    const paidStates = [
+      'TRACKER_ENDED',
+      'TRACKER_AUTHORIZED',
+      'TRACKER_CAPTURED',
+      'PAID',
+      'COMPLETED',
+      'CAPTURED',
+      'AUTHORIZED'
+    ];
 
     if (!verifiedPaid) {
       const safepay = getSafepayConfig();
       if (safepay.secretKey) {
+        const authHdr = { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey };
         try {
           const checkRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
-            headers: { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey }
+            headers: authHdr
           });
           if (checkRes.ok) {
             const checkJson = await checkRes.json().catch(() => ({}));
-            const state = String(checkJson?.data?.tracker?.state || checkJson?.data?.state || '').toUpperCase();
-            if (state === 'TRACKER_ENDED' || state === 'PAID' || state === 'COMPLETED' || state === 'CAPTURED') {
+            const state = String(
+              checkJson?.data?.tracker?.state ||
+                checkJson?.data?.payment?.state ||
+                checkJson?.data?.state ||
+                checkJson?.state ||
+                'UNKNOWN'
+            ).toUpperCase();
+            safepayState = state;
+            if (paidStates.includes(state)) {
               verifiedPaid = true;
             }
           }
         } catch (verifyErr) {
-          console.warn('Safepay reporter check warning (falling back to redirect confirmation):', verifyErr.message);
+          console.warn('Safepay shelter reporter check warning:', verifyErr.message);
         }
-      }
-      // In Safepay Sandbox redirect flow, returning to success redirect confirms completion
-      if (!verifiedPaid && safepay.env === 'sandbox') {
-        verifiedPaid = true;
+
+        if (!verifiedPaid) {
+          try {
+            const trackerRes = await fetch(`${safepay.apiBase}/order/payments/v3/${encodeURIComponent(tracker)}`, {
+              headers: authHdr
+            });
+            if (trackerRes.ok) {
+              const trackerJson = await trackerRes.json().catch(() => ({}));
+              const state = String(
+                trackerJson?.data?.tracker?.state ||
+                  trackerJson?.data?.state ||
+                  trackerJson?.state ||
+                  'UNKNOWN'
+              ).toUpperCase();
+              if (state !== 'UNKNOWN') safepayState = state;
+              if (paidStates.includes(state)) {
+                verifiedPaid = true;
+              }
+            }
+          } catch (trkErr) {
+            console.warn('Safepay shelter v3 tracker lookup warning:', trkErr.message);
+          }
+        }
       }
     }
 
     if (verifiedPaid && (booking.paymentStatus || '').toLowerCase() !== 'paid') {
-      await pool.query(
+      const updated = await pool.query(
         `UPDATE shelter_bookings
          SET "paymentStatus" = 'Paid', "paymentMethod" = 'Safepay', "updatedAt" = NOW()
-         WHERE id = $1`,
+         WHERE id = $1 AND LOWER(COALESCE("paymentStatus", '')) <> 'paid'
+         RETURNING id`,
         [booking.id]
       );
-      try {
-        if (booking.shelterOwnerId) {
-          await createNotificationInternal(
-            booking.shelterOwnerId,
-            'Shelter Booking Paid via Safepay',
-            `Payment of ${Number(booking.totalAmount || 0).toLocaleString()} PKR received via Safepay for ${booking.petName || 'a pet'}'s stay at ${booking.shelterName || 'your shelter'}.`,
-            'ShelterBooking'
-          );
+      if (updated.rows.length > 0) {
+        try {
+          if (booking.shelterOwnerId) {
+            await createNotificationInternal(
+              booking.shelterOwnerId,
+              'Shelter Booking Paid via Safepay',
+              `Payment of ${Number(booking.totalAmount || 0).toLocaleString()} PKR received via Safepay for ${booking.petName || 'a pet'}'s stay at ${booking.shelterName || 'your shelter'}.`,
+              'ShelterBooking'
+            );
+          }
+        } catch (notifErr) {
+          console.error('Error notifying shelter of payment:', notifErr.message);
         }
-      } catch (notifErr) {
-        console.error('Error notifying shelter of payment:', notifErr.message);
       }
     }
 
     return res.status(200).json({
       success: true,
       paid: verifiedPaid,
+      state: safepayState,
       bookingId: booking.id,
       amount: booking.totalAmount
     });

@@ -1,5 +1,5 @@
 import API_URL from '../config';
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   StyleSheet, Text, View, Image, TextInput, TouchableOpacity,
   ScrollView, ActivityIndicator, Modal
@@ -8,12 +8,78 @@ import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 import { validateStrongPassword } from '../utils/passwordPolicy';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import { useUITheme, FeedbackBanner } from '../components/ui';
+
+const PAKISTAN_CITIES = [
+  'Lahore, Punjab',
+  'DHA Phase 5, Lahore',
+  'Gulberg, Lahore',
+  'Model Town, Lahore',
+  'Johar Town, Lahore',
+  'Bahria Town, Lahore',
+  'Karachi, Sindh',
+  'DHA, Karachi',
+  'Clifton, Karachi',
+  'Gulshan-e-Iqbal, Karachi',
+  'Islamabad, ICT',
+  'F-7, Islamabad',
+  'F-10, Islamabad',
+  'E-11, Islamabad',
+  'Rawalpindi, Punjab',
+  'Bahria Town, Rawalpindi',
+  'Faisalabad, Punjab',
+  'Multan, Punjab',
+  'Peshawar, KPK',
+  'Quetta, Balochistan',
+  'Sialkot, Punjab',
+  'Gujranwala, Punjab',
+  'Bahawalpur, Punjab',
+  'Sargodha, Punjab',
+  'Hyderabad, Sindh',
+  'Abbottabad, KPK',
+  'Gujrat, Punjab',
+  'Jhelum, Punjab',
+  'Sahiwal, Punjab',
+  'Okara, Punjab',
+  'Wah Cantt, Punjab',
+  'Mardan, KPK',
+  'Sukkur, Sindh',
+  'Rahim Yar Khan, Punjab',
+];
+
+function generateStrongPassword() {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const specials = '!@#$%&*';
+  const all = upper + lower + digits + specials;
+  const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+
+  const chars = [
+    pick(upper),
+    pick(upper),
+    pick(lower),
+    pick(lower),
+    pick(digits),
+    pick(digits),
+    pick(specials),
+    pick(specials),
+  ];
+  while (chars.length < 12) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
 
 export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
+  const { tokens } = useUITheme();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [showCitySuggestions, setShowCitySuggestions] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -23,6 +89,21 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const citySuggestions = useMemo(() => {
+    const q = address.trim().toLowerCase();
+    if (!q) return [];
+    return PAKISTAN_CITIES.filter(
+      (c) => c.toLowerCase().includes(q) && c.toLowerCase() !== q
+    ).slice(0, 5);
+  }, [address]);
+
+  const handleUseStrongPassword = () => {
+    const strongPwd = generateStrongPassword();
+    setPassword(strongPwd);
+    setConfirmPassword(strongPwd);
+    setShowPassword(true);
+  };
 
   const validateForm = () => {
     if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !password || !confirmPassword) {
@@ -73,7 +154,7 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           email: email.trim().toLowerCase(),
           phone: phone.trim(),
           address: address.trim(),
-          role: 'user', // Strictly Pet Parent account on Mobile App
+          role: 'user',
           password,
           acceptedTerms: true,
         }),
@@ -99,36 +180,32 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.brandBanner}>
+    <ScrollView
+      contentContainerStyle={[styles.container, { backgroundColor: tokens.bg }]}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={[styles.brandBanner, { backgroundColor: tokens.heroBg }]}>
         <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
         <Text style={styles.brandTitle}>Create Pet Parent Account</Text>
         <Text style={styles.brandTagline}>One mobile app for all your pet’s care</Text>
       </View>
 
-      <View style={styles.card}>
-        {error ? (
-          <View style={styles.errorAlert}>
-            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+      <View style={[styles.card, { backgroundColor: tokens.surface, borderColor: tokens.border }]}>
+        {error ? <FeedbackBanner type="error" text={error} style={{ marginBottom: 14 }} /> : null}
 
-        {success ? (
-          <View style={styles.successAlert}>
-            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
-            <Text style={styles.successText}>{success}</Text>
-          </View>
-        ) : null}
+        {success ? <FeedbackBanner type="success" text={success} style={{ marginBottom: 14 }} /> : null}
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Full Name</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="user" size={15} color={COLORS.muted} style={styles.inputIcon} />
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>Full Name</Text>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="user" size={15} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: tokens.text }]}
               placeholder="Enter full name"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={tokens.textMuted}
+              autoComplete="name"
+              textContentType="name"
               value={name}
               onChangeText={setName}
               editable={!submitting}
@@ -137,14 +214,16 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Email Address</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="mail" size={15} color={COLORS.muted} style={styles.inputIcon} />
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>Email Address</Text>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="mail" size={15} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: tokens.text }]}
               placeholder="name@example.com"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={tokens.textMuted}
               keyboardType="email-address"
+              autoComplete="email"
+              textContentType="emailAddress"
               autoCapitalize="none"
               value={email}
               onChangeText={setEmail}
@@ -155,14 +234,16 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
 
         <View style={styles.row2}>
           <View style={[styles.formGroup, { flex: 1 }]}>
-            <Text style={styles.label}>Phone Number</Text>
-            <View style={styles.inputWrapper}>
-              <Feather name="phone" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <Text style={[styles.label, { color: tokens.textSecondary }]}>Phone Number</Text>
+            <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+              <Feather name="phone" size={15} color={tokens.textMuted} style={styles.inputIcon} />
               <TextInput
-                style={styles.input}
+                style={[styles.input, { color: tokens.text }]}
                 placeholder="03xxxxxxxxx"
-                placeholderTextColor={COLORS.muted}
+                placeholderTextColor={tokens.textMuted}
                 keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
                 value={phone}
                 onChangeText={setPhone}
                 editable={!submitting}
@@ -171,31 +252,80 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           </View>
 
           <View style={[styles.formGroup, { flex: 1 }]}>
-            <Text style={styles.label}>City / Address</Text>
-            <View style={styles.inputWrapper}>
-              <Feather name="map-pin" size={15} color={COLORS.muted} style={styles.inputIcon} />
+            <Text style={[styles.label, { color: tokens.textSecondary }]}>City / Address</Text>
+            <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+              <Feather name="map-pin" size={15} color={tokens.textMuted} style={styles.inputIcon} />
               <TextInput
-                style={styles.input}
-                placeholder="Lahore, PK"
-                placeholderTextColor={COLORS.muted}
+                style={[styles.input, { color: tokens.text }]}
+                placeholder="Type city..."
+                placeholderTextColor={tokens.textMuted}
                 value={address}
-                onChangeText={setAddress}
+                onFocus={() => setShowCitySuggestions(true)}
+                onChangeText={(txt) => {
+                  setAddress(txt);
+                  setShowCitySuggestions(true);
+                }}
                 editable={!submitting}
               />
             </View>
           </View>
         </View>
 
+        {/* Live City / Area Suggestions Dropdown */}
+        {showCitySuggestions && citySuggestions.length > 0 && (
+          <View
+            style={[
+              styles.suggestionsBox,
+              { backgroundColor: tokens.surface, borderColor: tokens.borderStrong },
+            ]}
+          >
+            {citySuggestions.map((item, idx) => (
+              <TouchableOpacity
+                key={item}
+                style={[
+                  styles.suggestionRow,
+                  idx < citySuggestions.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth || 1,
+                    borderBottomColor: tokens.border,
+                  },
+                ]}
+                onPress={() => {
+                  setAddress(item);
+                  setShowCitySuggestions(false);
+                }}
+              >
+                <Feather name="map-pin" size={13} color={tokens.primary} />
+                <Text style={[styles.suggestionText, { color: tokens.text }]}>{item}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* Password with OS Strong Password Autofill + One-Tap Suggest Strong */}
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Strong Password</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+          <View style={styles.pwdLabelRow}>
+            <Text style={[styles.label, { color: tokens.textSecondary, marginBottom: 0 }]}>Password</Text>
+            <TouchableOpacity
+              style={[styles.suggestBtn, { backgroundColor: tokens.primarySoft }]}
+              onPress={handleUseStrongPassword}
+              disabled={submitting}
+            >
+              <Feather name="key" size={11} color={tokens.primary} />
+              <Text style={[styles.suggestBtnText, { color: tokens.primary }]}>Use Strong Password</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="lock" size={15} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
-              placeholder="8+ chars, A-Z, a-z, 0-9, !@#"
-              placeholderTextColor={COLORS.muted}
+              style={[styles.input, { color: tokens.text }]}
+              placeholder="Enter strong password"
+              placeholderTextColor={tokens.textMuted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
+              importantForAutofill="yes"
+              passwordRules="minlength: 8; required: lower; required: upper; required: digit; required: special;"
               value={password}
               onChangeText={setPassword}
               editable={!submitting}
@@ -205,22 +335,25 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
               onPress={() => setShowPassword(!showPassword)}
               disabled={submitting}
             >
-              <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={COLORS.muted} />
+              <Feather name={showPassword ? 'eye-off' : 'eye'} size={15} color={tokens.textMuted} />
             </TouchableOpacity>
           </View>
+          {/* Hidden when empty; shows colored capsule bars + Bad / Good / Strong when typing */}
           <PasswordStrengthMeter password={password} />
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Confirm Password</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="lock" size={15} color={COLORS.muted} style={styles.inputIcon} />
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>Confirm Password</Text>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="lock" size={15} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: tokens.text }]}
               placeholder="Re-enter password"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={tokens.textMuted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               editable={!submitting}
@@ -229,24 +362,32 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
         </View>
 
         {/* Mandatory Terms & Privacy Checkbox */}
-        <View style={styles.termsBox}>
+        <View style={[styles.termsBox, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.border }]}>
           <TouchableOpacity
-            style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}
+            style={[
+              styles.checkbox,
+              { borderColor: tokens.borderStrong, backgroundColor: tokens.surface },
+              acceptedTerms && { backgroundColor: tokens.primary, borderColor: tokens.primary },
+            ]}
             onPress={() => setAcceptedTerms(!acceptedTerms)}
             disabled={submitting}
           >
             {acceptedTerms && <Feather name="check" size={12} color="#FFFFFF" />}
           </TouchableOpacity>
-          <Text style={styles.termsText}>
+          <Text style={[styles.termsText, { color: tokens.textSecondary }]}>
             I agree to PetLink’s{' '}
-            <Text style={styles.termsLink} onPress={() => setTermsVisible(true)}>
+            <Text style={[styles.termsLink, { color: tokens.primary }]} onPress={() => setTermsVisible(true)}>
               Terms of Service &amp; Privacy Policy
             </Text>
             .
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
+        <TouchableOpacity
+          style={[styles.submitBtn, { backgroundColor: tokens.primary }]}
+          onPress={handleSubmit}
+          disabled={submitting}
+        >
           {submitting ? (
             <ActivityIndicator size="small" color={COLORS.white} />
           ) : (
@@ -255,42 +396,45 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.footerLink} onPress={onNavigateToLogin} disabled={submitting}>
-          <Text style={styles.footerLinkText}>
-            Already have an account? <Text style={styles.linkText}>Sign In Here</Text>
+          <Text style={[styles.footerLinkText, { color: tokens.textMuted }]}>
+            Already have an account? <Text style={[styles.linkText, { color: tokens.primary }]}>Sign In Here</Text>
           </Text>
         </TouchableOpacity>
       </View>
 
       {/* Terms & Privacy Modal */}
       <Modal visible={termsVisible} transparent animationType="fade" onRequestClose={() => setTermsVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Terms &amp; Privacy Policy</Text>
+        <View style={[styles.modalBackdrop, { backgroundColor: tokens.overlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: tokens.surface }]}>
+            <View style={[styles.modalHead, { borderBottomColor: tokens.border }]}>
+              <Text style={[styles.modalTitle, { color: tokens.text }]}>Terms &amp; Privacy Policy</Text>
               <TouchableOpacity onPress={() => setTermsVisible(false)}>
-                <Feather name="x" size={20} color="#475569" />
+                <Feather name="x" size={20} color={tokens.textMuted} />
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
-              <Text style={styles.modalSecTitle}>1. Accurate Pet &amp; Contact Information</Text>
-              <Text style={styles.modalPara}>
+              <Text style={[styles.modalSecTitle, { color: tokens.text }]}>1. Accurate Pet &amp; Contact Information</Text>
+              <Text style={[styles.modalPara, { color: tokens.textSecondary }]}>
                 Provide truthful vaccination records, medical notes, and contact details for all pet profiles, shelter bookings, and marketplace listings.
               </Text>
-              <Text style={styles.modalSecTitle}>2. Shelter Boarding &amp; One-Pet Protection</Text>
-              <Text style={styles.modalPara}>
+              <Text style={[styles.modalSecTitle, { color: tokens.text }]}>2. Shelter Boarding &amp; One-Pet Protection</Text>
+              <Text style={[styles.modalPara, { color: tokens.textSecondary }]}>
                 Pets booked into an active boarding stay lock to In Shelter status until check-out. Cancellations are allowed before check-in.
               </Text>
-              <Text style={styles.modalSecTitle}>3. Data Security &amp; Privacy</Text>
-              <Text style={styles.modalPara}>
+              <Text style={[styles.modalSecTitle, { color: tokens.text }]}>3. Data Security &amp; Privacy</Text>
+              <Text style={[styles.modalPara, { color: tokens.textSecondary }]}>
                 Passwords use bcrypt encryption and recovery OTP codes are SHA-256 hashed with a 10-minute expiry. GPS coordinates are used strictly to locate nearby clinics and shelters.
               </Text>
             </ScrollView>
-            <View style={styles.modalFoot}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setTermsVisible(false)}>
-                <Text style={styles.modalCancelText}>Close</Text>
+            <View style={[styles.modalFoot, { borderTopColor: tokens.border, backgroundColor: tokens.surfaceSubtle }]}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: tokens.borderStrong, backgroundColor: tokens.surface }]}
+                onPress={() => setTermsVisible(false)}
+              >
+                <Text style={[styles.modalCancelText, { color: tokens.textSecondary }]}>Close</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.modalAcceptBtn}
+                style={[styles.modalAcceptBtn, { backgroundColor: tokens.primary }]}
                 onPress={() => {
                   setAcceptedTerms(true);
                   setTermsVisible(false);
@@ -309,13 +453,11 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     paddingBottom: 28,
   },
   brandBanner: {
     width: '100%',
-    backgroundColor: '#0056B3',
     paddingTop: 26,
     paddingBottom: 38,
     alignItems: 'center',
@@ -345,11 +487,9 @@ const styles = StyleSheet.create({
     width: '92%',
     maxWidth: 440,
     marginTop: -22,
-    backgroundColor: COLORS.white,
     borderRadius: 22,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
@@ -380,14 +520,30 @@ const styles = StyleSheet.create({
   successText: { flex: 1, color: '#16A34A', fontSize: 12.5, fontWeight: '600' },
   row2: { flexDirection: 'row', gap: 10 },
   formGroup: { marginBottom: 12 },
-  label: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 5 },
+  label: { fontSize: 12, fontWeight: '700', marginBottom: 5 },
+  pwdLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 5,
+  },
+  suggestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  suggestBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderColor: '#CBD5E1',
     borderWidth: 1,
     borderRadius: 12,
-    backgroundColor: '#F8FAFC',
   },
   inputIcon: { paddingLeft: 11 },
   input: {
@@ -395,16 +551,32 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 9,
     fontSize: 13.5,
-    color: COLORS.dark,
   },
   eyeBtn: { paddingHorizontal: 11, paddingVertical: 10 },
+  suggestionsBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    marginTop: -6,
+    marginBottom: 12,
+    overflow: 'hidden',
+    elevation: 3,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  suggestionText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
   termsBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     borderRadius: 12,
     padding: 10,
     marginBottom: 14,
@@ -414,30 +586,22 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: '#94A3B8',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
   },
-  checkboxChecked: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  termsText: { flex: 1, fontSize: 12.5, color: '#334155', lineHeight: 18 },
-  termsLink: { color: COLORS.primary, fontWeight: '700', textDecorationLine: 'underline' },
+  termsText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
+  termsLink: { fontWeight: '700', textDecorationLine: 'underline' },
   submitBtn: {
-    backgroundColor: COLORS.primary,
     paddingVertical: 13,
     borderRadius: 14,
     alignItems: 'center',
   },
   submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   footerLink: { marginTop: 14, alignItems: 'center' },
-  footerLinkText: { fontSize: 13, color: COLORS.muted, fontWeight: '500' },
-  linkText: { color: COLORS.primary, fontWeight: '700' },
+  footerLinkText: { fontSize: 13, fontWeight: '500' },
+  linkText: { fontWeight: '700' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 18,
@@ -446,7 +610,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     maxHeight: '78%',
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     overflow: 'hidden',
   },
@@ -456,35 +619,29 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
   },
-  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  modalTitle: { fontSize: 16, fontWeight: '800' },
   modalBody: { padding: 16 },
-  modalSecTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A', marginBottom: 4, marginTop: 8 },
-  modalPara: { fontSize: 13, color: '#475569', lineHeight: 19, marginBottom: 6 },
+  modalSecTitle: { fontSize: 13.5, fontWeight: '800', marginBottom: 4, marginTop: 8 },
+  modalPara: { fontSize: 13, lineHeight: 19, marginBottom: 6 },
   modalFoot: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
     padding: 14,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
   },
   modalCancelBtn: {
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
   },
-  modalCancelText: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  modalCancelText: { fontSize: 13, fontWeight: '700' },
   modalAcceptBtn: {
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 10,
-    backgroundColor: COLORS.primary,
   },
   modalAcceptText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 });

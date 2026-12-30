@@ -1,110 +1,133 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, ScrollView, TouchableOpacity, 
-  ActivityIndicator, Image, Modal, TextInput, Alert, Platform,
-  Linking
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  StyleSheet,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  Modal,
+  Alert,
+  Linking,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
+import { Feather, FontAwesome } from '@expo/vector-icons';
+import DatePickerField from '../components/DatePickerField';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  Divider,
+  UIButton,
+  UIInput,
+  SkeletonBox,
+  useUITheme,
+} from '../components/ui';
 
 export default function ClinicDetails({ user, clinicId, onBack }) {
+  const { tokens } = useUITheme();
   const [clinic, setClinic] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [userPets, setUserPets] = useState([]);
 
-  // Booking states
+  // Appointment Booking Modal states
   const [isBookModalVisible, setIsBookModalVisible] = useState(false);
-  const [bookStep, setBookStep] = useState(1);
   const [selectedPetId, setSelectedPetId] = useState('');
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [appointmentDate, setAppointmentDate] = useState('');
-  const [appointmentTime, setAppointmentTime] = useState('');
+  const [appointmentTime, setAppointmentTime] = useState('10:00 AM');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchDetails = async () => {
+  const userId = user?._id || user?.id;
+  const resolvedClinicId =
+    typeof clinicId === 'object' && clinicId !== null
+      ? String(clinicId.clinicId || clinicId.googlePlaceId || clinicId.placeId || clinicId.id || clinicId._id || '')
+      : String(clinicId || '');
+
+  const fetchDetails = useCallback(async () => {
+    if (!resolvedClinicId) {
+      setError('Invalid clinic identifier.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
-      const res = await fetch(`${API_URL}/api/clinics/${clinicId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setClinic(data);
-        if (data.services?.length > 0) {
-          setSelectedServiceId(data.services[0].id);
-        }
-        if (data.doctors?.length > 0) {
-          setSelectedDoctorId(data.doctors[0].id);
-        }
+      const headers = {};
+      if (userId) headers['x-requester-id'] = String(userId);
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+
+      const [clinicRes, petsRes] = await Promise.all([
+        fetch(`${API_URL}/api/clinics/${encodeURIComponent(resolvedClinicId)}`, { headers }),
+        userId ? fetch(`${API_URL}/api/pets/owner/${userId}`, { headers }).catch(() => null) : Promise.resolve(null),
+      ]);
+
+      if (!clinicRes.ok) {
+        throw new Error('Could not load clinic details.');
+      }
+      const data = await clinicRes.json();
+      setClinic(data);
+      setSelectedServiceId(data.services?.length > 0 ? data.services[0].id : '');
+      setSelectedDoctorId(data.doctors?.length > 0 ? data.doctors[0].id : '');
+
+      if (petsRes && petsRes.ok) {
+        const pData = await petsRes.json();
+        const list = Array.isArray(pData) ? pData : [];
+        setUserPets(list);
+        if (list.length > 0) setSelectedPetId(list[0]._id || list[0].id);
       }
     } catch (err) {
-      console.log('Error fetching clinic details on mobile:', err);
+      setError(err.message || 'Unable to load clinic profile.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const fetchUserPets = async () => {
-    if (!user || !user._id) return;
-    try {
-      const res = await fetch(`${API_URL}/api/pets/owner/${user._id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setUserPets(data);
-        if (data.length > 0) {
-          setSelectedPetId(data[0]._id);
-        }
-      }
-    } catch (err) {
-      console.log(err);
-    }
-  };
+  }, [resolvedClinicId, userId, user?.token]);
 
   useEffect(() => {
     fetchDetails();
-    fetchUserPets();
-  }, [clinicId]);
+  }, [fetchDetails]);
 
   const handleBookingRequest = async () => {
-    if (!selectedPetId || !selectedServiceId || !appointmentDate || !appointmentTime) {
-      Alert.alert('Validation Error', 'Please select a pet, service, date and time slot.');
+    if (!selectedPetId || !appointmentDate || !appointmentTime) {
+      Alert.alert('Required Fields', 'Please select your pet, appointment date, and time slot.');
+      return;
+    }
+    if (!clinic?.clinicId && !clinic?.id) {
+      Alert.alert('Unavailable', 'Online booking is only available for PetLink connected clinics.');
       return;
     }
     setSubmitting(true);
     try {
-      const payload = {
-        clinicId: clinic.clinicId,
-        serviceId: selectedServiceId,
-        doctorId: selectedDoctorId || null,
-        petId: selectedPetId,
-        appointmentDate,
-        appointmentTime,
-        notes
-      };
+      const headers = { 'Content-Type': 'application/json' };
+      if (userId) headers['x-requester-id'] = String(userId);
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
 
       const res = await fetch(`${API_URL}/api/clinics/appointments`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-requester-id': user._id
-        },
-        body: JSON.stringify(payload)
+        headers,
+        body: JSON.stringify({
+          clinicId: clinic.clinicId || clinic.id,
+          serviceId: selectedServiceId || null,
+          doctorId: selectedDoctorId || null,
+          petId: selectedPetId,
+          appointmentDate,
+          appointmentTime,
+          notes: notes.trim(),
+        }),
       });
-
-      if (res.ok) {
-        Alert.alert('Success', 'Appointment request submitted successfully!');
-        setIsBookModalVisible(false);
-        setBookStep(1);
-        setAppointmentDate('');
-        setAppointmentTime('');
-        setNotes('');
-      } else {
-        const err = await res.json();
-        Alert.alert('Booking Error', err.message || 'Failed to request appointment.');
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Could not request appointment.');
+      Alert.alert('Appointment Requested', 'Your veterinary appointment request has been submitted.');
+      setIsBookModalVisible(false);
+      setNotes('');
     } catch (err) {
-      Alert.alert('Error', 'An error occurred during booking request.');
+      Alert.alert('Booking Failed', err.message || 'Unable to submit appointment request.');
     } finally {
       setSubmitting(false);
     }
@@ -112,8 +135,14 @@ export default function ClinicDetails({ user, clinicId, onBack }) {
 
   const handleDirections = () => {
     if (!clinic) return;
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(clinic.formattedAddress)}`;
-    Linking.openURL(url).catch(() => Alert.alert('Error', 'Could not open maps.'));
+    const query = encodeURIComponent(`${clinic.name} ${clinic.formattedAddress || ''}`);
+    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`).catch(() => {});
+  };
+
+  const handleGoogleReviews = () => {
+    if (!clinic) return;
+    const query = encodeURIComponent(`${clinic.name} veterinary clinic reviews`);
+    Linking.openURL(`https://www.google.com/search?q=${query}`).catch(() => {});
   };
 
   const handlePhone = () => {
@@ -128,591 +157,385 @@ export default function ClinicDetails({ user, clinicId, onBack }) {
 
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
+      <Box flex={1} bg="bg" p="lg">
+        <VStack space="md">
+          <SkeletonBox height={180} radius={16} />
+          <SkeletonBox width="70%" height={22} />
+          <SkeletonBox height={110} radius={16} />
+        </VStack>
+      </Box>
     );
   }
 
-  if (!clinic) return null;
+  if (error || !clinic) {
+    return (
+      <Box flex={1} bg="bg" p="lg" style={{ justifyContent: 'center' }}>
+        <Card p="xl" variant="outline">
+          <VStack space="md" align="center">
+            <Feather name="alert-circle" size={28} color={tokens.danger} />
+            <Heading size="md" center>{error || 'Clinic not found'}</Heading>
+            <HStack space="sm">
+              <UIButton title="Go Back" action="secondary" onPress={onBack} />
+              <UIButton title="Retry" onPress={fetchDetails} />
+            </HStack>
+          </VStack>
+        </Card>
+      </Box>
+    );
+  }
+
+  const timeSlots = ['09:00 AM', '10:00 AM', '12:00 PM', '03:00 PM', '05:00 PM', '07:00 PM'];
+  const hoursList =
+    Array.isArray(clinic.weekdayDescriptions) && clinic.weekdayDescriptions.length > 0
+      ? clinic.weekdayDescriptions
+      : ['Monday - Saturday: 09:00 AM - 09:00 PM'];
 
   return (
-    <View style={styles.container}>
-      <ScrollView>
-        <Image 
-          source={{ uri: clinic.photo || 'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&q=80&w=320' }} 
-          style={styles.bannerImage} 
-        />
-        <TouchableOpacity style={styles.btnBack} onPress={onBack}>
-          <Feather name="arrow-left" size={20} color={COLORS.white} />
-        </TouchableOpacity>
-
-        {/* Profile Card */}
-        <View style={styles.infoWrapper}>
-          <View style={styles.titleRow}>
-            <Text style={styles.name}>{clinic.name}</Text>
-            {clinic.connected ? (
-              <View style={[styles.badgeContainer, { backgroundColor: '#F0FDF4' }]}>
-                <Text style={[styles.badgeText, { color: '#16A34A' }]}>Connected</Text>
-              </View>
-            ) : (
-              <View style={[styles.badgeContainer, { backgroundColor: '#F1F5F9' }]}>
-                <Text style={[styles.badgeText, { color: '#475569' }]}>Directory</Text>
-              </View>
-            )}
+    <Box flex={1} bg="bg">
+      {/* Header */}
+      <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <HStack space="md" align="center">
+          <TouchableOpacity
+            onPress={onBack}
+            style={[styles.backBtn, { backgroundColor: tokens.surfaceSubtle }]}
+          >
+            <Feather name="arrow-left" size={18} color={tokens.text} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Heading size="md" numberOfLines={1}>{clinic.name}</Heading>
+            <UIText size="xs" tone="muted" numberOfLines={1}>
+              {clinic.connected ? 'PetLink Connected Clinic' : 'Veterinary Directory'}
+            </UIText>
           </View>
+          <Badge label={clinic.connected ? 'Verified' : 'Directory'} action={clinic.connected ? 'success' : 'muted'} />
+        </HStack>
+      </Box>
 
-          <Text style={styles.location}>
-            <Feather name="map-pin" size={12} /> {clinic.formattedAddress}
-          </Text>
-
-          {clinic.rating && (
-            <View style={styles.ratingRow}>
-              <Feather name="star" size={14} color="#F59E0B" fill="#F59E0B" />
-              <Text style={styles.ratingVal}>{clinic.rating} ({clinic.reviewCount} reviews)</Text>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 96 }} showsVerticalScrollIndicator={false}>
+        {/* Identity & Contact Actions Card */}
+        <Card p="lg">
+          <VStack space="md">
+            <View>
+              <Heading size="xl">{clinic.name}</Heading>
+              <HStack space="xs" align="center" style={{ marginTop: 4 }}>
+                <Feather name="map-pin" size={13} color={tokens.textMuted} />
+                <UIText size="xs" tone="muted" style={{ flex: 1 }}>
+                  {clinic.formattedAddress || clinic.address || 'Pakistan'}
+                </UIText>
+              </HStack>
             </View>
-          )}
 
-          {/* External partner warning */}
-          {!clinic.connected && (
-            <View style={styles.warningBox}>
-              <Feather name="alert-triangle" size={16} color="#3B82F6" />
-              <Text style={styles.warningText}>
-                Direct booking is only supported for PetLink-connected clinics. You can still reach out via contact actions below.
-              </Text>
-            </View>
-          )}
+            {clinic.rating ? (
+              <HStack space="xs" align="center">
+                <FontAwesome name="star" size={14} color="#F59E0B" />
+                <UIText size="sm" bold>{clinic.rating}</UIText>
+                <UIText size="xs" tone="muted">({clinic.reviewCount || 0} reviews)</UIText>
+              </HStack>
+            ) : null}
 
-          {/* Quick contact actions */}
-          <Text style={styles.sectionTitle}>Contact & Navigation</Text>
-          <View style={styles.actionRow}>
-            {clinic.phone && (
-              <TouchableOpacity style={styles.actionBtn} onPress={handlePhone}>
-                <Feather name="phone" size={16} color="#475569" />
-                <Text style={styles.actionBtnText}>Call Clinic</Text>
-              </TouchableOpacity>
+            <HStack space="sm" wrap>
+              <UIButton title="Directions" size="sm" leftIcon="navigation" onPress={handleDirections} style={{ flex: 1 }} />
+              <UIButton title="Reviews" size="sm" action="outline" rightIcon="external-link" onPress={handleGoogleReviews} style={{ flex: 1 }} />
+            </HStack>
+
+            {(clinic.phone || clinic.website) && (
+              <HStack space="sm">
+                {clinic.phone && (
+                  <UIButton title="Call Clinic" size="sm" action="secondary" leftIcon="phone" onPress={handlePhone} style={{ flex: 1 }} />
+                )}
+                {clinic.website && (
+                  <UIButton title="Website" size="sm" action="secondary" leftIcon="globe" onPress={handleWebsite} style={{ flex: 1 }} />
+                )}
+              </HStack>
             )}
-            {clinic.website && (
-              <TouchableOpacity style={styles.actionBtn} onPress={handleWebsite}>
-                <Feather name="globe" size={16} color="#475569" />
-                <Text style={styles.actionBtnText}>Website</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity style={[styles.actionBtn, { backgroundColor: '#EFF6FF' }]} onPress={handleDirections}>
-              <Feather name="map" size={16} color="var(--color-primary)" />
-              <Text style={[styles.actionBtnText, { color: 'var(--color-primary)' }]}>Directions</Text>
-            </TouchableOpacity>
-          </View>
+          </VStack>
+        </Card>
 
-          <Text style={styles.sectionTitle}>Description</Text>
-          <Text style={styles.description}>
-            {clinic.description || `Real-world veterinary clinic located at ${clinic.formattedAddress}.`}
-          </Text>
+        {/* About Card */}
+        <Card p="lg">
+          <VStack space="xs">
+            <Heading size="md">About Clinic</Heading>
+            <UIText size="sm" tone="secondary" style={{ lineHeight: 20 }}>
+              {clinic.description || `Veterinary clinic located at ${clinic.formattedAddress || 'your area'}.`}
+            </UIText>
+          </VStack>
+        </Card>
 
-          {/* Doctors list (Connected Only) */}
-          {clinic.connected && clinic.doctors?.length > 0 && (
-            <>
-              <Text style={styles.sectionTitle}>Our Veterinary Doctors</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.doctorsScroll}>
-                {clinic.doctors.map(d => (
-                  <View key={d.id} style={styles.doctorItem}>
-                    <Image source={{ uri: d.image || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&q=80&w=150' }} style={styles.doctorImg} />
-                    <Text style={styles.doctorName}>{d.name}</Text>
-                    <Text style={styles.doctorSpec}>{d.specialization}</Text>
-                  </View>
+        {/* Doctors (Connected Clinics) */}
+        {clinic.connected && Array.isArray(clinic.doctors) && clinic.doctors.length > 0 && (
+          <Card p="lg">
+            <VStack space="sm">
+              <Heading size="md">Veterinary Doctors</Heading>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {clinic.doctors.map((d) => (
+                  <Box key={d.id} p="md" rounded="md" bg="subtle" border style={{ width: 150, alignItems: 'center' }}>
+                    {d.image ? (
+                      <Image source={{ uri: d.image }} style={styles.docImg} />
+                    ) : (
+                      <Box rounded="full" bg={tokens.primarySoft} style={styles.docFallback}>
+                        <Feather name="user" size={20} color={tokens.primary} />
+                      </Box>
+                    )}
+                    <UIText size="xs" bold center numberOfLines={1} style={{ marginTop: 6 }}>{d.name}</UIText>
+                    <UIText size="2xs" tone="muted" center numberOfLines={1}>{d.specialization}</UIText>
+                  </Box>
                 ))}
               </ScrollView>
-            </>
-          )}
+            </VStack>
+          </Card>
+        )}
 
-          {/* Services Offered (Connected Only) */}
-          {clinic.connected && clinic.services?.length > 0 && (
-            <>
-              <Text style={styles.sectionTitle}>Services Offered</Text>
-              {clinic.services.map(s => (
-                <View key={s.id} style={styles.serviceRow}>
-                  <View>
-                    <Text style={styles.serviceName}>{s.name}</Text>
-                    <Text style={styles.serviceDuration}>Duration: {s.duration} mins</Text>
-                  </View>
-                  <Text style={styles.servicePrice}>{s.price} PKR</Text>
+        {/* Services (Connected Clinics) */}
+        {clinic.connected && Array.isArray(clinic.services) && clinic.services.length > 0 && (
+          <Card p="lg">
+            <VStack space="sm">
+              <Heading size="md">Services &amp; Fees</Heading>
+              {clinic.services.map((s, idx) => (
+                <View key={s.id || idx}>
+                  <HStack justify="space-between" align="center" style={{ paddingVertical: 6 }}>
+                    <View style={{ flex: 1 }}>
+                      <UIText size="sm" bold>{s.name}</UIText>
+                      {s.duration ? <UIText size="2xs" tone="muted">{s.duration} mins</UIText> : null}
+                    </View>
+                    <UIText size="sm" bold tone="primary">PKR {Number(s.price || 0).toLocaleString()}</UIText>
+                  </HStack>
+                  {idx < clinic.services.length - 1 ? <Divider /> : null}
                 </View>
               ))}
-            </>
-          )}
+            </VStack>
+          </Card>
+        )}
 
-          {/* Weekday opening hours */}
-          <Text style={styles.sectionTitle}>Opening Hours</Text>
-          {clinic.weekdayDescriptions && clinic.weekdayDescriptions.length > 0 ? (
-            clinic.weekdayDescriptions.map(desc => (
-              <View key={desc} style={styles.hoursRow}>
-                <Text style={styles.hoursText}>{desc}</Text>
-              </View>
-            ))
-          ) : (
-            <View style={styles.hoursRow}>
-              <Text style={styles.hoursText}>Monday - Saturday: 09:00 AM - 09:00 PM</Text>
-            </View>
-          )}
-        </View>
+        {/* Opening Hours */}
+        <Card p="lg">
+          <VStack space="xs">
+            <Heading size="md" style={{ marginBottom: 4 }}>Opening Hours</Heading>
+            {hoursList.map((desc, idx) => (
+              <HStack key={idx} space="xs" align="center" style={{ paddingVertical: 3 }}>
+                <Feather name="clock" size={13} color={tokens.primary} />
+                <UIText size="xs" tone="secondary">{desc}</UIText>
+              </HStack>
+            ))}
+          </VStack>
+        </Card>
       </ScrollView>
 
-      {/* Footer CTA */}
+      {/* Footer CTA for Connected Clinics */}
       {clinic.connected && (
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.btnBook} onPress={() => setIsBookModalVisible(true)}>
-            <Text style={styles.btnBookText}>Book Appointment</Text>
-          </TouchableOpacity>
-        </View>
+        <Box px="lg" py="md" bg="surface" style={[styles.footer, { borderTopColor: tokens.border }]}>
+          <UIButton title="Book Appointment" leftIcon="calendar" onPress={() => setIsBookModalVisible(true)} fullWidth />
+        </Box>
       )}
 
-      {/* Booking Stepper Modal */}
-      <Modal visible={isBookModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Request Appointment</Text>
+      {/* Appointment Booking Modal */}
+      <Modal visible={isBookModalVisible} transparent animationType="slide" onRequestClose={() => setIsBookModalVisible(false)}>
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 450, maxHeight: '86%' }}>
+            <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+              <Heading size="lg">Request Appointment</Heading>
               <TouchableOpacity onPress={() => setIsBookModalVisible(false)}>
-                <Feather name="x" size={20} color="#475569" />
+                <Feather name="x" size={20} color={tokens.textMuted} />
               </TouchableOpacity>
-            </View>
-
-            <View style={styles.progressBarWrapper}>
-              <View style={[styles.progressBar, { width: `${(bookStep / 5) * 100}%` }]} />
-            </View>
-
-            <ScrollView style={styles.modalBody}>
-              {bookStep === 1 && (
-                <View>
-                  <Text style={styles.stepTitle}>Select Your Pet</Text>
+            </HStack>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <VStack space="md">
+                <VStack space="xs">
+                  <UIText size="xs" bold tone="secondary">SELECT PET</UIText>
                   {userPets.length === 0 ? (
-                    <Text style={styles.warnText}>Please register a pet profile in My Pets first.</Text>
+                    <Box p="md" rounded="md" bg="subtle" border>
+                      <UIText size="xs" tone="muted">
+                        No pet profiles found. Add a pet under the My Pets tab first to book an appointment.
+                      </UIText>
+                    </Box>
                   ) : (
-                    userPets.map(p => (
-                      <TouchableOpacity 
-                        key={p._id} 
-                        style={[styles.petBtn, selectedPetId === p._id && styles.petBtnActive]}
-                        onPress={() => setSelectedPetId(p._id)}
-                      >
-                        <Text style={[styles.petBtnText, selectedPetId === p._id && styles.petBtnTextActive]}>
-                          {p.name} ({p.breed})
-                        </Text>
-                      </TouchableOpacity>
-                    ))
+                    <HStack space="xs" wrap>
+                      {userPets.map((p) => {
+                        const pid = p._id || p.id;
+                        const active = selectedPetId === pid;
+                        return (
+                          <TouchableOpacity
+                            key={pid}
+                            onPress={() => setSelectedPetId(pid)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle,
+                                borderColor: active ? tokens.primary : tokens.border,
+                              },
+                            ]}
+                          >
+                            <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>{p.name}</UIText>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </HStack>
                   )}
-                </View>
-              )}
+                </VStack>
 
-              {bookStep === 2 && (
-                <View>
-                  <Text style={styles.stepTitle}>Select Treatment Service</Text>
-                  {clinic.services?.map(s => (
-                    <TouchableOpacity 
-                      key={s.id} 
-                      style={[styles.petBtn, selectedServiceId === s.id && styles.petBtnActive]}
-                      onPress={() => setSelectedServiceId(s.id)}
-                    >
-                      <Text style={[styles.petBtnText, selectedServiceId === s.id && styles.petBtnTextActive]}>
-                        {s.name} ({s.price} PKR)
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+                {/* Service Selection (Optional if clinic has no listed services) */}
+                {Array.isArray(clinic.services) && clinic.services.length > 0 ? (
+                  <VStack space="xs">
+                    <UIText size="xs" bold tone="secondary">SELECT SERVICE</UIText>
+                    <HStack space="xs" wrap>
+                      {clinic.services.map((svc) => {
+                        const sid = svc.id || svc._id;
+                        const active = selectedServiceId === sid;
+                        return (
+                          <TouchableOpacity
+                            key={sid}
+                            onPress={() => setSelectedServiceId(sid)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle,
+                                borderColor: active ? tokens.primary : tokens.border,
+                              },
+                            ]}
+                          >
+                            <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>
+                              {svc.name}{svc.price ? ` (PKR ${Number(svc.price).toLocaleString()})` : ''}
+                            </UIText>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </HStack>
+                  </VStack>
+                ) : (
+                  <UIText size="2xs" tone="muted">
+                    General Consultation (no specific services listed by this clinic yet).
+                  </UIText>
+                )}
 
-              {bookStep === 3 && (
-                <View>
-                  <Text style={styles.stepTitle}>Select Doctor</Text>
-                  {clinic.doctors?.map(d => (
-                    <TouchableOpacity 
-                      key={d.id} 
-                      style={[styles.petBtn, selectedDoctorId === d.id && styles.petBtnActive]}
-                      onPress={() => setSelectedDoctorId(d.id)}
-                    >
-                      <Text style={[styles.petBtnText, selectedDoctorId === d.id && styles.petBtnTextActive]}>
-                        {d.name} ({d.specialization})
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+                {/* Doctor Selection (Optional) */}
+                {Array.isArray(clinic.doctors) && clinic.doctors.length > 0 ? (
+                  <VStack space="xs">
+                    <UIText size="xs" bold tone="secondary">PREFERRED VETERINARIAN (OPTIONAL)</UIText>
+                    <HStack space="xs" wrap>
+                      <TouchableOpacity
+                        onPress={() => setSelectedDoctorId('')}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: !selectedDoctorId ? tokens.primarySoft : tokens.surfaceSubtle,
+                            borderColor: !selectedDoctorId ? tokens.primary : tokens.border,
+                          },
+                        ]}
+                      >
+                        <UIText size="xs" bold tone={!selectedDoctorId ? 'primary' : 'secondary'}>
+                          Any Available
+                        </UIText>
+                      </TouchableOpacity>
+                      {clinic.doctors.map((doc) => {
+                        const did = doc.id || doc._id;
+                        const active = selectedDoctorId === did;
+                        return (
+                          <TouchableOpacity
+                            key={did}
+                            onPress={() => setSelectedDoctorId(did)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle,
+                                borderColor: active ? tokens.primary : tokens.border,
+                              },
+                            ]}
+                          >
+                            <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>
+                              {doc.name}
+                            </UIText>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </HStack>
+                  </VStack>
+                ) : null}
 
-              {bookStep === 4 && (
-                <View>
-                  <Text style={styles.stepTitle}>Date & Time</Text>
-                  
-                  <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
-                  <TextInput style={styles.modalInput} value={appointmentDate} onChangeText={setAppointmentDate} placeholder="e.g. 2026-09-02" />
+                <DatePickerField
+                  label="Appointment Date"
+                  value={appointmentDate}
+                  onChange={setAppointmentDate}
+                  minDate={new Date()}
+                  placeholder="Select visit date"
+                />
 
-                  <Text style={styles.label}>Time Slot</Text>
-                  <TextInput style={styles.modalInput} value={appointmentTime} onChangeText={setAppointmentTime} placeholder="e.g. 10:30 AM" />
+                <VStack space="xs">
+                  <UIText size="xs" bold tone="secondary">TIME SLOT</UIText>
+                  <HStack space="xs" wrap>
+                    {timeSlots.map((slot) => {
+                      const active = appointmentTime === slot;
+                      return (
+                        <TouchableOpacity
+                          key={slot}
+                          onPress={() => setAppointmentTime(slot)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle,
+                              borderColor: active ? tokens.primary : tokens.border,
+                            },
+                          ]}
+                        >
+                          <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>{slot}</UIText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </HStack>
+                </VStack>
 
-                  <Text style={styles.label}>Symptom Notes</Text>
-                  <TextInput style={[styles.modalInput, { height: 60 }]} value={notes} onChangeText={setNotes} placeholder="Reason for checkup..." multiline />
-                </View>
-              )}
+                <UIInput label="Notes (Optional)" value={notes} onChangeText={setNotes} placeholder="Symptoms or checkup reason..." />
 
-              {bookStep === 5 && (
-                <View>
-                  <Text style={styles.stepTitle}>Stay Summary & Confirm</Text>
-                  <View style={styles.summaryBox}>
-                    <Text style={styles.summaryText}>Clinic: {clinic.name}</Text>
-                    <Text style={styles.summaryText}>Schedule: {appointmentDate} at {appointmentTime}</Text>
-                    <Text style={styles.summaryText}>Consultation Fee: {clinic.startingFee} PKR</Text>
-                  </View>
-                </View>
-              )}
+                <UIButton
+                  title="Submit Appointment"
+                  loading={submitting}
+                  disabled={userPets.length === 0}
+                  onPress={handleBookingRequest}
+                  fullWidth
+                />
+              </VStack>
             </ScrollView>
-
-            <View style={styles.modalFooter}>
-              {bookStep > 1 && (
-                <TouchableOpacity style={styles.btnBackStep} onPress={() => setBookStep(bookStep - 1)}>
-                  <Text style={styles.btnBackStepText}>Back</Text>
-                </TouchableOpacity>
-              )}
-              {bookStep < 5 ? (
-                <TouchableOpacity style={styles.btnNextStep} onPress={() => setBookStep(bookStep + 1)} disabled={bookStep === 1 && userPets.length === 0}>
-                  <Text style={styles.btnNextStepText}>Next</Text>
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity style={styles.btnConfirm} onPress={handleBookingRequest} disabled={submitting}>
-                  <Text style={styles.btnConfirmText}>{submitting ? 'Scheduling...' : 'Confirm Request'}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
+          </Card>
         </View>
       </Modal>
-    </View>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF'
-  },
-  centerContainer: {
-    flex: 1,
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
   },
-  bannerImage: {
-    width: '100%',
-    height: 180,
-    resizeMode: 'cover'
+  docImg: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
-  btnBack: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 50 : 20,
-    left: 16,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    padding: 8,
-    borderRadius: 99
-  },
-  infoWrapper: {
-    padding: 20
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  docFallback: {
+    width: 52,
+    height: 52,
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8
-  },
-  name: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    flex: 1
-  },
-  location: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8
-  },
-  ratingVal: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#475569'
-  },
-  warningBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    backgroundColor: '#EFF6FF',
-    borderLeftWidth: 4,
-    borderLeftColor: '#3B82F6',
-    borderRadius: 8,
-    marginTop: 14
-  },
-  warningText: {
-    fontSize: 11,
-    color: '#1E40AF',
-    flex: 1,
-    lineHeight: 16
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-    flexWrap: 'wrap'
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 8
-  },
-  actionBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569'
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginTop: 20,
-    marginBottom: 8
-  },
-  description: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#475569'
-  },
-  doctorsScroll: {
-    flexDirection: 'row',
-    marginTop: 8
-  },
-  doctorItem: {
-    width: 140,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    padding: 12,
-    alignItems: 'center',
-    marginRight: 12
-  },
-  doctorImg: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    objectFit: 'cover',
-    marginBottom: 8
-  },
-  doctorName: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    textAlign: 'center'
-  },
-  doctorSpec: {
-    fontSize: 10,
-    color: '#64748B',
-    textAlign: 'center'
-  },
-  serviceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9'
-  },
-  serviceName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#334155'
-  },
-  serviceDuration: {
-    fontSize: 11,
-    color: '#64748B'
-  },
-  servicePrice: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#0F172A'
-  },
-  hoursRow: {
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9'
-  },
-  hoursText: {
-    fontSize: 12,
-    color: '#475569'
+    justifyContent: 'center',
   },
   footer: {
-    padding: 16,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF'
-  },
-  btnBook: {
-    backgroundColor: COLORS.primary,
-    padding: 14,
-    borderRadius: 8,
-    alignItems: 'center'
-  },
-  btnBookText: {
-    color: COLORS.white,
-    fontWeight: 'bold',
-    fontSize: 14
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.4)',
-    justifyContent: 'flex-end'
-  },
-  modalBox: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    height: '75%',
-    padding: 20
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#0F172A'
-  },
-  progressBarWrapper: {
-    height: 4,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 2,
-    marginBottom: 16,
-    overflow: 'hidden'
-  },
-  progressBar: {
-    height: '100%',
-    backgroundColor: COLORS.primary
-  },
-  modalBody: {
-    flex: 1
-  },
-  stepTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: 12
-  },
-  warnText: {
-    fontSize: 12,
-    color: '#EF4444',
-    textAlign: 'center',
-    marginTop: 16
-  },
-  petBtn: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
-    marginBottom: 8
-  },
-  petBtnActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: COLORS.primary
-  },
-  petBtnText: {
-    fontSize: 13,
-    color: '#1E293B'
-  },
-  petBtnTextActive: {
-    fontWeight: 'bold',
-    color: COLORS.primary
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-    marginTop: 10,
-    marginBottom: 4
-  },
-  modalInput: {
-    width: '100%',
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 6,
-    fontSize: 13,
-    backgroundColor: '#FFFFFF',
-    marginBottom: 8
-  },
-  summaryBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
+    justifyContent: 'center',
     padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0'
   },
-  summaryText: {
-    fontSize: 13,
-    color: '#334155',
-    marginVertical: 4
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1.5,
   },
-  modalFooter: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingTop: 12
-  },
-  btnBackStep: {
-    flex: 1,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
-    alignItems: 'center'
-  },
-  btnBackStepText: {
-    color: '#475569',
-    fontWeight: '600'
-  },
-  btnNextStep: {
-    flex: 2,
-    backgroundColor: COLORS.primary,
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center'
-  },
-  btnNextStepText: {
-    color: COLORS.white,
-    fontWeight: 'bold'
-  },
-  btnConfirm: {
-    flex: 2,
-    backgroundColor: COLORS.primary,
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center'
-  },
-  btnConfirmText: {
-    color: COLORS.white,
-    fontWeight: 'bold'
-  },
-  badgeContainer: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700'
-  }
 });

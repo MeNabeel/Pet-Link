@@ -1,263 +1,267 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, Image, TouchableOpacity, 
-  FlatList, ActivityIndicator, Alert 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  StyleSheet,
+  View,
+  TouchableOpacity,
+  FlatList,
+  Alert,
+  RefreshControl,
 } from 'react-native';
 import { Feather, FontAwesome } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
 import PetImage from '../components/PetImage';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  UIButton,
+  SkeletonBox,
+  StatusStateCard,
+  useUITheme,
+} from '../components/ui';
 
 export default function MyPets({ user, onViewDetails, onAddPet, onEditPet }) {
+  const { tokens } = useUITheme();
   const [pets, setPets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [activeMenuId, setActiveMenuId] = useState(null);
 
-  const fetchPets = async () => {
+  const userId = user?._id || user?.id;
+
+  const fetchPets = useCallback(async (isRefresh = false) => {
+    if (!userId) return;
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setFetchError('');
     try {
-      const response = await fetch(`${API_URL}/api/pets/owner/${user._id}`);
-      const data = await response.json();
-      if (response.ok) {
+      const headers = { 'x-requester-id': String(userId) };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+      const response = await fetch(`${API_URL}/api/pets/owner/${userId}`, { headers });
+      const data = await response.json().catch(() => ([]));
+      if (response.ok && Array.isArray(data)) {
         setPets(data);
+      } else {
+        setFetchError(data?.message || 'Could not load your companion profiles.');
       }
     } catch (err) {
-      console.log('Error fetching user pets:', err);
+      setFetchError('Unable to reach server. Check your internet connection.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [userId, user?.token]);
 
   useEffect(() => {
-    if (user && user._id) {
-      fetchPets();
-    }
-  }, [user]);
+    fetchPets();
+  }, [fetchPets]);
 
-  const handleDeletePet = (petId) => {
+  const handleDeletePet = (pet) => {
+    if (pet.activeStatus === 'IN_SHELTER') {
+      Alert.alert(
+        'Currently In Shelter',
+        `${pet.name} is checked into a boarding shelter and cannot be removed until check-out.`
+      );
+      return;
+    }
+
     Alert.alert(
-      "Remove Companion",
-      "Are you sure you want to delete this pet profile?",
+      'Remove Companion',
+      `Are you sure you want to delete ${pet.name}'s profile?`,
       [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Remove", 
-          style: "destructive", 
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
           onPress: async () => {
             try {
-              const response = await fetch(`${API_URL}/api/pets/${petId}`, {
+              const headers = {};
+              if (userId) headers['x-requester-id'] = userId;
+              if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+              const response = await fetch(`${API_URL}/api/pets/${pet._id || pet.id}`, {
                 method: 'DELETE',
+                headers,
               });
               if (response.ok) {
                 setActiveMenuId(null);
                 fetchPets();
+              } else {
+                const errData = await response.json().catch(() => ({}));
+                Alert.alert('Cannot Delete', errData.message || 'Unable to delete pet right now.');
               }
             } catch (err) {
               console.log('Error deleting pet:', err);
             }
-          } 
-        }
+          },
+        },
       ]
     );
   };
 
-  const renderPetCard = ({ item }) => (
-    <TouchableOpacity 
-      style={styles.petCard} 
-      onPress={() => onViewDetails(item._id)}
-      activeOpacity={0.9}
-    >
-      {/* Pet Photo Container */}
-      <View style={styles.petImgContainer}>
-        <PetImage src={item.image} imageSettings={item.imageSettings} type="card" />
+  const renderPetCard = ({ item }) => {
+    const pid = item._id || item.id;
+    const status = item.activeStatus || 'ACTIVE';
+    const isShelter = status === 'IN_SHELTER';
 
-        {/* Badges Overlays */}
-        <View style={styles.badgeRow}>
-          <View style={[styles.badge, { backgroundColor: COLORS.dark }]}>
-            <Text style={styles.badgeText}>{(item.activeStatus || 'ACTIVE').replace('_', ' ')}</Text>
-          </View>
-        </View>
+    return (
+      <TouchableOpacity activeOpacity={0.9} onPress={() => onViewDetails(pid)}>
+        <Card p="none" style={{ overflow: 'hidden' }}>
+          {/* Pet Photo */}
+          <View style={[styles.petImgContainer, { backgroundColor: tokens.surfaceSubtle }]}>
+            <PetImage src={item.image} imageSettings={item.imageSettings} type="card" />
 
-        {/* Dropdown Menu Trigger */}
-        <TouchableOpacity 
-          style={styles.moreBtn} 
-          onPress={(e) => {
-            setActiveMenuId(activeMenuId === item._id ? null : item._id);
-          }}
-        >
-          <Feather name="more-vertical" size={20} color={COLORS.white} />
-        </TouchableOpacity>
-
-        {/* Custom Inline Popover Dropdown (Expo Web safe) */}
-        {activeMenuId === item._id && (
-          <View style={styles.menuDropdown}>
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveMenuId(null); onEditPet(item._id); }}>
-              <Feather name="edit-2" size={13} color={COLORS.darkLight} style={styles.menuItemIcon} />
-              <Text style={styles.menuItemText}>Edit Profile</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.menuItem, { borderBottomWidth: 0 }]} onPress={() => handleDeletePet(item._id)}>
-              <Feather name="trash-2" size={13} color="#EF4444" style={styles.menuItemIcon} />
-              <Text style={[styles.menuItemText, { color: '#EF4444' }]}>Delete</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
-
-      {/* Pet Details */}
-      <View style={styles.petCardBody}>
-        <View style={styles.petRowHeader}>
-          <View>
-            <Text style={styles.petNameText}>{item.name}</Text>
-            <Text style={styles.petBreedText}>{item.breed} • {item.species}</Text>
-          </View>
-          <Text style={styles.genderTag}>{item.gender}</Text>
-        </View>
-
-        {/* Summary Capsules */}
-        <View style={styles.capsuleRow}>
-          <View style={styles.grayCapsule}>
-            <Feather name="user" size={12} color={COLORS.muted} style={styles.capsuleIcon} />
-            <Text style={styles.capsuleText}>{item.age}</Text>
-          </View>
-          <View style={styles.grayCapsule}>
-            <Feather name="activity" size={12} color={COLORS.muted} style={styles.capsuleIcon} />
-            <Text style={styles.capsuleText}>{item.weight}</Text>
-          </View>
-          {item.isVaccinated ? (
-            <View style={styles.blueCapsule}>
-              <Feather name="check-circle" size={11} color={COLORS.white} style={styles.capsuleIcon} />
-              <Text style={styles.blueCapsuleText}>Vaccinated</Text>
+            <View style={styles.badgeRow}>
+              <Badge
+                label={status.replace('_', ' ')}
+                action={isShelter ? 'warning' : status === 'FOR_ADOPTION' ? 'success' : 'info'}
+              />
             </View>
-          ) : null}
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
+
+            <TouchableOpacity
+              style={styles.moreBtn}
+              onPress={() => setActiveMenuId(activeMenuId === pid ? null : pid)}
+            >
+              <Feather name="more-vertical" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+
+            {activeMenuId === pid && (
+              <View style={[styles.menuDropdown, { backgroundColor: tokens.surface, borderColor: tokens.border }]}>
+                <TouchableOpacity
+                  style={[styles.menuItem, { borderBottomColor: tokens.border }]}
+                  onPress={() => {
+                    setActiveMenuId(null);
+                    onEditPet(pid);
+                  }}
+                >
+                  <Feather name="edit-2" size={13} color={tokens.text} />
+                  <UIText size="xs" semibold>Edit Profile</UIText>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.menuItem, { borderBottomWidth: 0 }]}
+                  onPress={() => handleDeletePet(item)}
+                >
+                  <Feather name="trash-2" size={13} color={tokens.danger} />
+                  <UIText size="xs" semibold tone="danger">Delete</UIText>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+
+          {/* Pet Body */}
+          <Box p="lg">
+            <VStack space="sm">
+              <HStack justify="space-between" align="center">
+                <View style={{ flex: 1 }}>
+                  <Heading size="md">{item.name}</Heading>
+                  <UIText size="xs" tone="muted">
+                    {item.breed} • {item.species}
+                  </UIText>
+                </View>
+                <Badge label={item.gender || 'Pet'} action="muted" />
+              </HStack>
+
+              <HStack space="xs" wrap>
+                {item.age ? <Badge label={item.age} action="muted" icon="calendar" /> : null}
+                {item.weight ? <Badge label={item.weight} action="muted" icon="activity" /> : null}
+                {item.isVaccinated ? <Badge label="Vaccinated" action="success" icon="check-circle" /> : null}
+              </HStack>
+            </VStack>
+          </Box>
+        </Card>
+      </TouchableOpacity>
+    );
+  };
 
   return (
-    <View style={styles.container}>
-      {/* Intro Header Section */}
-      <View style={styles.introHeader}>
-        <Text style={styles.introTitle}>Your Furry Family</Text>
-        <Text style={styles.introSubtitle}>
-          Manage profiles, health records, and daily needs for your companions.
-        </Text>
-      </View>
+    <Box flex={1} bg="bg">
+      <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <HStack justify="space-between" align="center">
+          <View style={{ flex: 1 }}>
+            <Heading size="lg">My Companions</Heading>
+            <UIText size="xs" tone="muted">
+              Manage profiles, vaccines, and shelter status
+            </UIText>
+          </View>
+          <UIButton title="Add Pet" size="sm" leftIcon="plus" onPress={onAddPet} />
+        </HStack>
+      </Box>
 
-      {/* Pets FlatList */}
       {loading ? (
-        <ActivityIndicator size="large" color={COLORS.primary} style={styles.loader} />
+        <VStack space="md" style={{ padding: 16 }}>
+          {[1, 2].map((k) => (
+            <Card key={k} p="md">
+              <SkeletonBox height={150} radius={12} />
+              <SkeletonBox width="50%" height={16} style={{ marginTop: 12 }} />
+              <SkeletonBox width="70%" height={12} style={{ marginTop: 6 }} />
+            </Card>
+          ))}
+        </VStack>
+      ) : fetchError && pets.length === 0 ? (
+        <Box p="lg">
+          <StatusStateCard
+            icon="wifi-off"
+            tone="danger"
+            title="Could Not Load Pets"
+            description={fetchError}
+            actionLabel="Try Again"
+            actionIcon="refresh-cw"
+            onAction={() => fetchPets(false)}
+          />
+        </Box>
       ) : (
         <FlatList
           data={pets}
-          keyExtractor={(item) => item._id}
+          keyExtractor={(item, idx) => String(item._id || item.id || idx)}
           renderItem={renderPetCard}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
           showsVerticalScrollIndicator={false}
-          onRefresh={fetchPets}
-          refreshing={refreshing}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchPets(true)} tintColor={tokens.primary} />
+          }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <FontAwesome name="paw" size={64} color={COLORS.border} />
-              <Text style={styles.emptyText}>No pet profiles registered yet.</Text>
-              <Text style={styles.emptySubText}>Tap the + button to add your first furry companion!</Text>
-            </View>
+            <Card p="2xl" variant="outline" style={{ marginTop: 24 }}>
+              <VStack space="md" align="center">
+                <Box p="lg" rounded="full" bg={tokens.primarySoft}>
+                  <FontAwesome name="paw" size={32} color={tokens.primary} />
+                </Box>
+                <Heading size="md" center>No Pet Profiles Yet</Heading>
+                <UIText size="sm" tone="muted" center>
+                  Add your first furry companion to track vaccines, medical records, and shelter bookings.
+                </UIText>
+                <UIButton title="Add Your First Pet" leftIcon="plus" onPress={onAddPet} />
+              </VStack>
+            </Card>
           }
         />
       )}
-
-      {/* Floating Action Button (FAB) */}
-      <TouchableOpacity style={styles.fabBtn} onPress={onAddPet}>
-        <Feather name="plus" size={24} color={COLORS.white} />
-      </TouchableOpacity>
-    </View>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bgLight,
-  },
-  introHeader: {
-    padding: 16,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  introTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  introSubtitle: {
-    fontSize: 12,
-    color: COLORS.muted,
-    lineHeight: 16,
-    marginTop: 4,
-    fontWeight: '600',
-  },
-  listContent: {
-    padding: 16,
-    paddingBottom: 90,
-  },
-  loader: {
-    marginTop: 40,
-  },
-  petCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: 'hidden',
-    marginBottom: 16,
-  },
   petImgContainer: {
     width: '100%',
-    height: 180,
-    backgroundColor: COLORS.bgLight,
+    height: 175,
     position: 'relative',
-  },
-  petImg: {
-    width: '100%',
-    height: '100%',
-  },
-  petPlaceholderImg: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.border,
-    opacity: 0.3,
   },
   badgeRow: {
     position: 'absolute',
     bottom: 10,
     left: 10,
-    flexDirection: 'row',
-    gap: 6,
-  },
-  badge: {
-    backgroundColor: COLORS.primary,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-  },
-  badgeText: {
-    color: COLORS.white,
-    fontSize: 9,
-    fontWeight: '800',
-    textTransform: 'uppercase',
   },
   moreBtn: {
     position: 'absolute',
     top: 10,
     right: 10,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -265,134 +269,19 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 48,
     right: 10,
-    backgroundColor: COLORS.white,
+    width: 144,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 4,
-    minWidth: 120,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 4,
-    zIndex: 10,
+    overflow: 'hidden',
+    zIndex: 20,
+    elevation: 6,
   },
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.bgLight,
-  },
-  menuItemIcon: {
-    marginRight: 8,
-  },
-  menuItemText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.darkLight,
-  },
-  petCardBody: {
-    padding: 16,
-  },
-  petRowHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  petNameText: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  petBreedText: {
-    fontSize: 12,
-    color: COLORS.muted,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  genderTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    backgroundColor: 'rgba(0,102,204,0.06)',
-    color: COLORS.primary,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    textTransform: 'uppercase',
-  },
-  capsuleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
-  },
-  grayCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.bgLight,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  capsuleIcon: {
-    marginRight: 4,
-  },
-  capsuleText: {
-    fontSize: 11,
-    color: COLORS.darkLight,
-    fontWeight: '700',
-  },
-  blueCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-  },
-  blueCapsuleText: {
-    fontSize: 11,
-    color: COLORS.white,
-    fontWeight: '700',
-  },
-  fabBtn: {
-    position: 'absolute',
-    bottom: 20,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 80,
-    paddingHorizontal: 24,
-  },
-  emptyText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.darkLight,
-    marginTop: 16,
-  },
-  emptySubText: {
-    fontSize: 12,
-    color: COLORS.muted,
-    textAlign: 'center',
-    marginTop: 6,
-    fontWeight: '600',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
   },
 });

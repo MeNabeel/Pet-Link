@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { StyleSheet, View, Text, Image } from 'react-native';
+import { useUITheme } from './ui';
 
-const AVATAR_PALETTES = [
+const LIGHT_AVATAR_PALETTES = [
   { bg: '#DBEAFE', text: '#1D4ED8' },
   { bg: '#DCFCE7', text: '#15803D' },
   { bg: '#FEF3C7', text: '#B45309' },
@@ -12,6 +13,17 @@ const AVATAR_PALETTES = [
   { bg: '#FFEDD5', text: '#C2410C' },
 ];
 
+const DARK_AVATAR_PALETTES = [
+  { bg: 'rgba(59, 130, 246, 0.22)', text: '#93C5FD' },
+  { bg: 'rgba(34, 197, 94, 0.2)', text: '#86EFAC' },
+  { bg: 'rgba(245, 158, 11, 0.22)', text: '#FCD34D' },
+  { bg: 'rgba(99, 102, 241, 0.24)', text: '#C7D2FE' },
+  { bg: 'rgba(236, 72, 153, 0.22)', text: '#F9A8D4' },
+  { bg: 'rgba(20, 184, 166, 0.22)', text: '#5EEAD4' },
+  { bg: 'rgba(139, 92, 246, 0.24)', text: '#DDD6FE' },
+  { bg: 'rgba(249, 115, 22, 0.22)', text: '#FDBA74' },
+];
+
 export function getInitials(name, fallback = 'U') {
   const cleaned = String(name || '').trim();
   if (!cleaned) return fallback;
@@ -20,17 +32,19 @@ export function getInitials(name, fallback = 'U') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function getPalette(seed) {
+function getPalette(seed, isDark) {
   const str = String(seed || 'PetLink');
   let hash = 0;
   for (let i = 0; i < str.length; i += 1) {
     hash = ((hash << 5) - hash) + str.charCodeAt(i);
     hash |= 0;
   }
-  return AVATAR_PALETTES[Math.abs(hash) % AVATAR_PALETTES.length];
+  const list = isDark ? DARK_AVATAR_PALETTES : LIGHT_AVATAR_PALETTES;
+  return list[Math.abs(hash) % list.length];
 }
 
 export default function UserAvatar({ src, name, email, size = 44, style }) {
+  const { tokens, isDark } = useUITheme();
   const [imgFailed, setImgFailed] = useState(false);
   const validSrc = typeof src === 'string' && src.trim().length > 0 && !src.includes('/logo/logo');
 
@@ -39,7 +53,7 @@ export default function UserAvatar({ src, name, email, size = 44, style }) {
       <Image
         source={{ uri: src }}
         style={[
-          { width: size, height: size, borderRadius: size / 2, backgroundColor: '#E2E8F0' },
+          { width: size, height: size, borderRadius: size / 2, backgroundColor: tokens.surfaceSubtle },
           style,
         ]}
         onError={() => setImgFailed(true)}
@@ -48,7 +62,7 @@ export default function UserAvatar({ src, name, email, size = 44, style }) {
   }
 
   const initials = getInitials(name || email, 'U');
-  const palette = getPalette(name || email || 'User');
+  const palette = getPalette(name || email || 'User', isDark);
 
   return (
     <View
@@ -59,6 +73,7 @@ export default function UserAvatar({ src, name, email, size = 44, style }) {
           height: size,
           borderRadius: size / 2,
           backgroundColor: palette.bg,
+          borderColor: tokens.border,
         },
         style,
       ]}

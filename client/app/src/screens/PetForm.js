@@ -1,20 +1,77 @@
 import API_URL from '../config';
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  StyleSheet, Text, View, Image, TouchableOpacity, 
-  TextInput, Switch, ScrollView, Alert, ActivityIndicator, Platform 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  StyleSheet,
+  View,
+  TouchableOpacity,
+  ScrollView,
+  Alert,
+  Platform,
 } from 'react-native';
-import { Feather, FontAwesome } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { COLORS } from '../constants/theme';
 import PetImage from '../components/PetImage';
+import DatePickerField from '../components/DatePickerField';
 import { uploadUriToCloudinary } from '../utils/uploadMedia';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  UIButton,
+  UIInput,
+  UISwitchRow,
+  SkeletonBox,
+  ScreenHeader,
+  StatusStateCard,
+  useUITheme,
+} from '../components/ui';
+
+function ChipSelector({ label, options, value, onChange, disabled = false }) {
+  const { tokens } = useUITheme();
+  return (
+    <VStack space="xs">
+      <UIText size="xs" bold tone="secondary">{label}</UIText>
+      <HStack space="xs" wrap>
+        {options.map((opt) => {
+          const val = typeof opt === 'string' ? opt : opt.value;
+          const lbl = typeof opt === 'string' ? opt : opt.label;
+          const active = value === val;
+          return (
+            <TouchableOpacity
+              key={val}
+              disabled={disabled}
+              onPress={() => onChange(val)}
+              style={[
+                styles.chipBtn,
+                {
+                  backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle,
+                  borderColor: active ? tokens.primary : tokens.border,
+                  opacity: disabled ? 0.6 : 1,
+                },
+              ]}
+            >
+              <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>{lbl}</UIText>
+            </TouchableOpacity>
+          );
+        })}
+      </HStack>
+    </VStack>
+  );
+}
 
 export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
+  const { tokens } = useUITheme();
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
-  // Form states
+  // Core Pet Fields
   const [name, setName] = useState('');
   const [species, setSpecies] = useState('Dog');
   const [breed, setBreed] = useState('');
@@ -22,10 +79,11 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
   const [age, setAge] = useState('');
   const [weight, setWeight] = useState('');
   const [color, setColor] = useState('');
-  const [size, setSize] = useState('');
+  const [size, setSize] = useState('Medium');
   const [image, setImage] = useState('');
-  const [imageSettings, setImageSettings] = useState({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
+  const [imageSettings, setImageSettings] = useState({ positionX: 50, positionY: 50, scale: 1 });
 
+  // Health Fields
   const [isVaccinated, setIsVaccinated] = useState(false);
   const [vaccinationDate, setVaccinationDate] = useState('');
   const [nextVaccinationDate, setNextVaccinationDate] = useState('');
@@ -34,9 +92,10 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
   const [diseases, setDiseases] = useState('');
   const [bloodGroup, setBloodGroup] = useState('');
 
-  const [friendlyWithKids, setFriendlyWithKids] = useState(false);
-  const [friendlyWithPets, setFriendlyWithPets] = useState(false);
-  const [trainingLevel, setTrainingLevel] = useState('None');
+  // Personality & Care
+  const [friendlyWithKids, setFriendlyWithKids] = useState(true);
+  const [friendlyWithPets, setFriendlyWithPets] = useState(true);
+  const [trainingLevel, setTrainingLevel] = useState('Basic');
   const [neuteredSpayed, setNeuteredSpayed] = useState(false);
   const [microchipNumber, setMicrochipNumber] = useState('');
   const [foodPreference, setFoodPreference] = useState('');
@@ -44,697 +103,479 @@ export default function PetForm({ user, petId, onCancel, onSaveSuccess }) {
   const [personality, setPersonality] = useState('');
   const [aboutPet, setAboutPet] = useState('');
 
+  // Listing & Location
   const [adoptionStatus, setAdoptionStatus] = useState('Available');
   const [activeStatus, setActiveStatus] = useState('ACTIVE');
+  const [price, setPrice] = useState('');
+  const [negotiable, setNegotiable] = useState(false);
+  const [country, setCountry] = useState(user?.country || 'Pakistan');
+  const [province, setProvince] = useState(user?.province || 'Punjab');
+  const [city, setCity] = useState(user?.city || 'Lahore');
+  const [address, setAddress] = useState(user?.address || '');
+  const [documents, setDocuments] = useState([]);
 
-  const [country, setCountry] = useState('Pakistan');
-  const [province, setProvince] = useState('Punjab');
-  const [city, setCity] = useState('Lahore');
-  const [address, setAddress] = useState('');
+  const userId = user?._id || user?.id;
+  const isLockedInShelter = activeStatus === 'IN_SHELTER';
 
-  const [documents, setDocuments] = useState([]); // Array of { name, fileType, data }
+  const authHeaders = useCallback(() => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (userId) headers['x-requester-id'] = userId;
+    if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+    return headers;
+  }, [userId, user?.token]);
 
-  // Load pet details if editing
-  useEffect(() => {
-    if (petId) {
-      setFetching(true);
-      fetch(`${API_URL}/api/pets/${petId}`)
-        .then(res => res.json())
-        .then(data => {
-          if (data && data._id) {
-            setName(data.name || '');
-            setSpecies(data.species || 'Dog');
-            setBreed(data.breed || '');
-            setGender(data.gender || 'Male');
-            setAge(data.age || '');
-            setWeight(data.weight || '');
-            setColor(data.color || '');
-            setSize(data.size || '');
-            setImage(data.image || '');
-            setImageSettings(data.imageSettings || { positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
-
-            setIsVaccinated(data.isVaccinated || false);
-            setVaccinationDate(data.vaccinationDate || '');
-            setNextVaccinationDate(data.nextVaccinationDate || '');
-            setMedicalHistory(data.medicalHistory || '');
-            setAllergies(data.allergies || '');
-            setDiseases(data.diseases || '');
-            setBloodGroup(data.bloodGroup || '');
-
-            setFriendlyWithKids(data.friendlyWithKids || false);
-            setFriendlyWithPets(data.friendlyWithPets || false);
-            setTrainingLevel(data.trainingLevel || 'None');
-            setNeuteredSpayed(data.neuteredSpayed || false);
-            setMicrochipNumber(data.microchipNumber || '');
-            setFoodPreference(data.foodPreference || '');
-            setBehaviour(data.behaviour || '');
-            setPersonality(data.personality || '');
-            setAboutPet(data.aboutPet || '');
-
-            setAdoptionStatus(data.adoptionStatus || 'Available');
-            setActiveStatus(data.activeStatus ? data.activeStatus.toUpperCase() : 'ACTIVE');
-
-            setCountry(data.country || 'Pakistan');
-            setProvince(data.province || 'Punjab');
-            setCity(data.city || 'Lahore');
-            setAddress(data.address || '');
-
-            setDocuments(data.documents || []);
-          }
-        })
-        .catch(err => console.log('Error prepopulating pet form:', err))
-        .finally(() => setFetching(false));
+  const loadExistingPet = useCallback(async () => {
+    if (!petId) return;
+    setFetching(true);
+    setFetchError('');
+    try {
+      const res = await fetch(`${API_URL}/api/pets/${petId}`, { headers: authHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !(data._id || data.id)) {
+        throw new Error(data.message || 'Could not load pet profile for editing.');
+      }
+      setName(data.name || '');
+      setSpecies(data.species || 'Dog');
+      setBreed(data.breed || '');
+      setGender(data.gender || 'Male');
+      setAge(data.age || '');
+      setWeight(data.weight || '');
+      setColor(data.color || '');
+      setSize(data.size || 'Medium');
+      setImage(data.image || '');
+      if (data.imageSettings) setImageSettings(data.imageSettings);
+      setIsVaccinated(Boolean(data.isVaccinated));
+      setVaccinationDate(data.vaccinationDate || '');
+      setNextVaccinationDate(data.nextVaccinationDate || '');
+      setMedicalHistory(data.medicalHistory || '');
+      setAllergies(data.allergies || '');
+      setDiseases(data.diseases || '');
+      setBloodGroup(data.bloodGroup || '');
+      setFriendlyWithKids(Boolean(data.friendlyWithKids));
+      setFriendlyWithPets(Boolean(data.friendlyWithPets));
+      setTrainingLevel(data.trainingLevel || 'Basic');
+      setNeuteredSpayed(Boolean(data.neuteredSpayed));
+      setMicrochipNumber(data.microchipNumber || '');
+      setFoodPreference(data.foodPreference || '');
+      setBehaviour(data.behaviour || '');
+      setPersonality(data.personality || '');
+      setAboutPet(data.aboutPet || '');
+      setAdoptionStatus(data.adoptionStatus || 'Available');
+      setActiveStatus(data.activeStatus ? String(data.activeStatus).toUpperCase() : 'ACTIVE');
+      setPrice(data.price !== undefined && data.price !== null && Number(data.price) > 0 ? String(data.price) : '');
+      setNegotiable(Boolean(data.negotiable));
+      setCountry(data.country || 'Pakistan');
+      setProvince(data.province || 'Punjab');
+      setCity(data.city || 'Lahore');
+      setAddress(data.address || '');
+      setDocuments(Array.isArray(data.documents) ? data.documents : []);
+    } catch (err) {
+      setFetchError(err.message || 'Unable to load pet details.');
+    } finally {
+      setFetching(false);
     }
-  }, [petId]);
+  }, [petId, authHeaders]);
+
+  useEffect(() => {
+    loadExistingPet();
+  }, [loadExistingPet]);
 
   const handlePickMainImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert("Permission Denied", "Camera roll permissions are required.");
+      Alert.alert('Permission Needed', 'Please allow photo library access to upload a pet photo.');
       return;
     }
-
-    let result = await ImagePicker.launchImageLibraryAsync({
+    const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [4, 3],
       quality: 0.8,
     });
-
     if (!result.canceled) {
-      const uri = result.assets[0].uri;
-      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/pets');
-      setImage(uploadedUrl);
-      setImageSettings({ positionX: 50, positionY: 50, scale: 1, objectPosition: '50% 50%' });
+      try {
+        setUploadingPhoto(true);
+        const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/pets');
+        setImage(uploadedUrl);
+      } catch {
+        Alert.alert('Upload Failed', 'Could not upload pet photo.');
+      } finally {
+        setUploadingPhoto(false);
+      }
     }
   };
 
   const handleAddDocument = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.8,
-    });
-
-    if (!result.canceled) {
-      const uri = result.assets[0].uri;
-      const uploadedUrl = await uploadUriToCloudinary(uri, 'petlink/documents');
-      setDocuments(prev => [
-        ...prev,
-        {
-          name: `doc_${Date.now()}.png`,
-          fileType: 'image/png',
-          data: uploadedUrl,
-        }
-      ]);
-    }
-  };
-
-  const handleRemoveDoc = (idx) => {
-    setDocuments(prev => prev.filter((_, i) => i !== idx));
-  };
-
-  // Direct touch reposition handlers
-  const isDragging = useRef(false);
-  const startX = useRef(0);
-  const startY = useRef(0);
-  const startPos = useRef({ x: 50, y: 50 });
-
-  const handleTouchStart = (e) => {
-    isDragging.current = true;
-    startX.current = e.nativeEvent.pageX;
-    startY.current = e.nativeEvent.pageY;
-    startPos.current = { x: imageSettings.positionX, y: imageSettings.positionY };
-  };
-
-  const handleTouchMove = (e) => {
-    if (!isDragging.current) return;
-    const currentX = e.nativeEvent.pageX;
-    const currentY = e.nativeEvent.pageY;
-    const dx = currentX - startX.current;
-    const dy = currentY - startY.current;
-
-    let newX = startPos.current.x - (dx / 2.0);
-    let newY = startPos.current.y - (dy / 1.0);
-
-    newX = Math.max(0, Math.min(100, Math.round(newX)));
-    newY = Math.max(0, Math.min(100, Math.round(newY)));
-
-    setImageSettings({
-      positionX: newX,
-      positionY: newY,
-      scale: 1,
-      objectPosition: `${newX}% ${newY}%`
-    });
-  };
-
-  const handleTouchEnd = () => {
-    isDragging.current = false;
-  };
-
-  const handleSave = () => {
-    if (!name || !breed || !age || !weight) {
-      if (Platform.OS === 'web') {
-        alert("Please complete Nick Name, Breed, Age, and Weight.");
-      } else {
-        Alert.alert("Validation Error", "Please complete Nick Name, Breed, Age, and Weight.");
-      }
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Needed', 'Please allow photo library access to attach health documents.');
       return;
     }
-
-    if (Platform.OS === 'web') {
-      const check = window.confirm(petId ? "Do you want to save these changes to the pet profile?" : "Do you want to register this new pet companion?");
-      if (check) proceedSave();
-    } else {
-      Alert.alert(
-        petId ? "Confirm Update" : "Confirm Registration",
-        petId ? "Do you want to save these changes to the pet profile?" : "Do you want to register this new pet companion?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Save", onPress: () => proceedSave() }
-        ]
-      );
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setUploadingDoc(true);
+        const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/documents');
+        if (!uploadedUrl) throw new Error('Document upload returned no URL.');
+        setDocuments((prev) => [
+          ...prev,
+          { name: `doc_${Date.now()}.jpg`, fileType: 'image/jpeg', data: uploadedUrl },
+        ]);
+      }
+    } catch {
+      Alert.alert('Upload Failed', 'Could not upload health document. Please try again.');
+    } finally {
+      setUploadingDoc(false);
     }
   };
 
   const proceedSave = async () => {
     setLoading(true);
     const payload = {
-      owner: user._id,
-      name, species, breed, gender, age, weight, color, size,
-      isVaccinated, vaccinationDate, nextVaccinationDate, medicalHistory, allergies, diseases, bloodGroup,
-      friendlyWithKids, friendlyWithPets, trainingLevel, neuteredSpayed, microchipNumber, foodPreference,
-      behaviour, personality, aboutPet, adoptionStatus, activeStatus,
-      country, province, city, address, image, imageSettings, documents
+      owner: userId,
+      name: name.trim(),
+      species,
+      breed: breed.trim(),
+      gender,
+      age: age.trim(),
+      weight: weight.trim(),
+      color: color.trim(),
+      size,
+      isVaccinated,
+      vaccinationDate: vaccinationDate.trim(),
+      nextVaccinationDate: nextVaccinationDate.trim(),
+      medicalHistory: medicalHistory.trim(),
+      allergies: allergies.trim(),
+      diseases: diseases.trim(),
+      bloodGroup: bloodGroup.trim(),
+      friendlyWithKids,
+      friendlyWithPets,
+      trainingLevel,
+      neuteredSpayed,
+      microchipNumber: microchipNumber.trim(),
+      foodPreference: foodPreference.trim(),
+      behaviour: behaviour.trim(),
+      personality: personality.trim(),
+      aboutPet: aboutPet.trim(),
+      adoptionStatus,
+      activeStatus,
+      price: activeStatus === 'FOR_SALE' ? Math.max(0, Number(price) || 0) : 0,
+      negotiable: activeStatus === 'FOR_SALE' ? Boolean(negotiable) : false,
+      country: country.trim(),
+      province: province.trim(),
+      city: city.trim(),
+      address: address.trim(),
+      image,
+      imageSettings,
+      documents,
     };
 
     try {
-      let response;
-      if (petId) {
-        response = await fetch(`${API_URL}/api/pets/${petId}`, {
-          method: 'PUT',
-          headers: { 
-            'Content-Type': 'application/json',
-            'x-requester-id': user._id
-          },
-          body: JSON.stringify(payload),
-        });
-      } else {
-        response = await fetch(`${API_URL}/api/pets`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-      }
+      const url = petId ? `${API_URL}/api/pets/${petId}` : `${API_URL}/api/pets`;
+      const res = await fetch(url, {
+        method: petId ? 'PUT' : 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
 
-      if (response.ok) {
-        const saved = await response.json();
-        if (Platform.OS === 'web') {
-          alert(petId ? "Companion profile updated successfully!" : "New companion registered successfully!");
-        } else {
-          Alert.alert("Success", petId ? "Companion profile updated successfully!" : "New companion registered successfully!");
-        }
-        onSaveSuccess(saved);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        Alert.alert('Saved', petId ? 'Companion profile updated.' : 'Companion profile created.');
+        onSaveSuccess(data);
       } else {
-        const errData = await response.json();
-        if (Platform.OS === 'web') {
-          alert(errData.message || "Failed to save companion details.");
-        } else {
-          Alert.alert("Error", errData.message || "Failed to save companion details.");
-        }
+        Alert.alert('Save Failed', data.message || 'Could not save companion details.');
       }
-    } catch (err) {
-      if (Platform.OS === 'web') {
-        alert("Network connection to PetLink backend failed.");
-      } else {
-        Alert.alert("Error", "Network connection to PetLink backend failed.");
-      }
+    } catch {
+      Alert.alert('Network Error', 'Unable to connect to PetLink server.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSave = () => {
+    if (!name.trim() || !breed.trim() || !age.trim() || !weight.trim()) {
+      Alert.alert('Required Fields', 'Please complete Pet Name, Breed, Age, and Weight.');
+      return;
+    }
+    if (activeStatus === 'FOR_SALE' && (!price.trim() || Number(price) <= 0)) {
+      Alert.alert('Listing Price Required', 'Please enter a valid price in PKR when listing a pet For Sale.');
+      return;
+    }
+    if (Platform.OS === 'web') {
+      proceedSave();
+      return;
+    }
+    Alert.alert(
+      petId ? 'Save Changes?' : 'Register Companion?',
+      petId ? 'Save updated companion profile?' : 'Create this new pet profile?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Save', onPress: proceedSave },
+      ]
+    );
+  };
+
   if (fetching) {
     return (
-      <View style={[styles.container, { justifyContent: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
+      <Box flex={1} bg="bg" p="lg">
+        <VStack space="md">
+          <SkeletonBox height={160} radius={16} />
+          <SkeletonBox height={44} radius={12} />
+          <SkeletonBox height={44} radius={12} />
+          <SkeletonBox height={44} radius={12} />
+        </VStack>
+      </Box>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <Box flex={1} bg="bg" p="lg" style={{ justifyContent: 'center' }}>
+        <StatusStateCard
+          icon="alert-circle"
+          tone="danger"
+          title="Could Not Load Profile"
+          description={fetchError}
+          secondaryLabel="Cancel"
+          onSecondaryAction={onCancel}
+          actionLabel="Retry"
+          onAction={loadExistingPet}
+        />
+      </Box>
     );
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 60 }} showsVerticalScrollIndicator={false}>
-      
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={onCancel}>
-          <Feather name="arrow-left" size={20} color={COLORS.dark} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{petId ? 'Edit Companion' : 'Register Companion'}</Text>
-      </View>
+    <Box flex={1} bg="bg">
+      <ScreenHeader
+        title={petId ? 'Edit Companion' : 'Register Companion'}
+        subtitle="Complete health, vaccination & care profile"
+        onBack={onCancel}
+      />
 
-      {/* Section 1: Basic info */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>1. Basic Information</Text>
-
-        {image ? (
-          <Text style={{ fontSize: 11, color: COLORS.primary, fontWeight: '700', textAlign: 'center', marginBottom: 8 }}>
-            Drag the image to adjust its position inside the card frame
-          </Text>
-        ) : null}
-
-        <View 
-          style={[styles.picBox, { overflow: 'hidden', position: 'relative' }]}
-          onTouchStart={image ? handleTouchStart : undefined}
-          onTouchMove={image ? handleTouchMove : undefined}
-          onTouchEnd={handleTouchEnd}
-        >
-          {image ? (
-            <>
-              <View style={{ width: '100%', height: '100%', pointerEvents: 'none' }}>
-                <PetImage src={image} imageSettings={imageSettings} type="card" />
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 36 }} showsVerticalScrollIndicator={false}>
+        {/* Photo Upload Card */}
+        <Card p="lg">
+          <VStack space="sm">
+            <Heading size="sm">Companion Photo</Heading>
+            {image ? (
+              <View style={{ borderRadius: 14, overflow: 'hidden' }}>
+                <PetImage src={image} imageSettings={imageSettings} type="card" style={{ height: 175 }} />
               </View>
-              <TouchableOpacity 
-                style={{
-                  position: 'absolute',
-                  top: 10,
-                  right: 10,
-                  backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                  width: 32,
-                  height: 32,
-                  borderRadius: 16,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 1 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 2,
-                  elevation: 2,
-                  zIndex: 2
-                }}
-                onPress={handlePickMainImage}
-              >
-                <Feather name="edit-2" size={14} color={COLORS.primary} />
-              </TouchableOpacity>
-            </>
-          ) : (
-            <TouchableOpacity style={styles.picPlaceholder} onPress={handlePickMainImage}>
-              <Feather name="camera" size={28} color={COLORS.muted} />
-              <Text style={styles.picPlaceholderText}>Upload Main Photo</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+            ) : (
+              <Box p="xl" rounded="md" bg="subtle" border style={{ alignItems: 'center' }}>
+                <Feather name="camera" size={26} color={tokens.textMuted} />
+                <UIText size="xs" tone="muted" style={{ marginTop: 6 }}>No photo selected yet</UIText>
+              </Box>
+            )}
+            <UIButton
+              title={image ? 'Change Pet Photo' : 'Upload Pet Photo'}
+              action="outline"
+              leftIcon="camera"
+              loading={uploadingPhoto}
+              onPress={handlePickMainImage}
+              fullWidth
+            />
+          </VStack>
+        </Card>
 
-        {image ? (
-          <TouchableOpacity 
-            style={[styles.choiceBtn, { width: 120, alignSelf: 'center', marginTop: 8, paddingVertical: 6 }]} 
-            onPress={handlePickMainImage}
-          >
-            <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.darkLight }}>Change Photo</Text>
-          </TouchableOpacity>
-        ) : null}
+        {/* Identity Card */}
+        <Card p="lg">
+          <VStack space="md">
+            <Heading size="sm">Basic Details</Heading>
+            <UIInput label="Pet Name *" icon="heart" value={name} onChangeText={setName} placeholder="e.g. Snowy, Bruno" />
+            <ChipSelector label="Species" options={['Dog', 'Cat', 'Bird', 'Rabbit', 'Other']} value={species} onChange={setSpecies} />
+            <UIInput label="Breed *" value={breed} onChangeText={setBreed} placeholder="e.g. Persian, Golden Retriever" />
+            <ChipSelector label="Gender" options={['Male', 'Female']} value={gender} onChange={setGender} />
+            <HStack space="sm">
+              <UIInput label="Age *" value={age} onChangeText={setAge} placeholder="e.g. 2 years" style={{ flex: 1 }} />
+              <UIInput label="Weight *" value={weight} onChangeText={setWeight} placeholder="e.g. 4.5 kg" style={{ flex: 1 }} />
+            </HStack>
+            <HStack space="sm">
+              <UIInput label="Color" value={color} onChangeText={setColor} placeholder="White" style={{ flex: 1 }} />
+              <UIInput label="Microchip ID" value={microchipNumber} onChangeText={setMicrochipNumber} placeholder="Optional" style={{ flex: 1 }} />
+            </HStack>
+            <ChipSelector label="Size" options={['Small', 'Medium', 'Large']} value={size} onChange={setSize} />
+          </VStack>
+        </Card>
 
-        <Text style={styles.label} style={{ marginTop: 14 }}>Nick Name *</Text>
-        <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="e.g. Luna" />
-
-        <Text style={styles.label}>Species *</Text>
-        <View style={styles.genderRow}>
-          {['Dog', 'Cat', 'Bird', 'Other'].map(sp => (
-            <TouchableOpacity key={sp} style={[styles.choiceBtn, species === sp && styles.choiceBtnActive]} onPress={() => setSpecies(sp)}>
-              <Text style={[styles.choiceText, species === sp && styles.choiceTextActive]}>{sp}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={styles.label}>Breed *</Text>
-        <TextInput style={styles.input} value={breed} onChangeText={setBreed} placeholder="e.g. Golden Retriever" />
-
-        <Text style={styles.label}>Gender *</Text>
-        <View style={styles.genderRow}>
-          {['Male', 'Female'].map(gen => (
-            <TouchableOpacity key={gen} style={[styles.choiceBtn, gender === gen && styles.choiceBtnActive]} onPress={() => setGender(gen)}>
-              <Text style={[styles.choiceText, gender === gen && styles.choiceTextActive]}>{gen}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Age *</Text>
-            <TextInput style={styles.input} value={age} onChangeText={setAge} placeholder="e.g. 3 yrs" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Weight *</Text>
-            <TextInput style={styles.input} value={weight} onChangeText={setWeight} placeholder="e.g. 28 kg" />
-          </View>
-        </View>
-
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Color</Text>
-            <TextInput style={styles.input} value={color} onChangeText={setColor} placeholder="e.g. Golden" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Size</Text>
-            <TextInput style={styles.input} value={size} onChangeText={setSize} placeholder="e.g. Medium" />
-          </View>
-        </View>
-      </View>
-
-      {/* Section 2: Health Info */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>2. Health Information</Text>
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Is Vaccinated</Text>
-          <Switch value={isVaccinated} onValueChange={setIsVaccinated} trackColor={{ true: COLORS.primary }} />
-        </View>
-
-        {isVaccinated && (
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Last Vaccine Date</Text>
-              <TextInput style={styles.input} value={vaccinationDate} onChangeText={setVaccinationDate} placeholder="YYYY-MM-DD" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Next Due Date</Text>
-              <TextInput style={styles.input} value={nextVaccinationDate} onChangeText={setNextVaccinationDate} placeholder="YYYY-MM-DD" />
-            </View>
-          </View>
-        )}
-
-        <Text style={styles.label}>Medical History</Text>
-        <TextInput style={[styles.input, { height: 60 }]} multiline value={medicalHistory} onChangeText={setMedicalHistory} placeholder="Past operations, etc." />
-
-        <Text style={styles.label}>Allergies</Text>
-        <TextInput style={[styles.input, { height: 50 }]} multiline value={allergies} onChangeText={setAllergies} placeholder="Allergies log..." />
-
-        <Text style={styles.label}>Chronic Diseases</Text>
-        <TextInput style={[styles.input, { height: 50 }]} multiline value={diseases} onChangeText={setDiseases} placeholder="Diseases..." />
-
-        <Text style={styles.label}>Blood Group</Text>
-        <TextInput style={styles.input} value={bloodGroup} onChangeText={setBloodGroup} placeholder="e.g. DEA 1.1" />
-      </View>
-
-      {/* Section 3: Behaviour */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>3. Behaviour & Personality</Text>
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Friendly with Kids</Text>
-          <Switch value={friendlyWithKids} onValueChange={setFriendlyWithKids} trackColor={{ true: COLORS.primary }} />
-        </View>
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Friendly with Pets</Text>
-          <Switch value={friendlyWithPets} onValueChange={setFriendlyWithPets} trackColor={{ true: COLORS.primary }} />
-        </View>
-
-        <Text style={styles.label}>Training Level</Text>
-        <View style={styles.genderRow}>
-          {['None', 'Beginner', 'Intermediate', 'Advanced'].map(tr => (
-            <TouchableOpacity key={tr} style={[styles.choiceBtn, trainingLevel === tr && styles.choiceBtnActive]} onPress={() => setTrainingLevel(tr)}>
-              <Text style={[styles.choiceText, trainingLevel === tr && styles.choiceTextActive]}>{tr}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={styles.switchRow} style={{ marginTop: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.switchLabel}>Neutered / Spayed</Text>
-          <Switch value={neuteredSpayed} onValueChange={setNeuteredSpayed} trackColor={{ true: COLORS.primary }} />
-        </View>
-
-        <Text style={styles.label} style={{ marginTop: 14 }}>Microchip Number</Text>
-        <TextInput style={styles.input} value={microchipNumber} onChangeText={setMicrochipNumber} placeholder="Microchip ID..." />
-
-        <Text style={styles.label}>Food Preference</Text>
-        <TextInput style={styles.input} value={foodPreference} onChangeText={setFoodPreference} />
-
-        <Text style={styles.label}>Behaviour Details</Text>
-        <TextInput style={styles.input} value={behaviour} onChangeText={setBehaviour} />
-
-        <Text style={styles.label}>Personality</Text>
-        <TextInput style={styles.input} value={personality} onChangeText={setPersonality} />
-
-        <Text style={styles.label}>About Pet</Text>
-        <TextInput style={[styles.input, { height: 80 }]} multiline value={aboutPet} onChangeText={setAboutPet} placeholder="General bio..." />
-      </View>
-
-      {/* Section 4 & 5: Status */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>4. Status & Adoption Info</Text>
-
-        <Text style={styles.label} style={{ marginTop: 14 }}>Pet Status</Text>
-        <View style={styles.genderRow} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {['ACTIVE', 'FOR_SALE', 'FOR_ADOPTION', 'IN_SHELTER', 'LOST', 'DECEASED', 'ARCHIVED'].map(ac => (
-            <TouchableOpacity key={ac} style={[styles.choiceBtn, activeStatus === ac && styles.choiceBtnActive, { minWidth: 95, marginBottom: 6 }]} onPress={() => setActiveStatus(ac)}>
-              <Text style={[styles.choiceText, activeStatus === ac && styles.choiceTextActive]}>{ac.replace('_', ' ')}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Section 6: Location */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>5. Location</Text>
-
-        <Text style={styles.label}>Country</Text>
-        <TextInput style={styles.input} value={country} onChangeText={setCountry} />
-
-        <Text style={styles.label}>Province</Text>
-        <TextInput style={styles.input} value={province} onChangeText={setProvince} />
-
-        <Text style={styles.label}>City</Text>
-        <TextInput style={styles.input} value={city} onChangeText={setCity} />
-
-        <Text style={styles.label}>Address</Text>
-        <TextInput style={styles.input} value={address} onChangeText={setAddress} placeholder="Street address..." />
-      </View>
-
-      {/* Section 7: Documents */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>6. Documents</Text>
-
-        <TouchableOpacity style={styles.uploadBox} onPress={handleAddDocument}>
-          <Feather name="upload-cloud" size={24} color={COLORS.muted} />
-          <Text style={styles.uploadBoxText}>Attach Documents / Photos</Text>
-        </TouchableOpacity>
-
-        {documents.length > 0 && (
-          <View style={styles.docsList}>
-            {documents.map((doc, i) => (
-              <View key={i} style={styles.docCard}>
-                <Feather name="file-text" size={20} color={COLORS.muted} />
-                <Text style={styles.docName} numberOfLines={1}>{doc.name}</Text>
-                <TouchableOpacity onPress={() => handleRemoveDoc(i)}>
-                  <Feather name="trash-2" size={16} color="#EF4444" />
-                </TouchableOpacity>
+        {/* Health & Vaccination Card */}
+        <Card p="lg">
+          <VStack space="md">
+            <Heading size="sm">Health &amp; Vaccination</Heading>
+            <UISwitchRow
+              icon="shield"
+              iconBg={tokens.successSoft}
+              iconColor={tokens.success}
+              title="Vaccinated"
+              description="Toggle on if core vaccinations are up to date"
+              value={isVaccinated}
+              onValueChange={setIsVaccinated}
+            />
+            {isVaccinated && (
+              <HStack space="sm">
+                <DatePickerField
+                  label="Last Vaccine"
+                  value={vaccinationDate}
+                  onChange={setVaccinationDate}
+                  maxDate={new Date()}
+                  presets={[
+                    { label: 'Today', date: new Date() },
+                    { label: '1 Mo Ago', date: new Date(Date.now() - 30 * 86400000) },
+                  ]}
+                  style={{ flex: 1 }}
+                />
+                <DatePickerField
+                  label="Next Due"
+                  value={nextVaccinationDate}
+                  onChange={setNextVaccinationDate}
+                  minDate={new Date()}
+                  presets={[
+                    { label: '+3 Months', date: new Date(Date.now() + 90 * 86400000) },
+                    { label: '+6 Months', date: new Date(Date.now() + 180 * 86400000) },
+                    { label: '+1 Year', date: new Date(Date.now() + 365 * 86400000) },
+                  ]}
+                  style={{ flex: 1 }}
+                />
+              </HStack>
+            )}
+            <UIInput label="Allergies" value={allergies} onChangeText={setAllergies} placeholder="None or specify" />
+            <HStack space="sm">
+              <View style={{ flex: 1 }}>
+                <UIInput label="Known Conditions" value={diseases} onChangeText={setDiseases} placeholder="None or specify" />
               </View>
-            ))}
-          </View>
-        )}
-      </View>
+              <View style={{ flex: 1 }}>
+                <UIInput label="Blood Group" value={bloodGroup} onChangeText={setBloodGroup} placeholder="Optional" />
+              </View>
+            </HStack>
+            <UIInput label="Medical History" value={medicalHistory} onChangeText={setMedicalHistory} placeholder="Past treatments or conditions" />
+            <UIButton
+              title={uploadingDoc ? 'Uploading Document...' : `Add Health Document (${documents.length})`}
+              action="outline"
+              leftIcon="file-plus"
+              loading={uploadingDoc}
+              onPress={handleAddDocument}
+              fullWidth
+            />
+            {documents.length > 0 && (
+              <HStack space="xs" wrap>
+                {documents.map((doc, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => setDocuments((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <Badge label={`Doc ${idx + 1} (Tap to remove)`} action="info" icon="paperclip" />
+                  </TouchableOpacity>
+                ))}
+              </HStack>
+            )}
+          </VStack>
+        </Card>
 
-      {/* Form Action Buttons */}
-      <View style={styles.actionsRow}>
-        <TouchableOpacity style={styles.cancelBtn} onPress={onCancel}>
-          <Text style={styles.cancelBtnText}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-          <Text style={styles.saveBtnText}>{loading ? 'Saving...' : 'Save Pet'}</Text>
-        </TouchableOpacity>
-      </View>
+        {/* Care, Status & Location Card */}
+        <Card p="lg">
+          <VStack space="md">
+            <Heading size="sm">Care, Status &amp; Location</Heading>
+            <UISwitchRow icon="smile" title="Friendly with Kids" value={friendlyWithKids} onValueChange={setFriendlyWithKids} />
+            <UISwitchRow icon="heart" title="Friendly with Other Pets" value={friendlyWithPets} onValueChange={setFriendlyWithPets} />
+            <UISwitchRow icon="check-circle" title="Neutered / Spayed" value={neuteredSpayed} onValueChange={setNeuteredSpayed} />
+            <ChipSelector
+              label="Training Level"
+              options={['None', 'Basic', 'Intermediate', 'Advanced']}
+              value={trainingLevel}
+              onChange={setTrainingLevel}
+            />
+            <HStack space="sm">
+              <View style={{ flex: 1 }}>
+                <UIInput label="Behaviour" value={behaviour} onChangeText={setBehaviour} placeholder="Calm, playful..." />
+              </View>
+              <View style={{ flex: 1 }}>
+                <UIInput label="Personality" value={personality} onChangeText={setPersonality} placeholder="Affectionate..." />
+              </View>
+            </HStack>
+            <UIInput label="Food Preference" value={foodPreference} onChangeText={setFoodPreference} placeholder="Kibble, boiled chicken..." />
+            <UIInput label="About Pet" value={aboutPet} onChangeText={setAboutPet} placeholder="Personality and special care notes..." />
 
-    </ScrollView>
+            {isLockedInShelter ? (
+              <Box p="sm" rounded="md" style={{ backgroundColor: tokens.warningSoft, borderWidth: 1, borderColor: tokens.warningBorder }}>
+                <UIText size="xs" bold tone="warning">
+                  Status is locked to IN SHELTER until your active shelter stay completes.
+                </UIText>
+              </Box>
+            ) : (
+              <>
+                <ChipSelector
+                  label="Listing Status"
+                  options={[
+                    { value: 'ACTIVE', label: 'Personal Pet' },
+                    { value: 'FOR_ADOPTION', label: 'For Adoption' },
+                    { value: 'FOR_SALE', label: 'For Sale' },
+                  ]}
+                  value={activeStatus}
+                  onChange={setActiveStatus}
+                />
+
+                {activeStatus === 'FOR_SALE' ? (
+                  <VStack space="sm">
+                    <UIInput
+                      label="Asking Price (PKR) *"
+                      icon="tag"
+                      keyboardType="numeric"
+                      value={price}
+                      onChangeText={setPrice}
+                      placeholder="e.g. 25000"
+                    />
+                    <UISwitchRow
+                      icon="sliders"
+                      title="Price Negotiable"
+                      description="Allow interested buyers to discuss price"
+                      value={negotiable}
+                      onValueChange={setNegotiable}
+                    />
+                  </VStack>
+                ) : null}
+              </>
+            )}
+
+            <HStack space="sm">
+              <UIInput label="City" value={city} onChangeText={setCity} placeholder="Lahore" style={{ flex: 1 }} />
+              <UIInput label="Province" value={province} onChangeText={setProvince} placeholder="Punjab" style={{ flex: 1 }} />
+            </HStack>
+            <UIInput label="Address" icon="map-pin" value={address} onChangeText={setAddress} placeholder="Area / Street" />
+          </VStack>
+        </Card>
+
+        <HStack space="sm">
+          <UIButton title="Cancel" action="secondary" onPress={onCancel} style={{ flex: 1 }} disabled={loading} />
+          <UIButton
+            title={petId ? 'Save Profile' : 'Register Pet'}
+            leftIcon="check"
+            loading={loading}
+            onPress={handleSave}
+            style={{ flex: 1.5 }}
+          />
+        </HStack>
+      </ScrollView>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bgLight,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
   backBtn: {
-    marginRight: 16,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.dark,
-  },
-  section: {
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    padding: 16,
-    margin: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.primary,
-    marginBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.bgLight,
-    paddingBottom: 8,
-  },
-  picBox: {
-    width: '100%',
-    height: 180,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    borderStyle: 'dashed',
-    alignSelf: 'center',
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bgLight,
-    overflow: 'hidden',
-    marginBottom: 16,
   },
-  picPlaceholder: {
-    alignItems: 'center',
-  },
-  picPlaceholderText: {
-    fontSize: 9,
-    color: COLORS.muted,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.darkLight,
-    marginBottom: 6,
-    marginTop: 10,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingVertical: 8,
+  chipBtn: {
     paddingHorizontal: 12,
-    fontSize: 13,
-    color: COLORS.dark,
-    backgroundColor: COLORS.white,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  genderRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 6,
-  },
-  choiceBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    alignItems: 'center',
+    paddingVertical: 7,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.bgLight,
-  },
-  choiceBtnActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  choiceText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.muted,
-  },
-  choiceTextActive: {
-    color: COLORS.white,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.bgLight,
-  },
-  switchLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.darkLight,
-  },
-  uploadBox: {
     borderWidth: 1.5,
-    borderColor: COLORS.border,
-    borderStyle: 'dashed',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    backgroundColor: COLORS.bgLight,
-  },
-  uploadBoxText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.muted,
-    marginTop: 6,
-  },
-  docsList: {
-    marginTop: 12,
-    gap: 8,
-  },
-  docCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-  },
-  docName: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    marginLeft: 10,
-    color: COLORS.darkLight,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 12,
-    marginTop: 8,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    backgroundColor: COLORS.white,
-  },
-  cancelBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.muted,
-  },
-  saveBtn: {
-    flex: 1.5,
-    paddingVertical: 14,
-    borderRadius: 24,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-  },
-  saveBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.white,
   },
 });

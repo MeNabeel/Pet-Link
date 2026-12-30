@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   createCheckoutSession,
   verifySafepayPayment,
+  mobileReturnPage,
   handleSafepayWebhook,
   handleWebhook,
   getOrderStatus,
@@ -11,6 +12,9 @@ const {
 
 // Safepay checkout session creation (also supports Cash on Delivery)
 router.post('/create-session', createCheckoutSession);
+
+// Non-hash return landing page for mobile WebView Safepay redirects
+router.get('/mobile-return', mobileReturnPage);
 
 // Safepay payment verification on redirect return
 router.get('/verify/:tracker', verifySafepayPayment);

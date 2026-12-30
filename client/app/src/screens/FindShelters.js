@@ -1,268 +1,319 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, TextInput, TouchableOpacity, FlatList, 
-  ActivityIndicator, Image, Dimensions, ScrollView
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  Image,
+  TouchableOpacity,
+  FlatList,
+  ScrollView,
+  RefreshControl,
 } from 'react-native';
-import { Feather, FontAwesome5 } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
+import { Feather } from '@expo/vector-icons';
+import ShelteredPetsSection from '../components/ShelteredPetsSection';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  UIInput,
+  SkeletonBox,
+  StatusStateCard,
+  useUITheme,
+} from '../components/ui';
 
-export default function FindShelters({ user, onNavigate }) {
+const CITIES = ['', 'Lahore', 'Karachi', 'Islamabad', 'Rawalpindi', 'Multan'];
+const RATE_OPTIONS = [
+  { key: 0, label: 'Any Rate' },
+  { key: 2000, label: 'Up to 2,000' },
+  { key: 4000, label: 'Up to 4,000' },
+];
+
+export default function FindShelters({ user, initialTab = 'explore', onNavigate }) {
+  const { tokens } = useUITheme();
+  const [activeTab, setActiveTab] = useState(initialTab || 'explore'); // 'explore' | 'my_pets'
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [cityFilter, setCityFilter] = useState('');
-
-  const fetchShelters = async () => {
-    try {
-      setLoading(true);
-      let url = `${API_URL}/api/shelter/public/list?`;
-      if (cityFilter) url += `city=${encodeURIComponent(cityFilter)}&`;
-
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        
-        let filtered = data;
-        if (searchTerm) {
-          filtered = filtered.filter(s => 
-            s.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-            s.city.toLowerCase().includes(searchTerm.toLowerCase())
-          );
-        }
-        setShelters(filtered);
-      }
-    } catch (err) {
-      console.log('Error searching shelters on mobile:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [pickupOnly, setPickupOnly] = useState(false);
+  const [maxRate, setMaxRate] = useState(0);
 
   useEffect(() => {
-    fetchShelters();
-  }, [searchTerm, cityFilter]);
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const fetchShelters = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setFetchError('');
+      try {
+        let url = `${API_URL}/api/shelter/public/list?`;
+        if (cityFilter) url += `city=${encodeURIComponent(cityFilter)}&`;
+
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`Could not load shelters (HTTP ${res.status}).`);
+        }
+        const data = await res.json();
+        setShelters(Array.isArray(data) ? data : []);
+      } catch (err) {
+        setFetchError(err.message || 'Unable to load boarding shelters. Check your connection.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [cityFilter]
+  );
+
+  useEffect(() => {
+    if (activeTab === 'explore') {
+      fetchShelters();
+    }
+  }, [activeTab, fetchShelters]);
+
+  const visibleShelters = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return shelters.filter((s) => {
+      if (q) {
+        const hay = `${s.name || ''} ${s.city || ''} ${s.address || ''} ${s.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (pickupOnly) {
+        const supportsPickup =
+          s.providesPickup === true || s.pickupAvailable === true || Number(s.pickupFee || 0) > 0;
+        if (!supportsPickup) return false;
+      }
+      if (maxRate > 0) {
+        const rate = Number(s.dailyRate || 0);
+        if (rate > maxRate) return false;
+      }
+      return true;
+    });
+  }, [shelters, searchTerm, pickupOnly, maxRate]);
 
   return (
-    <View style={styles.container}>
-      {/* Search Header */}
-      <View style={styles.searchHeader}>
-        <View style={styles.searchRow}>
-          <Feather name="search" size={16} color="#64748B" />
-          <TextInput 
-            style={styles.searchInput} 
-            value={searchTerm} 
-            onChangeText={setSearchTerm} 
-            placeholder="Search shelter name or city..." 
-          />
-        </View>
+    <Box flex={1} bg="bg">
+      {/* Top Bar: Explore Shelters | My Sheltered Pets Segmented Switch */}
+      <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <VStack space="sm">
+          <HStack
+            space="xs"
+            style={{
+              backgroundColor: tokens.surfaceSubtle,
+              padding: 4,
+              borderRadius: 12,
+            }}
+          >
+            {[
+              { id: 'explore', label: 'Explore Shelters', icon: 'search' },
+              { id: 'my_pets', label: 'My Sheltered Pets', icon: 'home' },
+            ].map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[styles.segBtn, active && { backgroundColor: tokens.primary }]}
+                  onPress={() => setActiveTab(t.id)}
+                >
+                  <Feather name={t.icon} size={13} color={active ? '#FFFFFF' : tokens.textMuted} />
+                  <UIText size="xs" bold tone={active ? 'inverse' : 'secondary'}>
+                    {t.label}
+                  </UIText>
+                </TouchableOpacity>
+              );
+            })}
+          </HStack>
 
-        {/* Quick city selectors */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
-          {['', 'Lahore', 'Karachi', 'Islamabad'].map(c => (
-            <TouchableOpacity 
-              key={c}
-              style={[styles.cityFilterBtn, cityFilter === c && styles.cityFilterBtnActive]}
-              onPress={() => setCityFilter(c)}
-            >
-              <Text style={[styles.cityFilterText, cityFilter === c && styles.cityFilterTextActive]}>
-                {c === '' ? 'All Cities' : c}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Shelters FlatList */}
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Locating boarding shelters...</Text>
-        </View>
-      ) : (
-        <FlatList 
-          data={shelters}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listPadding}
-          ListEmptyComponent={() => (
-            <View style={styles.emptyContainer}>
-              <Feather name="home" size={40} color="#94A3B8" />
-              <Text style={styles.emptyText}>No boarding shelters found in your city.</Text>
-            </View>
+          {activeTab === 'explore' && (
+            <>
+              <UIInput
+                icon="search"
+                value={searchTerm}
+                onChangeText={setSearchTerm}
+                placeholder="Search shelter name or area..."
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {CITIES.map((c) => {
+                  const active = cityFilter === c;
+                  return (
+                    <TouchableOpacity
+                      key={c || 'all'}
+                      style={[styles.chip, { backgroundColor: active ? tokens.primary : tokens.surfaceSubtle }]}
+                      onPress={() => setCityFilter(c)}
+                    >
+                      <UIText size="xs" bold tone={active ? 'inverse' : 'secondary'}>
+                        {c || 'All Cities'}
+                      </UIText>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  style={[styles.chip, { backgroundColor: pickupOnly ? tokens.success : tokens.surfaceSubtle }]}
+                  onPress={() => setPickupOnly((v) => !v)}
+                >
+                  <UIText size="xs" bold tone={pickupOnly ? 'inverse' : 'secondary'}>
+                    Home Pickup
+                  </UIText>
+                </TouchableOpacity>
+                {RATE_OPTIONS.map((opt) => {
+                  const active = maxRate === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={String(opt.key)}
+                      style={[styles.chip, { backgroundColor: active ? tokens.primarySoft : tokens.surfaceSubtle, borderWidth: active ? 1 : 0, borderColor: tokens.primary }]}
+                      onPress={() => setMaxRate(opt.key)}
+                    >
+                      <UIText size="xs" bold tone={active ? 'primary' : 'secondary'}>
+                        {opt.label}
+                      </UIText>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
           )}
-          renderItem={({ item }) => {
-            const spacesAvailable = Math.max(0, item.capacity - item.occupiedSpaces);
-            return (
-              <TouchableOpacity 
-                style={styles.shelterCard}
-                onPress={() => onNavigate('shelterDetails', item.id)}
-              >
-                <Image 
-                  source={{ uri: item.logo || 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&q=80&w=320' }} 
-                  style={styles.cardImage} 
-                />
-                <View style={styles.cardInfo}>
-                  <View style={styles.cardTitleRow}>
-                    <Text style={styles.cardName}>{item.name}</Text>
-                    <View style={styles.ratingBox}>
-                      <Feather name="star" size={12} color="#F59E0B" />
-                      <Text style={styles.ratingVal}>4.8</Text>
-                    </View>
-                  </View>
+        </VStack>
+      </Box>
 
-                  <Text style={styles.cardLocation}>
-                    <Feather name="map-pin" size={11} /> {item.address}, {item.city}
-                  </Text>
-
-                  <View style={styles.cardMeta}>
-                    <Text style={styles.availableText}>
-                      Spaces: {spacesAvailable} / {item.capacity}
-                    </Text>
-                    <Text style={styles.rateText}>{item.dailyRate} PKR/day</Text>
-                  </View>
+      {activeTab === 'my_pets' ? (
+        <ShelteredPetsSection
+          user={user}
+          onBrowseShelters={() => setActiveTab('explore')}
+        />
+      ) : loading ? (
+        <VStack space="md" style={{ padding: 16 }}>
+          {[1, 2, 3].map((k) => (
+            <Card key={k} p="md">
+              <HStack space="md">
+                <SkeletonBox width={86} height={86} radius={12} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <SkeletonBox width="70%" height={15} />
+                  <SkeletonBox width="85%" height={12} />
+                  <SkeletonBox width="50%" height={12} />
                 </View>
+              </HStack>
+            </Card>
+          ))}
+        </VStack>
+      ) : fetchError && shelters.length === 0 ? (
+        <Box p="lg">
+          <StatusStateCard
+            icon="wifi-off"
+            tone="danger"
+            title="Could Not Load Shelters"
+            description={fetchError}
+            actionLabel="Try Again"
+            actionIcon="refresh-cw"
+            onAction={() => fetchShelters(false)}
+          />
+        </Box>
+      ) : (
+        <FlatList
+          data={visibleShelters}
+          keyExtractor={(item) => String(item.id || item._id)}
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchShelters(true)} tintColor={tokens.primary} />
+          }
+          ListEmptyComponent={
+            <StatusStateCard
+              icon="home"
+              title="No Shelters Found"
+              description="Try selecting All Cities, relaxing the daily rate, or clearing your search."
+              actionLabel="Reset Filters"
+              onAction={() => {
+                setSearchTerm('');
+                setCityFilter('');
+                setPickupOnly(false);
+                setMaxRate(0);
+              }}
+            />
+          }
+          renderItem={({ item }) => {
+            const spacesAvailable = Math.max(0, Number(item.capacity || 0) - Number(item.occupiedSpaces || 0));
+            const ratingVal = Number(item.averageRating || item.rating || 0);
+            const reviewCount = Number(item.reviewCount || 0);
+            return (
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => onNavigate('shelterDetails', item.id || item._id)}
+              >
+                <Card p="md">
+                  <HStack space="md" align="flex-start">
+                    <Image
+                      source={{
+                        uri:
+                          item.logo ||
+                          'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&q=80&w=320',
+                      }}
+                      style={[styles.shelterImg, { backgroundColor: tokens.surfaceSubtle }]}
+                    />
+                    <VStack space="xs" style={{ flex: 1 }}>
+                      <HStack justify="space-between" align="center">
+                        <Heading size="sm" numberOfLines={1} style={{ flex: 1 }}>
+                          {item.name}
+                        </Heading>
+                        {reviewCount > 0 ? (
+                          <Badge label={`${ratingVal.toFixed(1)} (${reviewCount})`} action="warning" icon="star" />
+                        ) : (
+                          <Badge label="New" action="muted" />
+                        )}
+                      </HStack>
+
+                      <HStack space="xs" align="center">
+                        <Feather name="map-pin" size={12} color={tokens.textMuted} />
+                        <UIText size="xs" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+                          {item.address}, {item.city}
+                        </UIText>
+                      </HStack>
+
+                      <HStack justify="space-between" align="center" style={{ marginTop: 4 }}>
+                        <Badge
+                          label={`${spacesAvailable}/${item.capacity || 0} spaces`}
+                          action={spacesAvailable > 0 ? 'success' : 'error'}
+                        />
+                        <UIText size="sm" bold tone="primary">
+                          PKR {Number(item.dailyRate || 0).toLocaleString()}/day
+                        </UIText>
+                      </HStack>
+                    </VStack>
+                  </HStack>
+                </Card>
               </TouchableOpacity>
             );
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  segBtn: {
     flex: 1,
-    backgroundColor: '#F8FAFC'
-  },
-  searchHeader: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0'
-  },
-  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    height: 40
-  },
-  searchInput: {
-    flex: 1,
-    marginLeft: 8,
-    fontSize: 14,
-    color: '#0F172A'
-  },
-  filterScroll: {
-    marginTop: 12,
-    flexDirection: 'row'
-  },
-  cityFilterBtn: {
-    paddingHorizontal: 14,
+    justifyContent: 'center',
+    gap: 6,
     paddingVertical: 8,
-    borderRadius: 99,
-    backgroundColor: '#F1F5F9',
-    marginRight: 8
+    borderRadius: 9,
   },
-  cityFilterBtnActive: {
-    backgroundColor: COLORS.primary
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
-  cityFilterText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569'
+  shelterImg: {
+    width: 86,
+    height: 86,
+    borderRadius: 14,
   },
-  cityFilterTextActive: {
-    color: COLORS.white
-  },
-  centerContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 13,
-    color: '#64748B'
-  },
-  listPadding: {
-    padding: 16
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 48
-  },
-  emptyText: {
-    marginTop: 12,
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center'
-  },
-  shelterCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 16,
-    overflow: 'hidden'
-  },
-  cardImage: {
-    width: '100%',
-    height: 140,
-    resizeMode: 'cover'
-  },
-  cardInfo: {
-    padding: 16
-  },
-  cardTitleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center'
-  },
-  cardName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    flex: 1
-  },
-  ratingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4
-  },
-  ratingVal: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#1E293B'
-  },
-  cardLocation: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4
-  },
-  cardMeta: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 12
-  },
-  availableText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#10B981'
-  },
-  rateText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#0F172A'
-  }
 });

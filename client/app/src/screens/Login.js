@@ -6,8 +6,10 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { useUITheme, FeedbackBanner } from '../components/ui';
 
 export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginSuccess }) {
+  const { tokens } = useUITheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -76,43 +78,33 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={[styles.container, { backgroundColor: tokens.bg }]} showsVerticalScrollIndicator={false}>
       {/* PetLink Blue Brand Hero */}
-      <View style={styles.brandBanner}>
+      <View style={[styles.brandBanner, { backgroundColor: tokens.heroBg }]}>
         <Image source={require('../../assets/logo/logo.jpeg')} style={styles.logo} />
         <Text style={styles.brandTitle}>PetLink</Text>
         <Text style={styles.brandTagline}>Pet Parent Mobile Companion</Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>
+      <View style={[styles.card, { backgroundColor: tokens.surface, borderColor: tokens.border }]}>
+        <Text style={[styles.title, { color: tokens.text }]}>Welcome back</Text>
+        <Text style={[styles.subtitle, { color: tokens.textMuted }]}>
           Log in to manage your pets, shelter stays, nearby vets, and orders.
         </Text>
 
-        {error ? (
-          <View style={styles.errorAlert}>
-            <Feather name="alert-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+        {error ? <FeedbackBanner type="error" text={error} style={{ marginBottom: 14 }} /> : null}
 
-        {success ? (
-          <View style={styles.successAlert}>
-            <Feather name="check-circle" size={16} color="#16A34A" style={{ marginTop: 1 }} />
-            <Text style={styles.successText}>{success}</Text>
-          </View>
-        ) : null}
+        {success ? <FeedbackBanner type="success" text={success} style={{ marginBottom: 14 }} /> : null}
 
         {/* Email Field */}
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Email Address</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="mail" size={16} color={COLORS.muted} style={styles.inputIcon} />
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>Email Address</Text>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="mail" size={16} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: tokens.text }]}
               placeholder="name@example.com"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={tokens.textMuted}
               keyboardType="email-address"
               autoCapitalize="none"
               value={email}
@@ -124,13 +116,13 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
 
         {/* Password Field */}
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Password</Text>
-          <View style={styles.inputWrapper}>
-            <Feather name="lock" size={16} color={COLORS.muted} style={styles.inputIcon} />
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>Password</Text>
+          <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+            <Feather name="lock" size={16} color={tokens.textMuted} style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: tokens.text }]}
               placeholder="Enter your password"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={tokens.textMuted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               value={password}
@@ -142,7 +134,7 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
               onPress={() => setShowPassword(!showPassword)}
               disabled={submitting}
             >
-              <Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={COLORS.muted} />
+              <Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={tokens.textMuted} />
             </TouchableOpacity>
           </View>
         </View>
@@ -152,29 +144,29 @@ export default function Login({ onNavigateToSignup, onNavigateToForgot, onLoginS
           onPress={onNavigateToForgot}
           disabled={submitting}
         >
-          <Text style={styles.forgotText}>Forgot Password?</Text>
+          <Text style={[styles.forgotText, { color: tokens.primary }]}>Forgot Password?</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
+        <TouchableOpacity style={[styles.submitBtn, { backgroundColor: tokens.primary }]} onPress={handleSubmit} disabled={submitting}>
           {submitting ? (
-            <ActivityIndicator size="small" color={COLORS.white} />
+            <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.submitBtnText}>Sign In</Text>
           )}
         </TouchableOpacity>
 
         <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>OR</Text>
-          <View style={styles.dividerLine} />
+          <View style={[styles.dividerLine, { backgroundColor: tokens.border }]} />
+          <Text style={[styles.dividerText, { color: tokens.textMuted }]}>OR</Text>
+          <View style={[styles.dividerLine, { backgroundColor: tokens.border }]} />
         </View>
 
         <TouchableOpacity
-          style={styles.outlineBtn}
+          style={[styles.outlineBtn, { borderColor: tokens.primary }]}
           onPress={onNavigateToSignup}
           disabled={submitting}
         >
-          <Text style={styles.outlineBtnText}>Create Pet Parent Account</Text>
+          <Text style={[styles.outlineBtnText, { color: tokens.primary }]}>Create Pet Parent Account</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>

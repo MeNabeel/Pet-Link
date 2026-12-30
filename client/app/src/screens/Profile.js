@@ -10,11 +10,20 @@ import {
   RefreshControl,
   Modal,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { uploadUriToCloudinary } from '../utils/uploadMedia';
 import { validateStrongPassword } from '../utils/passwordPolicy';
+import {
+  loadNotificationPrefs,
+  saveNotificationPrefs,
+  loadPrivacyPrefs,
+  savePrivacyPrefs,
+  loadProductWishlist,
+  saveProductWishlist,
+} from '../utils/storage';
 import UserAvatar from '../components/UserAvatar';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import {
@@ -28,13 +37,32 @@ import {
   Divider,
   UIButton,
   UIInput,
+  UISwitch,
   UISwitchRow,
   MenuListItem,
   SkeletonBox,
+  ScreenHeader,
+  FeedbackBanner,
+  StatusStateCard,
   useUITheme,
 } from '../components/ui';
 
 const ORDER_STEPS = ['Pending', 'Confirmed', 'Shipped', 'Delivered'];
+const ADDRESS_TYPES = ['Home', 'Work', 'Other'];
+
+const DEFAULT_NOTIF_PREFS = {
+  shelterCare: true,
+  pickupAlerts: true,
+  vaccineReminders: true,
+  orderTracking: true,
+  chatMessages: true,
+};
+
+const DEFAULT_PRIVACY_PREFS = {
+  showPhoneOnListings: true,
+  allowDirectMessages: true,
+  showCityPublicly: true,
+};
 
 const getOrderStepIndex = (status = '') => {
   const s = String(status).toLowerCase();
@@ -44,49 +72,63 @@ const getOrderStepIndex = (status = '') => {
   return 0;
 };
 
-export default function Profile({ user, onNavigateToSettings, onLogout, onUpdateUser }) {
+export default function Profile({
+  user,
+  initialSubView = 'main',
+  onNavigateToSettings,
+  onNavigateToMyPets,
+  onNavigateToShelteredPets,
+  onNavigateToStore,
+  onLogout,
+  onUpdateUser,
+}) {
   const { tokens, isDark, toggleColorMode } = useUITheme();
 
-  // Active subview: 'main' | 'orders' | 'addresses' | 'notifications' | 'security'
-  const [subView, setSubView] = useState('main');
+  // Active subview: 'main' | 'orders' | 'addresses' | 'wishlist' | 'notifications' | 'security' | 'support' | 'about'
+  const [subView, setSubView] = useState(initialSubView || 'main');
+
+  useEffect(() => {
+    if (initialSubView) setSubView(initialSubView);
+  }, [initialSubView]);
+
   const [refreshing, setRefreshing] = useState(false);
   const [uploadingPic, setUploadingPic] = useState(false);
-  const [uploadingCover, setUploadingCover] = useState(false);
 
   // Live dynamic stats & records
   const [loadingStats, setLoadingStats] = useState(true);
+  const [statsError, setStatsError] = useState('');
   const [petsCount, setPetsCount] = useState(0);
   const [orders, setOrders] = useState([]);
   const [staysCount, setStaysCount] = useState(0);
 
-  // Saved Addresses state
+  // Saved Addresses state (Full CRUD: view, add, edit, delete, set default)
   const [addresses, setAddresses] = useState([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
-  const [addAddrVisible, setAddAddrVisible] = useState(false);
+  const [addressesError, setAddressesError] = useState('');
+  const [addrModalVisible, setAddrModalVisible] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState(null);
   const [savingAddr, setSavingAddr] = useState(false);
   const [addrForm, setAddrForm] = useState({
     fullName: '',
     phone: '',
     streetAddress: '',
+    apartment: '',
     city: 'Lahore',
     province: 'Punjab',
+    postalCode: '',
     addressType: 'Home',
+    isDefault: false,
   });
 
-  // Notification & Privacy toggles
-  const [notifPrefs, setNotifPrefs] = useState({
-    shelterCare: true,
-    pickupAlerts: true,
-    vaccineReminders: true,
-    orderTracking: true,
-    chatMessages: true,
-  });
+  // Saved Wishlist state (Synced marketplace pets + persisted store products)
+  const [loadingWishlist, setLoadingWishlist] = useState(false);
+  const [wishlistError, setWishlistError] = useState('');
+  const [savedPets, setSavedPets] = useState([]);
+  const [savedProducts, setSavedProducts] = useState([]);
 
-  const [privacyPrefs, setPrivacyPrefs] = useState({
-    showPhoneOnListings: true,
-    allowDirectMessages: true,
-    showCityPublicly: true,
-  });
+  // Persisted Notification & Privacy preferences (AsyncStorage)
+  const [notifPrefs, setNotifPrefs] = useState(DEFAULT_NOTIF_PREFS);
+  const [privacyPrefs, setPrivacyPrefs] = useState(DEFAULT_PRIVACY_PREFS);
 
   // Change Password form state (Security subview)
   const [currentPassword, setCurrentPassword] = useState('');
@@ -97,75 +139,141 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
   const [feedback, setFeedback] = useState(null); // { type: 'success'|'error', text }
 
   const userId = user?._id || user?.id;
+
   const authHeaders = useCallback(() => {
     const headers = { 'Content-Type': 'application/json' };
-    if (userId) headers['x-requester-id'] = userId;
+    if (userId) headers['x-requester-id'] = String(userId);
     if (user?.token) headers.Authorization = `Bearer ${user.token}`;
     return headers;
   }, [userId, user?.token]);
 
-  const showBanner = (type, text) => {
+  const showBanner = useCallback((type, text) => {
     setFeedback({ type, text });
     setTimeout(() => setFeedback(null), 3500);
-  };
+  }, []);
 
-  const loadProfileData = useCallback(async (isRefresh = false) => {
-    if (!userId) return;
-    if (isRefresh) setRefreshing(true);
-    else setLoadingStats(true);
-
-    try {
-      const headers = authHeaders();
-      const [petsRes, ordersRes, staysRes] = await Promise.all([
-        fetch(`${API_URL}/api/pets/owner/${userId}`, { headers }).catch(() => null),
-        fetch(
-          `${API_URL}/api/checkout/orders/user${user?.email ? `?email=${encodeURIComponent(user.email)}` : ''}`,
-          { headers }
-        ).catch(() => null),
-        fetch(`${API_URL}/api/shelter/bookings/user/${userId}`, { headers }).catch(() => null),
+  // Hydrate saved Notification & Privacy preferences on mount / user switch
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [storedNotif, storedPrivacy] = await Promise.all([
+        loadNotificationPrefs(userId),
+        loadPrivacyPrefs(userId),
       ]);
+      if (!active) return;
+      if (storedNotif) setNotifPrefs({ ...DEFAULT_NOTIF_PREFS, ...storedNotif });
+      if (storedPrivacy) setPrivacyPrefs({ ...DEFAULT_PRIVACY_PREFS, ...storedPrivacy });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
-      if (petsRes && petsRes.ok) {
-        const petsData = await petsRes.json();
-        setPetsCount(Array.isArray(petsData) ? petsData.length : 0);
-      }
+  const loadProfileData = useCallback(
+    async (isRefresh = false) => {
+      if (!userId) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoadingStats(true);
+      setStatsError('');
 
-      if (ordersRes && ordersRes.ok) {
-        const ordersData = await ordersRes.json();
-        const list = Array.isArray(ordersData?.orders)
-          ? ordersData.orders
-          : Array.isArray(ordersData)
-          ? ordersData
-          : [];
-        setOrders(list);
-      }
+      try {
+        const headers = authHeaders();
+        const [petsRes, ordersRes, staysRes] = await Promise.all([
+          fetch(`${API_URL}/api/pets/owner/${userId}`, { headers }).catch(() => null),
+          fetch(
+            `${API_URL}/api/checkout/orders/user${user?.email ? `?email=${encodeURIComponent(user.email)}` : ''}`,
+            { headers }
+          ).catch(() => null),
+          fetch(`${API_URL}/api/shelter/user/bookings`, { headers }).catch(() => null),
+        ]);
 
-      if (staysRes && staysRes.ok) {
-        const staysData = await staysRes.json();
-        const list = Array.isArray(staysData) ? staysData : (staysData?.bookings || []);
-        setStaysCount(list.length);
+        if (!petsRes && !ordersRes && !staysRes) {
+          setStatsError('Could not refresh account statistics. Check your connection.');
+        }
+
+        if (petsRes && petsRes.ok) {
+          const petsData = await petsRes.json();
+          setPetsCount(Array.isArray(petsData) ? petsData.length : 0);
+        }
+
+        if (ordersRes && ordersRes.ok) {
+          const ordersData = await ordersRes.json();
+          const list = Array.isArray(ordersData?.orders)
+            ? ordersData.orders
+            : Array.isArray(ordersData)
+            ? ordersData
+            : [];
+          setOrders(list);
+        }
+
+        if (staysRes && staysRes.ok) {
+          const staysData = await staysRes.json();
+          const list = Array.isArray(staysData) ? staysData : staysData?.bookings || [];
+          setStaysCount(list.length);
+        }
+      } catch (err) {
+        setStatsError(err.message || 'Could not load account summary.');
+      } finally {
+        setLoadingStats(false);
+        setRefreshing(false);
       }
-    } catch (err) {
-      console.log('Mobile profile stats error:', err);
-    } finally {
-      setLoadingStats(false);
-      setRefreshing(false);
-    }
-  }, [userId, user?.email, authHeaders]);
+    },
+    [userId, user?.email, authHeaders]
+  );
 
   const loadAddresses = useCallback(async () => {
     if (!userId) return;
     setLoadingAddresses(true);
+    setAddressesError('');
     try {
       const res = await fetch(`${API_URL}/api/addresses`, { headers: authHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setAddresses(Array.isArray(data) ? data : (data?.addresses || []));
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Could not load addresses (HTTP ${res.status}).`);
       }
+      const data = await res.json();
+      setAddresses(Array.isArray(data) ? data : data?.addresses || []);
     } catch (err) {
-      console.log('Mobile addresses load error:', err);
+      setAddressesError(err.message || 'Unable to load saved addresses.');
     } finally {
       setLoadingAddresses(false);
+    }
+  }, [userId, authHeaders]);
+
+  const loadWishlistData = useCallback(async () => {
+    if (!userId) return;
+    setLoadingWishlist(true);
+    setWishlistError('');
+    try {
+      const [petWishRes, prodIds, prodRes] = await Promise.all([
+        fetch(`${API_URL}/api/wishlist/owner/${encodeURIComponent(userId)}`, { headers: authHeaders() }).catch(() => null),
+        loadProductWishlist(userId),
+        fetch(`${API_URL}/api/products?status=Published&visibility=Public`).catch(() => null),
+      ]);
+
+      if (petWishRes && petWishRes.ok) {
+        const data = await petWishRes.json();
+        setSavedPets(Array.isArray(data?.wishlist) ? data.wishlist : []);
+      }
+
+      if (prodRes && prodRes.ok && Array.isArray(prodIds) && prodIds.length > 0) {
+        const allProds = await prodRes.json();
+        const idSet = new Set(prodIds.map(String));
+        const matched = (Array.isArray(allProds) ? allProds : []).filter((p) =>
+          idSet.has(String(p._id || p.id))
+        );
+        setSavedProducts(matched);
+      } else {
+        setSavedProducts([]);
+      }
+
+      if (!petWishRes && !prodRes) {
+        setWishlistError('Unable to sync your saved wishlist right now.');
+      }
+    } catch (err) {
+      setWishlistError(err.message || 'Could not load wishlist.');
+    } finally {
+      setLoadingWishlist(false);
     }
   }, [userId, authHeaders]);
 
@@ -174,17 +282,16 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
   }, [loadProfileData]);
 
   useEffect(() => {
-    if (subView === 'addresses') {
-      loadAddresses();
-    }
-  }, [subView, loadAddresses]);
+    if (subView === 'addresses') loadAddresses();
+    if (subView === 'wishlist') loadWishlistData();
+  }, [subView, loadAddresses, loadWishlistData]);
 
   if (!user) return null;
 
   const handleEditPic = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permission Denied', 'Camera roll permission is needed to update your profile photo.');
+      Alert.alert('Permission Denied', 'Photo library permission is needed to update your profile photo.');
       return;
     }
 
@@ -199,9 +306,11 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
       try {
         setUploadingPic(true);
         const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/profiles');
-        await onUpdateUser({ ...user, profilePic: uploadedUrl });
-        showBanner('success', 'Profile photo updated.');
-      } catch (err) {
+        const res = await onUpdateUser({ ...user, profilePic: uploadedUrl });
+        if (res?.ok !== false) {
+          showBanner('success', 'Profile photo updated.');
+        }
+      } catch {
         showBanner('error', 'Failed to upload profile photo.');
       } finally {
         setUploadingPic(false);
@@ -209,63 +318,80 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     }
   };
 
-  const handleEditCover = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission Denied', 'Camera roll permission is needed to update your cover photo.');
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [16, 9],
-      quality: 0.8,
+  const openAddAddressModal = () => {
+    setEditingAddressId(null);
+    setAddrForm({
+      fullName: user.name || '',
+      phone: user.phone || '',
+      streetAddress: '',
+      apartment: '',
+      city: user.city || 'Lahore',
+      province: user.province || 'Punjab',
+      postalCode: '',
+      addressType: 'Home',
+      isDefault: addresses.length === 0,
     });
+    setAddrModalVisible(true);
+  };
 
-    if (!result.canceled && onUpdateUser) {
-      try {
-        setUploadingCover(true);
-        const uploadedUrl = await uploadUriToCloudinary(result.assets[0].uri, 'petlink/covers');
-        await onUpdateUser({ ...user, coverPhoto: uploadedUrl });
-        showBanner('success', 'Cover photo updated.');
-      } catch (err) {
-        showBanner('error', 'Failed to upload cover photo.');
-      } finally {
-        setUploadingCover(false);
-      }
-    }
+  const openEditAddressModal = (addr) => {
+    setEditingAddressId(addr.id || addr._id);
+    setAddrForm({
+      fullName: addr.fullName || '',
+      phone: addr.phone || '',
+      streetAddress: addr.streetAddress || '',
+      apartment: addr.apartment || '',
+      city: addr.city || 'Lahore',
+      province: addr.province || 'Punjab',
+      postalCode: addr.postalCode || '',
+      addressType: ADDRESS_TYPES.includes(addr.addressType) ? addr.addressType : 'Home',
+      isDefault: Boolean(addr.isDefault),
+    });
+    setAddrModalVisible(true);
   };
 
   const handleSaveAddress = async () => {
-    if (!addrForm.fullName.trim() || !addrForm.phone.trim() || !addrForm.streetAddress.trim() || !addrForm.city.trim()) {
-      showBanner('error', 'Please complete Name, Phone, Street Address, and City.');
+    if (
+      !addrForm.fullName.trim() ||
+      !addrForm.phone.trim() ||
+      !addrForm.streetAddress.trim() ||
+      !addrForm.city.trim()
+    ) {
+      showBanner('error', 'Please complete Recipient Name, Phone, Street Address, and City.');
+      return;
+    }
+    if (addrForm.phone.replace(/\D/g, '').length < 7) {
+      showBanner('error', 'Please enter a valid contact phone number.');
       return;
     }
 
     setSavingAddr(true);
     try {
-      const res = await fetch(`${API_URL}/api/addresses`, {
-        method: 'POST',
+      const isEdit = Boolean(editingAddressId);
+      const url = isEdit
+        ? `${API_URL}/api/addresses/${encodeURIComponent(editingAddressId)}`
+        : `${API_URL}/api/addresses`;
+      const res = await fetch(url, {
+        method: isEdit ? 'PUT' : 'POST',
         headers: authHeaders(),
         body: JSON.stringify({
-          ...addrForm,
+          fullName: addrForm.fullName.trim(),
+          phone: addrForm.phone.trim(),
+          streetAddress: addrForm.streetAddress.trim(),
+          apartment: addrForm.apartment.trim(),
+          city: addrForm.city.trim(),
+          province: addrForm.province.trim(),
+          postalCode: addrForm.postalCode.trim(),
           country: 'Pakistan',
-          isDefault: addresses.length === 0,
+          addressType: addrForm.addressType,
+          isDefault: Boolean(addrForm.isDefault),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Unable to save address.');
-      setAddAddrVisible(false);
-      setAddrForm({
-        fullName: user.name || '',
-        phone: user.phone || '',
-        streetAddress: '',
-        city: user.city || 'Lahore',
-        province: user.province || 'Punjab',
-        addressType: 'Home',
-      });
-      showBanner('success', 'Address saved.');
+      setAddrModalVisible(false);
+      setEditingAddressId(null);
+      showBanner('success', isEdit ? 'Address updated.' : 'Address saved.');
       loadAddresses();
     } catch (err) {
       showBanner('error', err.message || 'Failed to save address.');
@@ -274,34 +400,99 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     }
   };
 
-  const handleDeleteAddress = async (addrId) => {
-    try {
-      const res = await fetch(`${API_URL}/api/addresses/${addrId}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (res.ok) {
-        setAddresses((prev) => prev.filter((a) => (a.id || a._id) !== addrId));
-        showBanner('success', 'Address removed.');
-      }
-    } catch (err) {
-      showBanner('error', 'Failed to remove address.');
-    }
+  const confirmDeleteAddress = (addr) => {
+    const addrId = addr.id || addr._id;
+    Alert.alert(
+      'Delete Address',
+      `Remove "${addr.streetAddress}, ${addr.city}" from your saved addresses?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await fetch(`${API_URL}/api/addresses/${encodeURIComponent(addrId)}`, {
+                method: 'DELETE',
+                headers: authHeaders(),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) throw new Error(data.message || 'Unable to delete address.');
+              showBanner('success', 'Address removed.');
+              loadAddresses();
+            } catch (err) {
+              showBanner('error', err.message || 'Failed to remove address.');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleSetDefaultAddress = async (addrId) => {
     try {
-      const res = await fetch(`${API_URL}/api/addresses/${addrId}/default`, {
+      const res = await fetch(`${API_URL}/api/addresses/${encodeURIComponent(addrId)}/default`, {
         method: 'PUT',
         headers: authHeaders(),
       });
-      if (res.ok) {
-        showBanner('success', 'Default address updated.');
-        loadAddresses();
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Unable to update default address.');
+      showBanner('success', 'Default address updated.');
+      loadAddresses();
     } catch (err) {
-      showBanner('error', 'Unable to update default address.');
+      showBanner('error', err.message || 'Unable to update default address.');
     }
+  };
+
+  const handleToggleNotifPref = async (key, nextVal) => {
+    const prev = notifPrefs;
+    const updated = { ...prev, [key]: nextVal };
+    setNotifPrefs(updated);
+    const saved = await saveNotificationPrefs(userId, updated);
+    if (saved.ok) {
+      showBanner('success', 'Notification preference saved.');
+    } else {
+      setNotifPrefs(prev);
+      showBanner('error', saved.error || 'Could not persist preference.');
+    }
+  };
+
+  const handleTogglePrivacyPref = async (key, nextVal) => {
+    const prev = privacyPrefs;
+    const updated = { ...prev, [key]: nextVal };
+    setPrivacyPrefs(updated);
+    const saved = await savePrivacyPrefs(userId, updated);
+    if (saved.ok) {
+      showBanner('success', 'Privacy preference saved.');
+    } else {
+      setPrivacyPrefs(prev);
+      showBanner('error', saved.error || 'Could not persist privacy preference.');
+    }
+  };
+
+  const handleRemoveSavedPet = async (petId) => {
+    try {
+      const res = await fetch(`${API_URL}/api/wishlist/remove`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ userId, petId }),
+      });
+      if (!res.ok) throw new Error('Could not remove pet from wishlist.');
+      setSavedPets((prev) => prev.filter((p) => String(p._id || p.id) !== String(petId)));
+      showBanner('success', 'Removed pet from saved wishlist.');
+    } catch (err) {
+      showBanner('error', err.message || 'Failed to update wishlist.');
+    }
+  };
+
+  const handleRemoveSavedProduct = async (productId) => {
+    const next = savedProducts.filter((p) => String(p._id || p.id) !== String(productId));
+    setSavedProducts(next);
+    await saveProductWishlist(
+      userId,
+      next.map((p) => String(p._id || p.id))
+    );
+    showBanner('success', 'Removed product from wishlist.');
   };
 
   const handleChangePassword = async () => {
@@ -343,69 +534,30 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     }
   };
 
-  const renderFeedbackBanner = () => {
-    if (!feedback) return null;
-    const isErr = feedback.type === 'error';
-    return (
-      <Box
-        px="md"
-        py="sm"
-        rounded="md"
-        style={{
-          marginHorizontal: 16,
-          marginTop: 12,
-          backgroundColor: isErr ? tokens.dangerSoft : tokens.successSoft,
-          borderWidth: 1,
-          borderColor: isErr ? tokens.dangerBorder : tokens.successBorder,
-        }}
-      >
-        <HStack space="sm" align="center">
-          <Feather name={isErr ? 'alert-circle' : 'check-circle'} size={15} color={isErr ? tokens.danger : tokens.success} />
-          <UIText size="sm" semibold tone={isErr ? 'danger' : 'success'} style={{ flex: 1 }}>
-            {feedback.text}
-          </UIText>
-        </HStack>
-      </Box>
-    );
+  const confirmLogout = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of PetLink?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: onLogout },
+    ]);
   };
 
-  const renderSubHeader = (title, subtitle, rightAction = null) => (
-    <Box
-      px="lg"
-      py="md"
-      bg="surface"
-      style={{
-        borderBottomWidth: 1,
-        borderBottomColor: tokens.border,
-      }}
-    >
-      <HStack space="md" align="center" justify="space-between">
-        <HStack space="md" align="center" style={{ flex: 1 }}>
-          <TouchableOpacity
-            onPress={() => {
-              setFeedback(null);
-              setSubView('main');
-            }}
-            style={[styles.backBtn, { backgroundColor: tokens.surfaceSubtle }]}
-          >
-            <Feather name="arrow-left" size={18} color={tokens.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Heading size="md">{title}</Heading>
-            <UIText size="xs" tone="muted">{subtitle}</UIText>
-          </View>
-        </HStack>
-        {rightAction}
-      </HStack>
-    </Box>
-  );
+  const goBackMain = () => {
+    setFeedback(null);
+    setSubView('main');
+  };
 
-  // ================= SUBVIEW 1: MY ORDERS (LIVE TRACKING) =================
+  // ================= SUBVIEW 1: MY ORDERS =================
   if (subView === 'orders') {
     return (
       <Box flex={1} bg="bg">
-        {renderSubHeader('My Orders', `${orders.length} order${orders.length === 1 ? '' : 's'} tracked live`)}
-        {renderFeedbackBanner()}
+        <ScreenHeader
+          title="My Orders"
+          subtitle={`${orders.length} order${orders.length === 1 ? '' : 's'} tracked live`}
+          onBack={goBackMain}
+        />
+        {feedback ? (
+          <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+        ) : null}
         <ScrollView
           contentContainerStyle={styles.subScroll}
           showsVerticalScrollIndicator={false}
@@ -426,33 +578,43 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
               ))}
             </VStack>
           ) : orders.length === 0 ? (
-            <Card p="2xl" variant="outline">
-              <VStack space="sm" align="center">
-                <Box p="md" rounded="full" bg={tokens.primarySoft}>
-                  <Feather name="shopping-bag" size={26} color={tokens.primary} />
-                </Box>
-                <Heading size="md" center>No Orders Yet</Heading>
-                <UIText size="sm" tone="muted" center>
-                  Store orders placed with Safepay Pakistan or Cash on Delivery will appear here with live tracking.
-                </UIText>
-              </VStack>
-            </Card>
+            <StatusStateCard
+              icon="shopping-bag"
+              tone="primary"
+              title="No Orders Yet"
+              description="Store orders placed with Safepay Pakistan or Cash on Delivery will appear here with live tracking."
+              actionLabel={onNavigateToStore ? 'Browse Pet Store' : undefined}
+              onAction={onNavigateToStore ? () => onNavigateToStore('products') : undefined}
+            />
           ) : (
             <VStack space="md">
               {orders.map((ord, idx) => {
                 const status = ord.orderStatus || ord.status || 'Pending';
                 const stepIdx = getOrderStepIndex(status);
-                const total = Number(ord.totalAmount || ord.total || 0);
+                const total = Number(ord.amount || ord.totalAmount || ord.total || 0);
                 const payMethod = String(ord.paymentMethod || 'COD').toUpperCase();
-                const itemsArr = Array.isArray(ord.items) ? ord.items : [];
+                let itemsArr = [];
+                if (Array.isArray(ord.items)) itemsArr = ord.items;
+                else if (typeof ord.items === 'string') {
+                  try {
+                    itemsArr = JSON.parse(ord.items) || [];
+                  } catch {
+                    itemsArr = [];
+                  }
+                }
+                const orderCode = ord.orderReference || ord.referenceId || ord.id || ord._id || String(idx + 1);
+                const itemNames = itemsArr.map((it) => `${it.name || 'Item'} ×${it.quantity || 1}`).join(', ');
                 return (
                   <Card key={ord.id || ord._id || idx} p="lg">
                     <VStack space="md">
                       <HStack justify="space-between" align="center">
-                        <View>
-                          <Heading size="sm">Order #{String(ord.id || ord._id || idx).slice(-6).toUpperCase()}</Heading>
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Heading size="sm" numberOfLines={1}>
+                            Order #{String(orderCode).slice(-8).toUpperCase()}
+                          </Heading>
                           <UIText size="xs" tone="muted">
-                            {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : 'Recent'} • {itemsArr.length || 1} item{itemsArr.length === 1 ? '' : 's'}
+                            {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : 'Recent'} •{' '}
+                            {itemsArr.length || 1} item{itemsArr.length === 1 ? '' : 's'}
                           </UIText>
                         </View>
                         <Badge
@@ -460,6 +622,12 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                           action={stepIdx === 3 ? 'success' : stepIdx >= 1 ? 'info' : 'warning'}
                         />
                       </HStack>
+
+                      {itemNames ? (
+                        <UIText size="xs" tone="secondary" numberOfLines={2}>
+                          {itemNames}
+                        </UIText>
+                      ) : null}
 
                       {/* 4-Step Delivery Progress */}
                       <VStack space="xs">
@@ -513,49 +681,45 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     );
   }
 
-  // ================= SUBVIEW 2: SAVED ADDRESSES =================
+  // ================= SUBVIEW 2: SAVED ADDRESSES (FULL CRUD) =================
   if (subView === 'addresses') {
     return (
       <Box flex={1} bg="bg">
-        {renderSubHeader(
-          'Saved Addresses',
-          'Delivery & shelter home pickup addresses',
-          <UIButton
-            title="Add"
-            size="sm"
-            leftIcon="plus"
-            onPress={() => {
-              setAddrForm({
-                fullName: user.name || '',
-                phone: user.phone || '',
-                streetAddress: '',
-                city: user.city || 'Lahore',
-                province: user.province || 'Punjab',
-                addressType: 'Home',
-              });
-              setAddAddrVisible(true);
-            }}
-          />
-        )}
-        {renderFeedbackBanner()}
+        <ScreenHeader
+          title="Saved Addresses"
+          subtitle="Delivery & shelter home pickup addresses"
+          onBack={goBackMain}
+          rightElement={<UIButton title="Add" size="sm" leftIcon="plus" onPress={openAddAddressModal} />}
+        />
+        {feedback ? (
+          <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+        ) : null}
         <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
           {loadingAddresses ? (
             <VStack space="md">
               <Card p="lg"><SkeletonBox height={52} /></Card>
               <Card p="lg"><SkeletonBox height={52} /></Card>
             </VStack>
+          ) : addressesError ? (
+            <StatusStateCard
+              icon="wifi-off"
+              tone="danger"
+              title="Could Not Load Addresses"
+              description={addressesError}
+              actionLabel="Retry"
+              actionIcon="refresh-cw"
+              onAction={loadAddresses}
+            />
           ) : addresses.length === 0 ? (
-            <Card p="2xl" variant="outline">
-              <VStack space="sm" align="center">
-                <Box p="md" rounded="full" bg={tokens.primarySoft}>
-                  <Feather name="map-pin" size={24} color={tokens.primary} />
-                </Box>
-                <Heading size="md" center>No Saved Addresses</Heading>
-                <UIText size="sm" tone="muted" center>
-                  Add your home or work address for faster checkout and shelter pet pickup.
-                </UIText>
-              </VStack>
-            </Card>
+            <StatusStateCard
+              icon="map-pin"
+              tone="primary"
+              title="No Saved Addresses"
+              description="Add your home or work address for faster checkout and shelter pet pickup."
+              actionLabel="Add Address"
+              actionIcon="plus"
+              onAction={openAddAddressModal}
+            />
           ) : (
             <VStack space="md">
               {addresses.map((addr) => {
@@ -566,23 +730,34 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                       <HStack justify="space-between" align="center">
                         <HStack space="xs" align="center">
                           <Badge label={addr.addressType || 'Home'} action="info" icon="map-pin" />
-                          {addr.isDefault && <Badge label="Default" action="success" />}
+                          {addr.isDefault ? <Badge label="Default" action="success" /> : null}
                         </HStack>
-                        <HStack space="sm">
-                          {!addr.isDefault && (
+                        <HStack space="md" align="center">
+                          {!addr.isDefault ? (
                             <TouchableOpacity onPress={() => handleSetDefaultAddress(aid)}>
                               <UIText size="xs" bold tone="primary">Set Default</UIText>
                             </TouchableOpacity>
-                          )}
-                          <TouchableOpacity onPress={() => handleDeleteAddress(aid)}>
+                          ) : null}
+                          <TouchableOpacity
+                            onPress={() => openEditAddressModal(addr)}
+                            accessibilityLabel="Edit address"
+                          >
+                            <Feather name="edit-2" size={15} color={tokens.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => confirmDeleteAddress(addr)}
+                            accessibilityLabel="Delete address"
+                          >
                             <Feather name="trash-2" size={16} color={tokens.danger} />
                           </TouchableOpacity>
                         </HStack>
                       </HStack>
                       <Heading size="sm">{addr.fullName}</Heading>
                       <UIText size="sm" tone="secondary">
-                        {addr.streetAddress}{addr.apartment ? `, ${addr.apartment}` : ''}, {addr.city}
+                        {addr.streetAddress}
+                        {addr.apartment ? `, ${addr.apartment}` : ''}, {addr.city}
                         {addr.province ? `, ${addr.province}` : ''}
+                        {addr.postalCode ? ` (${addr.postalCode})` : ''}
                       </UIText>
                       <UIText size="xs" tone="muted">{addr.phone}</UIText>
                     </VStack>
@@ -593,62 +768,116 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
           )}
         </ScrollView>
 
-        {/* Add Address Modal */}
-        <Modal visible={addAddrVisible} transparent animationType="slide" onRequestClose={() => setAddAddrVisible(false)}>
+        {/* Add / Edit Address Modal */}
+        <Modal visible={addrModalVisible} transparent animationType="slide" onRequestClose={() => setAddrModalVisible(false)}>
           <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
-            <Card p="xl" style={{ width: '100%', maxWidth: 440 }}>
-              <VStack space="md">
-                <HStack justify="space-between" align="center">
-                  <Heading size="md">Add New Address</Heading>
-                  <TouchableOpacity onPress={() => setAddAddrVisible(false)}>
-                    <Feather name="x" size={20} color={tokens.textMuted} />
-                  </TouchableOpacity>
-                </HStack>
+            <Card p="xl" style={{ width: '100%', maxWidth: 440, maxHeight: '88%' }}>
+              <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+                <Heading size="md">{editingAddressId ? 'Edit Address' : 'Add New Address'}</Heading>
+                <TouchableOpacity onPress={() => setAddrModalVisible(false)}>
+                  <Feather name="x" size={20} color={tokens.textMuted} />
+                </TouchableOpacity>
+              </HStack>
 
-                <UIInput
-                  label="Recipient Name"
-                  icon="user"
-                  value={addrForm.fullName}
-                  onChangeText={(v) => setAddrForm((p) => ({ ...p, fullName: v }))}
-                  placeholder="Full name"
-                />
-                <UIInput
-                  label="Phone Number"
-                  icon="phone"
-                  keyboardType="phone-pad"
-                  value={addrForm.phone}
-                  onChangeText={(v) => setAddrForm((p) => ({ ...p, phone: v }))}
-                  placeholder="03xxxxxxxxx"
-                />
-                <UIInput
-                  label="Street Address"
-                  icon="map-pin"
-                  value={addrForm.streetAddress}
-                  onChangeText={(v) => setAddrForm((p) => ({ ...p, streetAddress: v }))}
-                  placeholder="House #, Street, Sector / Block"
-                />
-                <HStack space="sm">
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <VStack space="sm">
                   <UIInput
-                    label="City"
-                    value={addrForm.city}
-                    onChangeText={(v) => setAddrForm((p) => ({ ...p, city: v }))}
-                    placeholder="Lahore"
-                    style={{ flex: 1 }}
+                    label="Recipient Name"
+                    icon="user"
+                    value={addrForm.fullName}
+                    onChangeText={(v) => setAddrForm((p) => ({ ...p, fullName: v }))}
+                    placeholder="Full name"
                   />
                   <UIInput
-                    label="Province"
-                    value={addrForm.province}
-                    onChangeText={(v) => setAddrForm((p) => ({ ...p, province: v }))}
-                    placeholder="Punjab"
-                    style={{ flex: 1 }}
+                    label="Phone Number"
+                    icon="phone"
+                    keyboardType="phone-pad"
+                    value={addrForm.phone}
+                    onChangeText={(v) => setAddrForm((p) => ({ ...p, phone: v }))}
+                    placeholder="03xxxxxxxxx"
                   />
-                </HStack>
+                  <UIInput
+                    label="Street Address"
+                    icon="map-pin"
+                    value={addrForm.streetAddress}
+                    onChangeText={(v) => setAddrForm((p) => ({ ...p, streetAddress: v }))}
+                    placeholder="House #, Street, Sector / Block"
+                  />
+                  <UIInput
+                    label="Apartment / Floor (Optional)"
+                    value={addrForm.apartment}
+                    onChangeText={(v) => setAddrForm((p) => ({ ...p, apartment: v }))}
+                    placeholder="Flat, Suite, Floor"
+                  />
+                  <HStack space="sm">
+                    <View style={{ flex: 1 }}>
+                      <UIInput
+                        label="City"
+                        value={addrForm.city}
+                        onChangeText={(v) => setAddrForm((p) => ({ ...p, city: v }))}
+                        placeholder="Lahore"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <UIInput
+                        label="Province"
+                        value={addrForm.province}
+                        onChangeText={(v) => setAddrForm((p) => ({ ...p, province: v }))}
+                        placeholder="Punjab"
+                      />
+                    </View>
+                  </HStack>
 
-                <HStack space="sm" justify="flex-end" style={{ marginTop: 4 }}>
-                  <UIButton title="Cancel" action="secondary" onPress={() => setAddAddrVisible(false)} />
-                  <UIButton title="Save Address" loading={savingAddr} onPress={handleSaveAddress} />
-                </HStack>
-              </VStack>
+                  <UIInput
+                    label="Postal Code (Optional)"
+                    keyboardType="number-pad"
+                    value={addrForm.postalCode}
+                    onChangeText={(v) => setAddrForm((p) => ({ ...p, postalCode: v }))}
+                    placeholder="e.g. 54000"
+                  />
+
+                  <VStack space="xs">
+                    <UIText size="xs" bold tone="secondary">Address Label</UIText>
+                    <HStack space="xs">
+                      {ADDRESS_TYPES.map((type) => {
+                        const active = addrForm.addressType === type;
+                        return (
+                          <TouchableOpacity
+                            key={type}
+                            style={[
+                              styles.typePill,
+                              {
+                                backgroundColor: active ? tokens.primary : tokens.surfaceSubtle,
+                                borderColor: active ? tokens.primary : tokens.border,
+                              },
+                            ]}
+                            onPress={() => setAddrForm((p) => ({ ...p, addressType: type }))}
+                          >
+                            <UIText size="xs" bold tone={active ? 'inverse' : 'secondary'}>{type}</UIText>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </HStack>
+                  </VStack>
+
+                  <HStack justify="space-between" align="center" style={{ paddingVertical: 6 }}>
+                    <UIText size="xs" semibold tone="secondary">Set as Default Address</UIText>
+                    <UISwitch
+                      value={addrForm.isDefault}
+                      onValueChange={(v) => setAddrForm((p) => ({ ...p, isDefault: v }))}
+                    />
+                  </HStack>
+
+                  <HStack space="sm" justify="flex-end" style={{ marginTop: 6 }}>
+                    <UIButton title="Cancel" action="secondary" onPress={() => setAddrModalVisible(false)} />
+                    <UIButton
+                      title={editingAddressId ? 'Update Address' : 'Save Address'}
+                      loading={savingAddr}
+                      onPress={handleSaveAddress}
+                    />
+                  </HStack>
+                </VStack>
+              </ScrollView>
             </Card>
           </View>
         </Modal>
@@ -656,12 +885,114 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     );
   }
 
-  // ================= SUBVIEW 3: NOTIFICATION PREFERENCES =================
+  // ================= SUBVIEW 3: SAVED WISHLIST (PETS + PRODUCTS) =================
+  if (subView === 'wishlist') {
+    return (
+      <Box flex={1} bg="bg">
+        <ScreenHeader
+          title="Saved Wishlist"
+          subtitle={`${savedPets.length} pet${savedPets.length === 1 ? '' : 's'} • ${savedProducts.length} product${savedProducts.length === 1 ? '' : 's'}`}
+          onBack={goBackMain}
+        />
+        {feedback ? (
+          <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+        ) : null}
+        <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
+          {loadingWishlist ? (
+            <VStack space="md">
+              <Card p="lg"><SkeletonBox height={54} /></Card>
+              <Card p="lg"><SkeletonBox height={54} /></Card>
+            </VStack>
+          ) : wishlistError && savedPets.length === 0 && savedProducts.length === 0 ? (
+            <StatusStateCard
+              icon="wifi-off"
+              tone="danger"
+              title="Wishlist Unavailable"
+              description={wishlistError}
+              actionLabel="Retry"
+              onAction={loadWishlistData}
+            />
+          ) : savedPets.length === 0 && savedProducts.length === 0 ? (
+            <StatusStateCard
+              icon="heart"
+              tone="primary"
+              title="No Saved Items Yet"
+              description="Tap the heart icon on Marketplace companions or Pet Store products to save them here."
+              actionLabel={onNavigateToStore ? 'Explore Store & Marketplace' : undefined}
+              onAction={onNavigateToStore ? () => onNavigateToStore('pets') : undefined}
+            />
+          ) : (
+            <VStack space="lg">
+              {savedPets.length > 0 && (
+                <VStack space="sm">
+                  <Heading size="sm">Saved Marketplace Companions ({savedPets.length})</Heading>
+                  {savedPets.map((pet) => {
+                    const pid = pet._id || pet.id;
+                    return (
+                      <Card key={pid} p="md">
+                        <HStack space="md" align="center" justify="space-between">
+                          <View style={{ flex: 1 }}>
+                            <Heading size="xs">{pet.name}</Heading>
+                            <UIText size="xs" tone="muted">
+                              {pet.breed || pet.species}{pet.city ? ` • ${pet.city}` : ''}
+                            </UIText>
+                            <Badge
+                              label={pet.activeStatus === 'FOR_ADOPTION' ? 'Adoption' : 'For Sale'}
+                              action={pet.activeStatus === 'FOR_ADOPTION' ? 'success' : 'info'}
+                              style={{ marginTop: 4 }}
+                            />
+                          </View>
+                          <TouchableOpacity onPress={() => handleRemoveSavedPet(pid)} style={{ padding: 6 }}>
+                            <Feather name="trash-2" size={16} color={tokens.danger} />
+                          </TouchableOpacity>
+                        </HStack>
+                      </Card>
+                    );
+                  })}
+                </VStack>
+              )}
+
+              {savedProducts.length > 0 && (
+                <VStack space="sm">
+                  <Heading size="sm">Saved Store Products ({savedProducts.length})</Heading>
+                  {savedProducts.map((prod) => {
+                    const pid = prod._id || prod.id;
+                    const price = Number(prod.salePrice || prod.regularPrice || prod.price || 0);
+                    return (
+                      <Card key={pid} p="md">
+                        <HStack space="md" align="center" justify="space-between">
+                          <View style={{ flex: 1 }}>
+                            <Heading size="xs" numberOfLines={1}>{prod.name}</Heading>
+                            <UIText size="xs" bold tone="primary">PKR {price.toLocaleString()}</UIText>
+                          </View>
+                          <TouchableOpacity onPress={() => handleRemoveSavedProduct(pid)} style={{ padding: 6 }}>
+                            <Feather name="trash-2" size={16} color={tokens.danger} />
+                          </TouchableOpacity>
+                        </HStack>
+                      </Card>
+                    );
+                  })}
+                </VStack>
+              )}
+            </VStack>
+          )}
+        </ScrollView>
+      </Box>
+    );
+  }
+
+  // ================= SUBVIEW 4: NOTIFICATION PREFERENCES (PERSISTED) =================
   if (subView === 'notifications') {
     return (
       <Box flex={1} bg="bg">
-        {renderSubHeader('Notification Preferences', 'Choose which alerts PetLink sends you')}
-        {renderFeedbackBanner()}
+        <ScreenHeader
+          title="Notification Preferences"
+          subtitle="Saved automatically on this device"
+          onBack={goBackMain}
+        />
+        {feedback ? (
+          <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+        ) : null}
         <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
           <Card p="lg">
             <VStack space="xs">
@@ -670,10 +1001,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                 title="Shelter Care & Meal Logs"
                 description="Instant updates when your shelter logs meals, walks, or photos."
                 value={notifPrefs.shelterCare}
-                onValueChange={(v) => {
-                  setNotifPrefs((p) => ({ ...p, shelterCare: v }));
-                  showBanner('success', 'Notification preference saved.');
-                }}
+                onValueChange={(v) => handleToggleNotifPref('shelterCare', v)}
               />
               <Divider />
               <UISwitchRow
@@ -683,10 +1011,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                 title="Road Pickup Checkpoints"
                 description="Driver dispatch, on-the-road ETA, and arrival alerts."
                 value={notifPrefs.pickupAlerts}
-                onValueChange={(v) => {
-                  setNotifPrefs((p) => ({ ...p, pickupAlerts: v }));
-                  showBanner('success', 'Notification preference saved.');
-                }}
+                onValueChange={(v) => handleToggleNotifPref('pickupAlerts', v)}
               />
               <Divider />
               <UISwitchRow
@@ -696,10 +1021,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                 title="Vaccination Reminders"
                 description="Upcoming booster and wellness checkup notifications."
                 value={notifPrefs.vaccineReminders}
-                onValueChange={(v) => {
-                  setNotifPrefs((p) => ({ ...p, vaccineReminders: v }));
-                  showBanner('success', 'Notification preference saved.');
-                }}
+                onValueChange={(v) => handleToggleNotifPref('vaccineReminders', v)}
               />
               <Divider />
               <UISwitchRow
@@ -709,10 +1031,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                 title="Store Order Tracking"
                 description="Order confirmation, shipping, and delivery updates."
                 value={notifPrefs.orderTracking}
-                onValueChange={(v) => {
-                  setNotifPrefs((p) => ({ ...p, orderTracking: v }));
-                  showBanner('success', 'Notification preference saved.');
-                }}
+                onValueChange={(v) => handleToggleNotifPref('orderTracking', v)}
               />
               <Divider />
               <UISwitchRow
@@ -720,10 +1039,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                 title="Marketplace Direct Messages"
                 description="Alerts when pet owners reply to your adoption or sale chats."
                 value={notifPrefs.chatMessages}
-                onValueChange={(v) => {
-                  setNotifPrefs((p) => ({ ...p, chatMessages: v }));
-                  showBanner('success', 'Notification preference saved.');
-                }}
+                onValueChange={(v) => handleToggleNotifPref('chatMessages', v)}
               />
             </VStack>
           </Card>
@@ -732,12 +1048,18 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
     );
   }
 
-  // ================= SUBVIEW 4: PRIVACY & SECURITY =================
+  // ================= SUBVIEW 5: PRIVACY & SECURITY (PERSISTED + DB PASSWORD) =================
   if (subView === 'security') {
     return (
       <Box flex={1} bg="bg">
-        {renderSubHeader('Privacy & Security', 'Strong password management & visibility')}
-        {renderFeedbackBanner()}
+        <ScreenHeader
+          title="Privacy & Security"
+          subtitle="Strong password management & visibility"
+          onBack={goBackMain}
+        />
+        {feedback ? (
+          <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+        ) : null}
         <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
           <VStack space="lg">
             <Card p="lg">
@@ -746,7 +1068,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                   <Box p="sm" rounded="md" bg={tokens.purpleSoft}>
                     <Feather name="lock" size={16} color={tokens.purple} />
                   </Box>
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Heading size="sm">Change Password</Heading>
                     <UIText size="xs" tone="muted">Requires 8+ chars with A-Z, a-z, 0-9 &amp; special character</UIText>
                   </View>
@@ -808,7 +1130,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                   title="Show Phone on Listings"
                   description="Allow verified adopters to see your phone number."
                   value={privacyPrefs.showPhoneOnListings}
-                  onValueChange={(v) => setPrivacyPrefs((p) => ({ ...p, showPhoneOnListings: v }))}
+                  onValueChange={(v) => handleTogglePrivacyPref('showPhoneOnListings', v)}
                 />
                 <Divider />
                 <UISwitchRow
@@ -816,7 +1138,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                   title="Allow Direct Messages"
                   description="Receive pet inquiries inside PetLink Chat."
                   value={privacyPrefs.allowDirectMessages}
-                  onValueChange={(v) => setPrivacyPrefs((p) => ({ ...p, allowDirectMessages: v }))}
+                  onValueChange={(v) => handleTogglePrivacyPref('allowDirectMessages', v)}
                 />
                 <Divider />
                 <UISwitchRow
@@ -824,8 +1146,124 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
                   title="Display City Publicly"
                   description="Match you with nearby clinics and shelters."
                   value={privacyPrefs.showCityPublicly}
-                  onValueChange={(v) => setPrivacyPrefs((p) => ({ ...p, showCityPublicly: v }))}
+                  onValueChange={(v) => handleTogglePrivacyPref('showCityPublicly', v)}
                 />
+              </VStack>
+            </Card>
+          </VStack>
+        </ScrollView>
+      </Box>
+    );
+  }
+
+  // ================= SUBVIEW 6: HELP & SUPPORT =================
+  if (subView === 'support') {
+    const faqs = [
+      {
+        q: 'How do I track a Store order?',
+        a: 'Open Profile → My Orders to see live status updates (Pending, Confirmed, Shipped, Delivered) for both Cash on Delivery and Safepay orders.',
+      },
+      {
+        q: 'How does Shelter Boarding lock my pet status?',
+        a: 'When you book a verified shelter, your pet is protected under In Shelter status so it cannot be double-booked. Cancelling before check-in restores Active status automatically.',
+      },
+      {
+        q: 'Is my Safepay card payment secure?',
+        a: 'Yes. Card entry and bank 3D Secure / OTP verification run directly inside Safepay Pakistan’s encrypted checkout and are verified server-side before confirming your order.',
+      },
+    ];
+    return (
+      <Box flex={1} bg="bg">
+        <ScreenHeader
+          title="Help & Support"
+          subtitle="FAQs & direct PetLink support"
+          onBack={goBackMain}
+        />
+        <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
+          <VStack space="md">
+            <Card p="lg">
+              <VStack space="sm">
+                <Heading size="md">Need Assistance?</Heading>
+                <UIText size="sm" tone="secondary">
+                  Reach our team for order tracking, shelter stay issues, or account recovery help.
+                </UIText>
+                <UIButton
+                  title="Email PetLink Support"
+                  leftIcon="mail"
+                  onPress={() =>
+                    Linking.openURL('mailto:support@petlink.pk?subject=PetLink%20Mobile%20Support').catch(() =>
+                      Alert.alert('Support Email', 'Please write to support@petlink.pk from your email app.')
+                    )
+                  }
+                  fullWidth
+                />
+                <UIButton
+                  title="Open PetLink Web Portal"
+                  action="outline"
+                  leftIcon="globe"
+                  onPress={() => Linking.openURL('https://pet-link-ashen.vercel.app').catch(() => {})}
+                  fullWidth
+                />
+              </VStack>
+            </Card>
+
+            <VStack space="sm">
+              <Heading size="sm">Frequently Asked Questions</Heading>
+              {faqs.map((item) => (
+                <Card key={item.q} p="md">
+                  <VStack space="xs">
+                    <Heading size="xs">{item.q}</Heading>
+                    <UIText size="xs" tone="secondary" style={{ lineHeight: 18 }}>
+                      {item.a}
+                    </UIText>
+                  </VStack>
+                </Card>
+              ))}
+            </VStack>
+          </VStack>
+        </ScrollView>
+      </Box>
+    );
+  }
+
+  // ================= SUBVIEW 7: ABOUT PETLINK =================
+  if (subView === 'about') {
+    return (
+      <Box flex={1} bg="bg">
+        <ScreenHeader
+          title="About PetLink"
+          subtitle="Version & platform information"
+          onBack={goBackMain}
+        />
+        <ScrollView contentContainerStyle={styles.subScroll} showsVerticalScrollIndicator={false}>
+          <VStack space="md">
+            <Card p="xl">
+              <VStack space="sm" align="center">
+                <Image source={require('../../assets/logo/logo.jpeg')} style={styles.aboutLogo} />
+                <Heading size="xl">PetLink</Heading>
+                <Badge label="Version 1.0.0" action="info" />
+                <UIText size="sm" tone="secondary" center style={{ lineHeight: 20, marginTop: 4 }}>
+                  PetLink connects pet parents across Pakistan with verified boarding shelters, nearby veterinary clinics, pet care essentials, health vault records, and responsible adoption.
+                </UIText>
+              </VStack>
+            </Card>
+
+            <Card p="lg">
+              <VStack space="sm">
+                <HStack justify="space-between">
+                  <UIText size="xs" tone="muted">Platform Edition</UIText>
+                  <UIText size="xs" bold>Pet Parent Mobile App</UIText>
+                </HStack>
+                <Divider />
+                <HStack justify="space-between">
+                  <UIText size="xs" tone="muted">Payments</UIText>
+                  <UIText size="xs" bold>Safepay Pakistan &amp; COD</UIText>
+                </HStack>
+                <Divider />
+                <HStack justify="space-between">
+                  <UIText size="xs" tone="muted">Web Companion</UIText>
+                  <UIText size="xs" bold tone="primary">pet-link-ashen.vercel.app</UIText>
+                </HStack>
               </VStack>
             </Card>
           </VStack>
@@ -846,34 +1284,35 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
         <RefreshControl refreshing={refreshing} onRefresh={() => loadProfileData(true)} tintColor={tokens.primary} />
       }
     >
-      {/* Hero Cover + Identity Section */}
+      {/* Static PetLink Brand Name Card + Identity Section */}
       <Box bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border, paddingBottom: 20 }}>
-        <TouchableOpacity
-          activeOpacity={0.9}
-          style={[styles.coverContainer, { backgroundColor: tokens.heroBg }]}
-          onPress={handleEditCover}
-          disabled={uploadingCover}
-        >
-          {user.coverPhoto ? (
-            <Image source={{ uri: user.coverPhoto }} style={styles.coverPhoto} />
-          ) : (
-            <View style={[styles.coverDecorCircle, { backgroundColor: 'rgba(255,255,255,0.09)' }]} />
-          )}
-
-          <View style={styles.coverOverlayBtn}>
-            {uploadingCover ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <>
-                <Feather name="camera" size={12} color="#FFFFFF" />
-                <UIText size="xs" semibold tone="inverse">Edit Cover</UIText>
-              </>
-            )}
-          </View>
-        </TouchableOpacity>
+        <View style={[styles.petlinkBrandCard, { backgroundColor: tokens.heroBg }]}>
+          <View style={styles.brandDecorOrbLarge} />
+          <View style={styles.brandDecorOrbSmall} />
+          <HStack space="md" align="center" justify="space-between" style={{ zIndex: 2 }}>
+            <HStack space="sm" align="center">
+              <Image
+                source={require('../../assets/logo/logo.jpeg')}
+                style={styles.brandCardLogo}
+              />
+              <View>
+                <Heading size="xl" tone="inverse" style={{ letterSpacing: -0.5 }}>
+                  PetLink
+                </Heading>
+                <UIText size="xs" style={{ color: 'rgba(219, 234, 254, 0.92)' }}>
+                  Bringing paws &amp; people together
+                </UIText>
+              </View>
+            </HStack>
+            <View style={styles.memberCardPill}>
+              <Feather name="shield" size={11} color="#FFFFFF" />
+              <UIText size="2xs" bold tone="inverse">MEMBER CARD</UIText>
+            </View>
+          </HStack>
+        </View>
 
         {/* Overlapping Avatar + Identity */}
-        <VStack space="xs" align="center" style={{ paddingHorizontal: 20, marginTop: -48 }}>
+        <VStack space="xs" align="center" style={{ paddingHorizontal: 20, marginTop: -46 }}>
           <View style={styles.avatarRingWrap}>
             <UserAvatar
               src={user.profilePic}
@@ -917,20 +1356,47 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
         </VStack>
       </Box>
 
-      {renderFeedbackBanner()}
+      {feedback ? (
+        <FeedbackBanner type={feedback.type} text={feedback.text} style={{ marginHorizontal: 16, marginTop: 12 }} />
+      ) : null}
+
+      {statsError ? (
+        <FeedbackBanner type="warning" text={statsError} style={{ marginHorizontal: 16, marginTop: 12 }} />
+      ) : null}
 
       <VStack space="lg" style={{ padding: 16 }}>
-        {/* Live 3-Column Metrics Ribbon */}
+        {/* Live 3-Column Metrics Ribbon (All 3 Navigable) */}
         <Card p="md">
           <HStack justify="space-between" align="center">
             {[
-              { label: 'My Pets', val: petsCount, icon: 'heart', color: tokens.primary, bg: tokens.primarySoft },
-              { label: 'Orders', val: orders.length, icon: 'shopping-bag', color: tokens.success, bg: tokens.successSoft, onPress: () => setSubView('orders') },
-              { label: 'Shelter Stays', val: staysCount, icon: 'home', color: tokens.warning, bg: tokens.warningSoft },
+              {
+                label: 'My Pets',
+                val: petsCount,
+                icon: 'heart',
+                color: tokens.primary,
+                bg: tokens.primarySoft,
+                onPress: onNavigateToMyPets,
+              },
+              {
+                label: 'Orders',
+                val: orders.length,
+                icon: 'shopping-bag',
+                color: tokens.success,
+                bg: tokens.successSoft,
+                onPress: () => setSubView('orders'),
+              },
+              {
+                label: 'Shelter Stays',
+                val: staysCount,
+                icon: 'home',
+                color: tokens.warning,
+                bg: tokens.warningSoft,
+                onPress: onNavigateToShelteredPets,
+              },
             ].map((stat, idx) => (
               <TouchableOpacity
                 key={stat.label}
-                activeOpacity={stat.onPress ? 0.75 : 1}
+                activeOpacity={stat.onPress ? 0.72 : 1}
                 onPress={stat.onPress}
                 style={[
                   styles.statCell,
@@ -1003,6 +1469,14 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
               onPress={() => setSubView('orders')}
             />
             <MenuListItem
+              icon="heart"
+              iconBg={tokens.dangerSoft}
+              iconColor={tokens.danger}
+              title="Saved Wishlist"
+              subtitle="View saved marketplace pets & store items"
+              onPress={() => setSubView('wishlist')}
+            />
+            <MenuListItem
               icon="map-pin"
               iconBg={tokens.warningSoft}
               iconColor={tokens.warning}
@@ -1030,6 +1504,32 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
           </Card>
         </VStack>
 
+        {/* Support & Info */}
+        <VStack space="xs">
+          <UIText size="xs" bold tone="muted" style={{ paddingLeft: 4, letterSpacing: 0.7 }}>
+            SUPPORT &amp; APP INFO
+          </UIText>
+          <Card p="none">
+            <MenuListItem
+              icon="help-circle"
+              iconBg={tokens.primarySoft}
+              iconColor={tokens.primary}
+              title="Help & Support"
+              subtitle="FAQs, order help & direct support email"
+              onPress={() => setSubView('support')}
+            />
+            <MenuListItem
+              icon="info"
+              iconBg={tokens.surfaceSubtle}
+              iconColor={tokens.textSecondary}
+              title="About PetLink"
+              subtitle="Version 1.0.0 • Pet Parent Mobile App"
+              onPress={() => setSubView('about')}
+              isLast
+            />
+          </Card>
+        </VStack>
+
         {/* Session Card */}
         <Card p="none">
           <MenuListItem
@@ -1037,7 +1537,7 @@ export default function Profile({ user, onNavigateToSettings, onLogout, onUpdate
             title="Sign Out"
             subtitle="End your PetLink mobile session safely"
             destructive
-            onPress={onLogout}
+            onPress={confirmLogout}
             isLast
           />
         </Card>
@@ -1054,43 +1554,54 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
   },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coverContainer: {
+  petlinkBrandCard: {
     width: '100%',
-    height: 128,
+    height: 136,
+    paddingHorizontal: 18,
+    paddingTop: 18,
     position: 'relative',
     overflow: 'hidden',
   },
-  coverPhoto: {
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
-  },
-  coverDecorCircle: {
+  brandDecorOrbLarge: {
     position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    right: -60,
-    top: -70,
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    right: -55,
+    top: -75,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
-  coverOverlayBtn: {
+  brandDecorOrbSmall: {
     position: 'absolute',
-    bottom: 10,
-    right: 12,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    left: -35,
+    bottom: -55,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+  },
+  brandCardLogo: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  aboutLogo: {
+    width: 72,
+    height: 72,
+    borderRadius: 20,
+  },
+  memberCardPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(15, 23, 42, 0.52)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   avatarRingWrap: {
     position: 'relative',
@@ -1117,5 +1628,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
+  },
+  typePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
   },
 });

@@ -1,113 +1,80 @@
 import React from 'react';
 import { StyleSheet, View, Text } from 'react-native';
-import { Feather } from '@expo/vector-icons';
 import { evaluatePasswordStrength } from '../utils/passwordPolicy';
+import { useUITheme } from './ui';
 
+/**
+ * Clean minimal password strength indicator:
+ * - Hidden completely when password is empty
+ * - Displays colored capsule bars + Bad / Good / Strong label as the user types
+ */
 export default function PasswordStrengthMeter({ password = '' }) {
-  const { checks, level, label, color } = evaluatePasswordStrength(password);
+  const { tokens } = useUITheme();
+  if (!password || password.length === 0) {
+    return null;
+  }
 
-  const rules = [
-    { key: 'minLength', label: '8+ chars', ok: checks.minLength },
-    { key: 'hasUpper', label: 'A-Z', ok: checks.hasUpper },
-    { key: 'hasLower', label: 'a-z', ok: checks.hasLower },
-    { key: 'hasNumber', label: '0-9', ok: checks.hasNumber },
-    { key: 'hasSpecial', label: '!@#', ok: checks.hasSpecial },
-  ];
+  const { level } = evaluatePasswordStrength(password);
+
+  // Map 1..4 into crisp 3-tier labels: Bad / Good / Strong
+  let displayLabel = 'Bad';
+  let displayColor = tokens.danger;
+  let filledCapsules = 1;
+
+  if (level >= 4) {
+    displayLabel = 'Strong';
+    displayColor = tokens.success;
+    filledCapsules = 3;
+  } else if (level >= 2) {
+    displayLabel = 'Good';
+    displayColor = level === 3 ? tokens.primary : tokens.warning;
+    filledCapsules = 2;
+  } else {
+    displayLabel = 'Bad';
+    displayColor = tokens.danger;
+    filledCapsules = 1;
+  }
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.topRow}>
-        <View style={styles.bars}>
-          {[1, 2, 3, 4].map((seg) => (
-            <View
-              key={seg}
-              style={[
-                styles.barSeg,
-                level >= seg && { backgroundColor: color },
-              ]}
-            />
-          ))}
-        </View>
-        <Text style={[styles.label, { color }]}>{label}</Text>
-      </View>
-
-      <View style={styles.pillsRow}>
-        {rules.map((r) => (
-          <View key={r.key} style={[styles.pill, r.ok && styles.pillMet]}>
-            {r.ok && <Feather name="check" size={10} color="#15803D" />}
-            <Text style={[styles.pillText, r.ok && styles.pillTextMet]}>{r.label}</Text>
-          </View>
+      <View style={styles.bars}>
+        {[1, 2, 3].map((seg) => (
+          <View
+            key={seg}
+            style={[
+              styles.capsuleBar,
+              { backgroundColor: filledCapsules >= seg ? displayColor : tokens.borderStrong },
+            ]}
+          />
         ))}
-        {password.length > 0 && !checks.noSpaces && (
-          <View style={[styles.pill, styles.pillErr]}>
-            <Text style={[styles.pillText, styles.pillTextErr]}>No spaces</Text>
-          </View>
-        )}
       </View>
+      <Text style={[styles.label, { color: displayColor }]}>{displayLabel}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
-    marginTop: 8,
-    gap: 6,
-  },
-  topRow: {
+    marginTop: 7,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   bars: {
     flex: 1,
     flexDirection: 'row',
-    gap: 4,
+    gap: 6,
   },
-  barSeg: {
+  capsuleBar: {
     flex: 1,
-    height: 4,
-    borderRadius: 99,
+    height: 6,
+    borderRadius: 999,
     backgroundColor: '#E2E8F0',
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    minWidth: 74,
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 46,
     textAlign: 'right',
-  },
-  pillsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  pillMet: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#86EFAC',
-  },
-  pillErr: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FCA5A5',
-  },
-  pillText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  pillTextMet: {
-    color: '#15803D',
-  },
-  pillTextErr: {
-    color: '#DC2626',
   },
 });

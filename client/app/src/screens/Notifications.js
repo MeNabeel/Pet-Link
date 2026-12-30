@@ -1,42 +1,86 @@
 import API_URL from '../config';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  StyleSheet, View, Text, TouchableOpacity, FlatList,
-  ActivityIndicator, RefreshControl
+  StyleSheet,
+  View,
+  TouchableOpacity,
+  FlatList,
+  RefreshControl,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  UIButton,
+  SkeletonBox,
+  ScreenHeader,
+  FeedbackBanner,
+  StatusStateCard,
+  useUITheme,
+} from '../components/ui';
 
 export default function Notifications({ user, onBack, onUnreadChange }) {
+  const { tokens } = useUITheme();
   const [items, setItems] = useState([]);
   const [tab, setTab] = useState('all'); // all | unread | read
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const userId = user?._id || user?.id;
 
-  const fetchNotifications = useCallback(async (isRefresh = false) => {
-    if (!userId) return;
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  const authHeaders = useCallback(() => {
+    const h = { 'Content-Type': 'application/json' };
+    if (userId) h['x-requester-id'] = String(userId);
+    if (user?.token) h.Authorization = `Bearer ${user.token}`;
+    return h;
+  }, [userId, user?.token]);
 
-    try {
-      const res = await fetch(`${API_URL}/api/notifications/user/${userId}`);
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data.notifications || []);
-        setItems(list);
-        if (onUnreadChange) {
-          onUnreadChange(list.filter((n) => !n.isRead && !n.read).length);
-        }
+  const syncUnread = useCallback(
+    (list) => {
+      if (onUnreadChange) {
+        onUnreadChange(list.filter((n) => !n.isRead && !n.read).length);
       }
-    } catch (err) {
-      console.log('Mobile notifications load error:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [userId, onUnreadChange]);
+    },
+    [onUnreadChange]
+  );
+
+  const fetchNotifications = useCallback(
+    async (isRefresh = false) => {
+      if (!userId) {
+        setLoading(false);
+        return;
+      }
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setFetchError('');
+
+      try {
+        const res = await fetch(`${API_URL}/api/notifications`, {
+          headers: authHeaders(),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.message || `Could not load notifications (HTTP ${res.status}).`);
+        }
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : Array.isArray(data?.notifications) ? data.notifications : [];
+        setItems(list);
+        syncUnread(list);
+      } catch (err) {
+        setFetchError(err.message || 'Unable to load notifications. Check your connection.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [userId, authHeaders, syncUnread]
+  );
 
   useEffect(() => {
     fetchNotifications();
@@ -45,39 +89,74 @@ export default function Notifications({ user, onBack, onUnreadChange }) {
   const markRead = async (notif) => {
     const id = notif.id || notif._id;
     if (!id || notif.isRead || notif.read) return;
-    setItems((prev) => {
-      const next = prev.map((n) => ((n.id || n._id) === id ? { ...n, isRead: true, read: true } : n));
-      if (onUnreadChange) onUnreadChange(next.filter((n) => !n.isRead && !n.read).length);
-      return next;
-    });
+
+    const prevItems = items;
+    const nextItems = prevItems.map((n) =>
+      String(n.id || n._id) === String(id) ? { ...n, isRead: true, read: true } : n
+    );
+    setItems(nextItems);
+    syncUnread(nextItems);
+    setActionError('');
+
     try {
-      await fetch(`${API_URL}/api/notifications/${id}/read`, { method: 'PUT' });
+      const res = await fetch(`${API_URL}/api/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ isRead: true }),
+      });
+      if (!res.ok) {
+        throw new Error('Could not mark notification as read.');
+      }
     } catch (err) {
-      console.log('Mark read error:', err);
+      setItems(prevItems);
+      syncUnread(prevItems);
+      setActionError(err.message || 'Failed to update notification status.');
     }
   };
 
   const markAllRead = async () => {
     if (!userId) return;
-    setItems((prev) => prev.map((n) => ({ ...n, isRead: true, read: true })));
-    if (onUnreadChange) onUnreadChange(0);
+    const prevItems = items;
+    const nextItems = prevItems.map((n) => ({ ...n, isRead: true, read: true }));
+    setItems(nextItems);
+    syncUnread(nextItems);
+    setActionError('');
+
     try {
-      await fetch(`${API_URL}/api/notifications/user/${userId}/read-all`, { method: 'PUT' });
+      const res = await fetch(`${API_URL}/api/notifications/read-all`, {
+        method: 'PUT',
+        headers: authHeaders(),
+      });
+      if (!res.ok) {
+        throw new Error('Could not mark all notifications as read.');
+      }
     } catch (err) {
-      console.log('Mark all read error:', err);
+      setItems(prevItems);
+      syncUnread(prevItems);
+      setActionError(err.message || 'Failed to mark all notifications as read.');
     }
   };
 
   const deleteNotif = async (id) => {
-    setItems((prev) => {
-      const next = prev.filter((n) => (n.id || n._id) !== id);
-      if (onUnreadChange) onUnreadChange(next.filter((n) => !n.isRead && !n.read).length);
-      return next;
-    });
+    if (!id) return;
+    const prevItems = items;
+    const nextItems = prevItems.filter((n) => String(n.id || n._id) !== String(id));
+    setItems(nextItems);
+    syncUnread(nextItems);
+    setActionError('');
+
     try {
-      await fetch(`${API_URL}/api/notifications/${id}`, { method: 'DELETE' });
+      const res = await fetch(`${API_URL}/api/notifications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      if (!res.ok) {
+        throw new Error('Could not delete notification.');
+      }
     } catch (err) {
-      console.log('Delete notification error:', err);
+      setItems(prevItems);
+      syncUnread(prevItems);
+      setActionError(err.message || 'Failed to remove notification.');
     }
   };
 
@@ -90,179 +169,153 @@ export default function Notifications({ user, onBack, onUnreadChange }) {
   });
 
   return (
-    <View style={styles.container}>
-      <View style={styles.topHeader}>
-        <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <Feather name="arrow-left" size={18} color={COLORS.dark} />
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Notifications</Text>
-          <Text style={styles.sub}>{unreadCount} unread updates</Text>
-        </View>
-        {unreadCount > 0 && (
-          <TouchableOpacity style={styles.markAllBtn} onPress={markAllRead}>
-            <Feather name="check-circle" size={13} color={COLORS.primary} />
-            <Text style={styles.markAllText}>Mark all</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+    <Box flex={1} bg="bg">
+      <ScreenHeader
+        title="Notifications"
+        subtitle={`${unreadCount} unread update${unreadCount === 1 ? '' : 's'}`}
+        onBack={onBack}
+        rightElement={
+          unreadCount > 0 ? (
+            <UIButton title="Mark all" size="sm" action="outline" leftIcon="check-circle" onPress={markAllRead} />
+          ) : null
+        }
+      />
 
-      <View style={styles.tabsRow}>
-        {[
-          { key: 'all', label: `All (${items.length})` },
-          { key: 'unread', label: `Unread (${unreadCount})` },
-          { key: 'read', label: `Read (${items.length - unreadCount})` },
-        ].map((t) => (
-          <TouchableOpacity
-            key={t.key}
-            style={[styles.tabPill, tab === t.key && styles.tabPillActive]}
-            onPress={() => setTab(t.key)}
-          >
-            <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>{t.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Box px="lg" py="sm" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
+        <HStack space="sm">
+          {[
+            { key: 'all', label: `All (${items.length})` },
+            { key: 'unread', label: `Unread (${unreadCount})` },
+            { key: 'read', label: `Read (${items.length - unreadCount})` },
+          ].map((t) => {
+            const active = tab === t.key;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                style={[
+                  styles.tabPill,
+                  { backgroundColor: active ? tokens.primary : tokens.surfaceSubtle },
+                ]}
+                onPress={() => setTab(t.key)}
+              >
+                <UIText size="xs" bold tone={active ? 'inverse' : 'secondary'}>{t.label}</UIText>
+              </TouchableOpacity>
+            );
+          })}
+        </HStack>
+      </Box>
+
+      {actionError ? (
+        <FeedbackBanner
+          type="error"
+          text={actionError}
+          onDismiss={() => setActionError('')}
+          style={{ marginHorizontal: 16, marginTop: 10 }}
+        />
+      ) : null}
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.emptySub}>Loading notifications...</Text>
-        </View>
+        <VStack space="md" style={{ padding: 16 }}>
+          {[1, 2, 3].map((k) => (
+            <Card key={k} p="md">
+              <SkeletonBox width="50%" height={14} />
+              <SkeletonBox width="90%" height={12} style={{ marginTop: 8 }} />
+            </Card>
+          ))}
+        </VStack>
+      ) : fetchError && items.length === 0 ? (
+        <Box p="lg">
+          <StatusStateCard
+            icon="wifi-off"
+            tone="danger"
+            title="Could Not Load Notifications"
+            description={fetchError}
+            actionLabel="Try Again"
+            actionIcon="refresh-cw"
+            onAction={() => fetchNotifications(false)}
+          />
+        </Box>
       ) : (
         <FlatList
           data={filtered}
           keyExtractor={(item, idx) => String(item.id || item._id || idx)}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => fetchNotifications(true)} tintColor={COLORS.primary} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchNotifications(true)}
+              tintColor={tokens.primary}
+            />
           }
           ListEmptyComponent={
-            <View style={styles.center}>
-              <View style={styles.emptyIcon}>
-                <Feather name="bell-off" size={28} color="#94A3B8" />
-              </View>
-              <Text style={styles.emptyTitle}>You’re all caught up</Text>
-              <Text style={styles.emptySub}>Shelter care logs, pickup checkpoints, and order updates will appear here.</Text>
-            </View>
+            <StatusStateCard
+              icon="bell-off"
+              title="You’re all caught up"
+              description="Shelter care logs, road pickup checkpoints, and store order updates appear here."
+              style={{ marginTop: 24 }}
+            />
           }
           renderItem={({ item }) => {
             const isRead = Boolean(item.isRead || item.read);
             const id = item.id || item._id;
             return (
-              <TouchableOpacity
-                style={[styles.card, !isRead && styles.cardUnread]}
-                activeOpacity={0.85}
-                onPress={() => markRead(item)}
-              >
-                <View style={[styles.dot, isRead && styles.dotRead]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{item.title || 'PetLink Alert'}</Text>
-                  <Text style={styles.cardMsg}>{item.message || item.body}</Text>
-                  <Text style={styles.cardTime}>
-                    {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Just now'}
-                  </Text>
-                </View>
-                <TouchableOpacity style={styles.delBtn} onPress={() => deleteNotif(id)}>
-                  <Feather name="trash-2" size={15} color="#94A3B8" />
-                </TouchableOpacity>
+              <TouchableOpacity activeOpacity={0.85} onPress={() => markRead(item)}>
+                <Card
+                  p="md"
+                  style={{
+                    backgroundColor: !isRead ? tokens.primarySoft : tokens.surface,
+                    borderColor: !isRead ? tokens.primaryBorder : tokens.border,
+                  }}
+                >
+                  <HStack space="sm" align="flex-start">
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: isRead ? tokens.borderStrong : tokens.primary },
+                      ]}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Heading size="xs">{item.title || 'PetLink Alert'}</Heading>
+                      <UIText size="xs" tone="secondary" style={{ marginTop: 3 }}>
+                        {item.message || item.body}
+                      </UIText>
+                      <UIText size="2xs" tone="muted" style={{ marginTop: 5 }}>
+                        {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Just now'}
+                      </UIText>
+                    </View>
+                    <TouchableOpacity
+                      style={{ padding: 4 }}
+                      onPress={() => deleteNotif(id)}
+                      accessibilityLabel="Delete notification"
+                    >
+                      <Feather name="trash-2" size={15} color={tokens.textMuted} />
+                    </TouchableOpacity>
+                  </HStack>
+                </Card>
               </TouchableOpacity>
             );
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  backBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  sub: { fontSize: 12, color: '#64748B', fontWeight: '500' },
-  markAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  markAllText: { fontSize: 11.5, fontWeight: '700', color: COLORS.primary },
-  tabsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
   tabPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: '#F1F5F9',
   },
-  tabPillActive: { backgroundColor: COLORS.primary },
-  tabText: { fontSize: 12, fontWeight: '700', color: '#475569' },
-  tabTextActive: { color: '#FFFFFF' },
-  list: { padding: 14, gap: 10, flexGrow: 1 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  list: {
+    padding: 16,
     gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  cardUnread: {
-    backgroundColor: '#F0F7FF',
-    borderColor: '#BFDBFE',
+    flexGrow: 1,
   },
   dot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: COLORS.primary,
-    marginTop: 6,
+    marginTop: 5,
   },
-  dotRead: { backgroundColor: '#CBD5E1' },
-  cardTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A', marginBottom: 3 },
-  cardMsg: { fontSize: 12.5, color: '#475569', lineHeight: 18 },
-  cardTime: { fontSize: 11, color: '#94A3B8', marginTop: 5, fontWeight: '600' },
-  delBtn: { padding: 4 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 8 },
-  emptyIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  emptyTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
-  emptySub: { fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 19 },
 });

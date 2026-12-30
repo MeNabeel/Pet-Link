@@ -1,24 +1,54 @@
 {
   "expo": {
-    "name": "app",
-    "slug": "app",
+    "name": "PetLink",
+    "slug": "petlink",
+    "scheme": "petlink",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "ios": {
-      "supportsTablet": true
+    "icon": "./assets/petlink-icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/petlink-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
     },
-    "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.petlink.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "PetLink uses your location while the app is open to find nearby veterinary clinics and calculate distances.",
+        "NSPhotoLibraryUsageDescription": "PetLink needs access to your photos to upload pet profiles, profile avatars, and health documents."
       }
     },
+    "android": {
+      "package": "com.petlink.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/petlink-adaptive-fg.png"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "INTERNET"
+      ]
+    },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/petlink-icon.png"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "PetLink uses your location to discover nearby veterinary clinics and show accurate distances."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PetLink needs access to your photos to upload pet profiles, profile avatars, and health documents."
+        }
+      ]
+    ]
   }
 }

@@ -1,667 +1,752 @@
 import API_URL from '../config';
-import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, Text, View, Image, TouchableOpacity, ScrollView, 
-  ActivityIndicator, Dimensions, Platform
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  Image,
+  TouchableOpacity,
+  ScrollView,
+  RefreshControl,
+  Modal,
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
-import { COLORS } from '../constants/theme';
 import UserAvatar from '../components/UserAvatar';
+import {
+  Box,
+  VStack,
+  HStack,
+  Heading,
+  UIText,
+  Card,
+  Badge,
+  Divider,
+  UIButton,
+  SkeletonBox,
+  FeedbackBanner,
+  useUITheme,
+} from '../components/ui';
 
-const { width } = Dimensions.get('window');
+function parseDateSafe(val) {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatRelativeTime(iso) {
+  const d = parseDateSafe(iso);
+  if (!d) return 'Recent';
+  const diffMs = Date.now() - d.getTime();
+  if (diffMs < 60000) return 'Just now';
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d ago`;
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+}
 
 export default function Dashboard({ user, onLogout, onNavigate }) {
+  const { tokens } = useUITheme();
   const [pets, setPets] = useState([]);
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [allActivityOpen, setAllActivityOpen] = useState(false);
 
-  // Fetch real pets and products in parallel from MongoDB backend
+  const userId = user?._id || user?.id;
+
+  const authHeaders = useCallback(() => {
+    const h = {};
+    if (userId) h['x-requester-id'] = userId;
+    if (user?.token) h.Authorization = `Bearer ${user.token}`;
+    return h;
+  }, [userId, user?.token]);
+
+  const loadDashboard = useCallback(async (isRefresh = false) => {
+    if (!userId) return;
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setFetchError('');
+
+    try {
+      const headers = authHeaders();
+      const [petsRes, productsRes, ordersRes, bookingsRes, notifRes] = await Promise.all([
+        fetch(`${API_URL}/api/pets/owner/${userId}`, { headers }).catch(() => null),
+        fetch(`${API_URL}/api/products?status=Published&visibility=Public`).catch(() => null),
+        fetch(
+          `${API_URL}/api/checkout/orders/user${user?.email ? `?email=${encodeURIComponent(user.email)}` : ''}`,
+          { headers }
+        ).catch(() => null),
+        fetch(`${API_URL}/api/shelter/user/bookings`, { headers }).catch(() => null),
+        fetch(`${API_URL}/api/notifications`, { headers }).catch(() => null),
+      ]);
+
+      if (!petsRes && !productsRes && !ordersRes && !bookingsRes) {
+        setFetchError('Could not connect to PetLink servers. Pull down or tap Retry to refresh.');
+      }
+
+      if (petsRes && petsRes.ok) {
+        const d = await petsRes.json();
+        if (Array.isArray(d)) setPets(d);
+      }
+      if (productsRes && productsRes.ok) {
+        const d = await productsRes.json();
+        if (Array.isArray(d)) setProducts(d);
+      }
+      if (ordersRes && ordersRes.ok) {
+        const d = await ordersRes.json();
+        const list = Array.isArray(d?.orders) ? d.orders : (Array.isArray(d) ? d : []);
+        setOrders(list);
+      }
+      if (bookingsRes && bookingsRes.ok) {
+        const d = await bookingsRes.json();
+        setBookings(Array.isArray(d) ? d : []);
+      }
+      if (notifRes && notifRes.ok) {
+        const d = await notifRes.json();
+        setNotifications(Array.isArray(d) ? d : (d?.notifications || []));
+      }
+    } catch (err) {
+      console.log('Dashboard load error:', err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [userId, user?.email, authHeaders]);
+
   useEffect(() => {
-    if (!user || !user._id) return;
-    
-    const fetchPets = fetch(`${API_URL}/api/pets/owner/${user._id}`)
-      .then(res => res.json())
-      .catch(err => {
-        console.log('Error loading dashboard pets:', err);
-        return [];
-      });
+    loadDashboard();
+  }, [loadDashboard]);
 
-    const fetchProducts = fetch(`${API_URL}/api/products?status=Published&visibility=Public`)
-      .then(res => res.json())
-      .catch(err => {
-        console.log('Error loading dashboard products:', err);
-        return [];
-      });
+  // Strict upcoming vaccination logic: ONLY show future/today dates (>= start of today). Hide if none.
+  const upcomingVaccine = useMemo(() => {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
 
-    Promise.all([fetchPets, fetchProducts])
-      .then(([petsData, productsData]) => {
-        if (Array.isArray(petsData)) {
-          setPets(petsData);
+    const candidates = [];
+    pets.forEach((pet) => {
+      const checkDate = (rawDate, vaccineLabel) => {
+        const d = parseDateSafe(rawDate);
+        if (!d) return;
+        const dayOnly = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        if (dayOnly.getTime() >= todayStart.getTime()) {
+          const daysAway = Math.round((dayOnly.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+          candidates.push({
+            petName: pet.name,
+            vaccineLabel: vaccineLabel || 'next booster',
+            dateObj: dayOnly,
+            daysAway,
+          });
         }
-        if (Array.isArray(productsData)) {
-          setProducts(productsData);
-        }
-        setLoading(false);
-      })
-      .catch(err => {
-        console.log('Error in promise.all fetching dashboard data:', err);
-        setLoading(false);
+      };
+
+      if (pet.nextVaccinationDate) {
+        checkDate(pet.nextVaccinationDate, 'next booster');
+      }
+      if (Array.isArray(pet.vaccinations)) {
+        pet.vaccinations.forEach((v) => {
+          if (v?.nextDueDate) checkDate(v.nextDueDate, v.vaccineName || 'booster');
+        });
+      }
+    });
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
+    return candidates[0];
+  }, [pets]);
+
+  // Build genuine chronological dynamic Recent Activity across orders, shelter stays, notifications & pets
+  const allActivities = useMemo(() => {
+    const events = [];
+
+    orders.forEach((ord) => {
+      const ts = parseDateSafe(ord.updatedAt || ord.createdAt)?.getTime() || 0;
+      const amt = Number(ord.amount || ord.totalAmount || 0);
+      const code = String(ord.orderReference || ord.id || '').slice(-6).toUpperCase();
+      events.push({
+        id: `ord-${ord.id || ord._id || ts}`,
+        icon: 'shopping-bag',
+        tone: 'primary',
+        title: `Store Order #${code} (${ord.orderStatus || ord.status || 'Placed'})`,
+        subtitle: `PKR ${amt.toLocaleString()} • ${String(ord.paymentMethod || 'COD').toUpperCase()}`,
+        timeLabel: formatRelativeTime(ord.updatedAt || ord.createdAt),
+        ts,
       });
-  }, [user._id]);
+    });
+
+    bookings.forEach((b) => {
+      const ts = parseDateSafe(b.updatedAt || b.createdAt)?.getTime() || 0;
+      events.push({
+        id: `stay-${b.id || ts}`,
+        icon: 'home',
+        tone: 'success',
+        title: `Shelter Stay for ${b.petName || 'Pet'} (${b.status || 'Pending'})`,
+        subtitle: `${b.shelterName || 'Verified Shelter'} • PKR ${Number(b.totalAmount || 0).toLocaleString()}`,
+        timeLabel: formatRelativeTime(b.updatedAt || b.createdAt),
+        ts,
+      });
+    });
+
+    notifications.forEach((n) => {
+      const ts = parseDateSafe(n.createdAt)?.getTime() || 0;
+      events.push({
+        id: `notif-${n.id || n._id || ts}`,
+        icon: 'bell',
+        tone: 'warning',
+        title: n.title || 'Account Notification',
+        subtitle: n.message || n.body || '',
+        timeLabel: formatRelativeTime(n.createdAt),
+        ts,
+      });
+    });
+
+    pets.forEach((pet) => {
+      const ts = parseDateSafe(pet.updatedAt || pet.createdAt)?.getTime() || 0;
+      let title = `Updated ${pet.name}'s profile`;
+      let icon = 'heart';
+      let tone = 'primary';
+
+      if (pet.activeStatus === 'IN_SHELTER') {
+        title = `${pet.name} checked into boarding shelter`;
+        icon = 'home';
+        tone = 'warning';
+      } else if (pet.activeStatus === 'FOR_SALE') {
+        title = `Listed ${pet.name} for Sale on Marketplace`;
+        icon = 'tag';
+      } else if (pet.activeStatus === 'FOR_ADOPTION') {
+        title = `Listed ${pet.name} for Adoption on Marketplace`;
+        icon = 'heart';
+        tone = 'success';
+      } else if (pet.isVaccinated) {
+        title = `Vaccination records saved for ${pet.name}`;
+        icon = 'shield';
+        tone = 'success';
+      }
+
+      events.push({
+        id: `pet-${pet._id || pet.id || ts}`,
+        icon,
+        tone,
+        title,
+        subtitle: `${pet.breed || pet.species || 'Companion'}`,
+        timeLabel: formatRelativeTime(pet.updatedAt || pet.createdAt),
+        ts,
+      });
+    });
+
+    events.sort((a, b) => b.ts - a.ts);
+    return events;
+  }, [orders, bookings, notifications, pets]);
 
   if (!user) return null;
 
-  // Fallback items if user has no pets added yet
-  const defaultPets = [
-    { _id: '1', name: 'Buddy', breed: 'Golden Retriever', image: 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&q=80&w=150', species: 'Dog' },
-    { _id: '2', name: 'Milo', breed: 'Persian Cat', image: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&q=80&w=150', species: 'Cat' },
-    { _id: '3', name: 'Luna', breed: 'Labrador', image: 'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&q=80&w=150', species: 'Dog' }
+  const recProducts = products.slice(0, 6);
+  const topTwoActivities = allActivities.slice(0, 2);
+
+  const quickActions = [
+    {
+      title: 'Marketplace',
+      sub: 'Adopt or buy pets',
+      icon: 'heart',
+      color: tokens.primary,
+      bg: tokens.primarySoft,
+      onPress: () => onNavigate && onNavigate('store', 'pets'),
+    },
+    {
+      title: 'Nearby Vets',
+      sub: 'Live GPS clinics',
+      icon: 'activity',
+      color: tokens.danger,
+      bg: tokens.dangerSoft,
+      onPress: () => onNavigate && onNavigate('findClinics'),
+    },
+    {
+      title: 'Shelters',
+      sub: 'Safe pet boarding',
+      icon: 'home',
+      color: tokens.success,
+      bg: tokens.successSoft,
+      onPress: () => onNavigate && onNavigate('findShelters'),
+    },
+    {
+      title: 'Pet Store',
+      sub: 'Food & essentials',
+      icon: 'shopping-bag',
+      color: tokens.purple,
+      bg: tokens.purpleSoft,
+      onPress: () => onNavigate && onNavigate('store', 'products'),
+    },
   ];
 
-  const displayPets = pets.length > 0 ? pets : defaultPets;
+  const renderActivityRow = (act, idx, totalLen) => {
+    const iconBg =
+      act.tone === 'success'
+        ? tokens.successSoft
+        : act.tone === 'warning'
+        ? tokens.warningSoft
+        : tokens.primarySoft;
+    const iconColor =
+      act.tone === 'success'
+        ? tokens.success
+        : act.tone === 'warning'
+        ? tokens.warning
+        : tokens.primary;
 
-  // Filter products dynamically based on user pet species
-  const getRecommendedProducts = () => {
-    if (products.length === 0) {
-      // Premium static fallback products
-      return [
-        { _id: 'rec1', name: 'Healthy Dog Kibbles', price: 1250, image: 'https://images.unsplash.com/photo-1585499103188-5972f78a7270?auto=format&fit=crop&q=80&w=240' },
-        { _id: 'rec2', name: 'Grooming Brush Combo', price: 850, image: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&q=80&w=240' },
-        { _id: 'rec3', name: 'Interactive Cat Toy Wand', price: 450, image: 'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&q=80&w=240' }
-      ];
-    }
-
-    if (pets.length > 0) {
-      const firstPetSpecies = pets[0].species ? pets[0].species.toLowerCase() : 'dog';
-      const filtered = products.filter(p => 
-        (p.name && p.name.toLowerCase().includes(firstPetSpecies)) || 
-        (p.description && p.description.toLowerCase().includes(firstPetSpecies))
-      );
-      if (filtered.length > 0) {
-        return filtered.slice(0, 4);
-      }
-    }
-    return products.slice(0, 4);
-  };
-
-  const recProducts = getRecommendedProducts();
-
-  // Dynamic user activities
-  const getUserActivities = () => {
-    if (pets.length === 0) {
-      return [
-        { id: 'act1', type: 'vet', message: 'You searched for nearby veterinarians in Lahore.', time: '2h ago' },
-        { id: 'act2', type: 'shelter', message: 'You viewed active boarding shelters.', time: '5h ago' }
-      ];
-    }
-
-    return pets.map((pet, idx) => {
-      let message = `You created a health profile for pet ${pet.name}.`;
-      let type = 'profile';
-
-      if (pet.activeStatus === 'FOR_SALE') {
-        message = `You listed pet ${pet.name} for Sale on Marketplace.`;
-        type = 'sale';
-      } else if (pet.activeStatus === 'FOR_ADOPTION') {
-        message = `You listed pet ${pet.name} for Adoption on Marketplace.`;
-        type = 'adoption';
-      } else if (pet.activeStatus === 'ARCHIVED') {
-        message = `You archived the listing of pet ${pet.name}.`;
-        type = 'archive';
-      } else if (pet.isVaccinated) {
-        message = `You updated vaccination records of pet ${pet.name}.`;
-        type = 'vaccine';
-      }
-
-      const times = ['1h ago', '3h ago', '1d ago', '2d ago'];
-      return {
-        id: pet._id,
-        type,
-        message,
-        time: times[idx % times.length]
-      };
-    });
-  };
-
-  const activities = getUserActivities();
-
-  // Get upcoming vaccination notifications
-  const getVaccinationNotification = () => {
-    const petsWithVaccines = pets.filter(p => p.nextVaccinationDate);
-    if (petsWithVaccines.length > 0) {
-      const targetPet = petsWithVaccines[0];
-      return `Next vaccine for ${targetPet.name} is due on ${targetPet.nextVaccinationDate}.`;
-    }
-    if (pets.length > 0) {
-      return `Next vaccination for ${pets[0].name} is due soon. Click to schedule.`;
-    }
-    return `No upcoming vaccine alerts. Go to My Pets to track records.`;
-  };
-
-  const notificationAlert = getVaccinationNotification();
-
-  const handleAction = (title) => {
-    alert(`${title} view mapped in dashboard.`);
+    return (
+      <View key={act.id}>
+        <HStack space="md" align="center" style={{ paddingVertical: 6 }}>
+          <Box
+            rounded="md"
+            style={{
+              width: 34,
+              height: 34,
+              backgroundColor: iconBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Feather name={act.icon} size={15} color={iconColor} />
+          </Box>
+          <View style={{ flex: 1 }}>
+            <UIText size="xs" bold numberOfLines={2}>{act.title}</UIText>
+            {act.subtitle ? (
+              <UIText size="2xs" tone="muted" numberOfLines={1} style={{ marginTop: 2 }}>
+                {act.subtitle}
+              </UIText>
+            ) : null}
+          </View>
+          <UIText size="2xs" tone="muted">{act.timeLabel}</UIText>
+        </HStack>
+        {idx < totalLen - 1 ? <Divider style={{ marginVertical: 4 }} /> : null}
+      </View>
+    );
   };
 
   return (
-    <ScrollView style={styles.scrollContainer} contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
-      
-      {/* 1. Greeting Row */}
-      <View style={styles.greetingRow}>
-        <View style={styles.greetingLeft}>
-          <View style={styles.avatarWrapper}>
-            <UserAvatar
-              src={user.profilePic}
-              name={user.name}
-              email={user.email}
-              size={44}
-            />
-            <View style={styles.activeIndicator} />
-          </View>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: tokens.bg }}
+      contentContainerStyle={styles.contentContainer}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={() => loadDashboard(true)} tintColor={tokens.primary} />
+      }
+    >
+      <VStack space="lg">
+        {/* 1. Greeting Header */}
+        <HStack justify="space-between" align="center">
+          <HStack space="md" align="center" style={{ flex: 1 }}>
+            <View style={styles.avatarWrap}>
+              <UserAvatar src={user.profilePic} name={user.name} email={user.email} size={46} />
+              <View style={[styles.onlineDot, { borderColor: tokens.bg }]} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <UIText size="xs" tone="muted">Welcome back,</UIText>
+              <Heading size="lg" numberOfLines={1}>{user.name}</Heading>
+            </View>
+          </HStack>
+          <Badge label={`${pets.length} Pet${pets.length === 1 ? '' : 's'}`} action="info" icon="heart" />
+        </HStack>
 
-          <View style={styles.greetingTextContainer}>
-            <Text style={styles.welcomeBackText}>Welcome back,</Text>
-            <Text style={styles.userNameText}>{user.name}!</Text>
-          </View>
-        </View>
+        {fetchError ? (
+          <VStack space="xs">
+            <FeedbackBanner type="error" text={fetchError} />
+            <UIButton title="Retry Loading" size="sm" action="outline" leftIcon="refresh-cw" onPress={() => loadDashboard(false)} />
+          </VStack>
+        ) : null}
 
-      </View>
+        {/* 2. My Companions Blue Hero Card */}
+        <View style={[styles.petsHeroCard, { backgroundColor: tokens.heroBg }]}>
+          <View style={styles.heroOrb} />
+          <HStack justify="space-between" align="center" style={{ marginBottom: 14, zIndex: 2 }}>
+            <HStack space="sm" align="center">
+              <FontAwesome5 name="paw" size={15} color="#FFFFFF" />
+              <Heading size="md" tone="inverse">My Companions</Heading>
+            </HStack>
+            <TouchableOpacity
+              style={styles.heroPillBtn}
+              onPress={() => onNavigate && onNavigate('mypets', 'list')}
+            >
+              <UIText size="xs" bold tone="inverse">View All</UIText>
+              <Feather name="chevron-right" size={13} color="#FFFFFF" />
+            </TouchableOpacity>
+          </HStack>
 
-      {/* 2. My Pets Container (Blue Primary Card) */}
-      <View style={[styles.myPetsCard, { backgroundColor: COLORS.primary, shadowColor: COLORS.primary }]}>
-        <View style={styles.petsHeader}>
-          <View style={styles.petsHeaderLeft}>
-            <FontAwesome5 name="paw" size={16} color="#FFF" style={{ marginRight: 8 }} />
-            <Text style={styles.petsCardTitle}>My Pets</Text>
-          </View>
-          <TouchableOpacity 
-            style={styles.viewPetsLink} 
-            onPress={() => onNavigate ? onNavigate('mypets', 'list') : handleAction('Pet Manager')}
-          >
-            <Text style={styles.viewPetsText}>{pets.length > 0 ? pets.length : 3} Pets</Text>
-            <Feather name="chevron-right" size={14} color="#FFF" />
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.petsListContainer}>
-          {displayPets.map((pet) => (
-            <View key={pet._id} style={styles.petItem}>
-              <View style={styles.petImageFrame}>
-                {pet.image ? (
-                  <Image source={{ uri: pet.image }} style={styles.petAvatarImg} />
-                ) : (
-                  <View style={styles.defaultPetAvatar}>
-                    <FontAwesome5 name="dog" size={16} color="#94A3B8" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+            {loading ? (
+              [1, 2, 3].map((k) => (
+                <View key={k} style={{ alignItems: 'center', width: 72, gap: 6 }}>
+                  <SkeletonBox width={56} height={56} radius={28} style={{ backgroundColor: 'rgba(255,255,255,0.2)' }} />
+                  <SkeletonBox width={48} height={10} style={{ backgroundColor: 'rgba(255,255,255,0.2)' }} />
+                </View>
+              ))
+            ) : (
+              pets.map((pet) => (
+                <TouchableOpacity
+                  key={pet._id || pet.id}
+                  style={styles.petChip}
+                  onPress={() => onNavigate && onNavigate('mypets', 'details', pet._id || pet.id)}
+                >
+                  <View style={styles.petAvatarFrame}>
+                    {pet.image ? (
+                      <Image source={{ uri: pet.image }} style={styles.petImg} />
+                    ) : (
+                      <FontAwesome5 name="paw" size={18} color="#93C5FD" />
+                    )}
+                    {pet.activeStatus === 'IN_SHELTER' && (
+                      <View style={styles.shelterMiniBadge}>
+                        <Feather name="home" size={9} color="#FFFFFF" />
+                      </View>
+                    )}
                   </View>
-                )}
+                  <UIText size="xs" bold tone="inverse" numberOfLines={1} style={{ marginTop: 6 }}>
+                    {pet.name}
+                  </UIText>
+                  <UIText size="2xs" style={{ color: 'rgba(219, 234, 254, 0.85)' }} numberOfLines={1}>
+                    {pet.activeStatus === 'IN_SHELTER' ? 'In Shelter' : (pet.breed || pet.species)}
+                  </UIText>
+                </TouchableOpacity>
+              ))
+            )}
+
+            <TouchableOpacity
+              style={styles.petChip}
+              onPress={() => onNavigate && onNavigate('mypets', 'form')}
+            >
+              <View style={styles.addPetCircle}>
+                <Feather name="plus" size={20} color="#FFFFFF" />
               </View>
-              <Text style={styles.petNameLabel}>{pet.name}</Text>
-              <Text style={styles.petBreedLabel} numberOfLines={1}>{pet.breed}</Text>
-            </View>
-          ))}
-
-          {/* Add Pet dashed circular launcher */}
-          <TouchableOpacity 
-            style={styles.addPetLauncher} 
-            onPress={() => onNavigate ? onNavigate('mypets', 'form') : handleAction('Add Pet Form')}
-          >
-            <View style={styles.dashedCircle}>
-              <Feather name="plus" size={20} color="#FFF" />
-            </View>
-            <Text style={styles.addPetLabel}>Add Pet</Text>
-            <Text style={styles.petBreedLabel}>New Profile</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-
-      {/* 3. Action Grid shortcuts (2x2 Matrix) */}
-      <View style={styles.gridSection}>
-        <View style={styles.gridRow}>
-          <TouchableOpacity 
-            style={styles.gridCard} 
-            onPress={() => onNavigate ? onNavigate('store', 'pets') : handleAction('Marketplace')}
-          >
-            <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
-              <Feather name="shopping-bag" size={18} color={COLORS.primary} />
-            </View>
-            <View style={styles.gridCardText}>
-              <Text style={styles.gridCardTitleText}>Marketplace</Text>
-              <Text style={styles.gridCardSubText}>Adopt or buy pets</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.gridCard} 
-            onPress={() => onNavigate ? onNavigate('findClinics') : handleAction('Nearby Vet')}
-          >
-            <View style={[styles.iconCircle, { backgroundColor: '#FFF5F5' }]}>
-              <Feather name="activity" size={18} color="#EF4444" />
-            </View>
-            <View style={styles.gridCardText}>
-              <Text style={styles.gridCardTitleText}>Nearby Vet</Text>
-              <Text style={styles.gridCardSubText}>Find veterinarians</Text>
-            </View>
-          </TouchableOpacity>
+              <UIText size="xs" bold tone="inverse" style={{ marginTop: 6 }}>Add Pet</UIText>
+              <UIText size="2xs" style={{ color: 'rgba(219, 234, 254, 0.85)' }}>New Profile</UIText>
+            </TouchableOpacity>
+          </ScrollView>
         </View>
 
-        <View style={styles.gridRow}>
-          <TouchableOpacity style={styles.gridCard} onPress={() => handleAction('Shelter')}>
-            <View style={[styles.iconCircle, { backgroundColor: '#F0FDF4' }]}>
-              <Feather name="home" size={18} color="#16A34A" />
-            </View>
-            <View style={styles.gridCardText}>
-              <Text style={styles.gridCardTitleText}>Shelter</Text>
-              <Text style={styles.gridCardSubText}>Board your pets</Text>
-            </View>
-          </TouchableOpacity>
+        {/* Upcoming Vaccine Reminder — ONLY rendered when a valid future/today date exists */}
+        {upcomingVaccine ? (
+          <Card p="md" variant="filled" style={{ borderColor: tokens.primaryBorder }}>
+            <HStack space="sm" align="center">
+              <Box p="sm" rounded="md" bg={tokens.primarySoft}>
+                <Feather name="calendar" size={16} color={tokens.primary} />
+              </Box>
+              <View style={{ flex: 1 }}>
+                <UIText size="xs" bold tone="primary">Upcoming Vaccine Reminder</UIText>
+                <UIText size="xs" tone="secondary">
+                  {upcomingVaccine.petName}’s {upcomingVaccine.vaccineLabel} is due{' '}
+                  {upcomingVaccine.daysAway === 0
+                    ? 'today'
+                    : upcomingVaccine.daysAway === 1
+                    ? 'tomorrow'
+                    : `on ${upcomingVaccine.dateObj.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+                  .
+                </UIText>
+              </View>
+            </HStack>
+          </Card>
+        ) : null}
 
-          <TouchableOpacity style={styles.gridCard} onPress={() => handleAction('Find Trainer')}>
-            <View style={[styles.iconCircle, { backgroundColor: '#FAF5FF' }]}>
-              <Feather name="award" size={18} color="#8B5CF6" />
-            </View>
-            <View style={styles.gridCardText}>
-              <Text style={styles.gridCardTitleText}>Find Trainer</Text>
-              <Text style={styles.gridCardSubText}>Expert pet trainee</Text>
-            </View>
-          </TouchableOpacity>
+        {/* 3. Clean 2-Button-Per-Row Action Matrix */}
+        <VStack space="md">
+          <HStack space="md">
+            {quickActions.slice(0, 2).map((qa) => (
+              <TouchableOpacity
+                key={qa.title}
+                activeOpacity={0.85}
+                style={{ flex: 1 }}
+                onPress={qa.onPress}
+              >
+                <Card p="md">
+                  <HStack space="sm" align="center">
+                    <Box
+                      rounded="full"
+                      style={{
+                        width: 42,
+                        height: 42,
+                        backgroundColor: qa.bg,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Feather name={qa.icon} size={18} color={qa.color} />
+                    </Box>
+                    <View style={{ flex: 1 }}>
+                      <Heading size="xs" numberOfLines={1}>{qa.title}</Heading>
+                      <UIText size="2xs" tone="muted" numberOfLines={1} style={{ marginTop: 1 }}>
+                        {qa.sub}
+                      </UIText>
+                    </View>
+                  </HStack>
+                </Card>
+              </TouchableOpacity>
+            ))}
+          </HStack>
+
+          <HStack space="md">
+            {quickActions.slice(2, 4).map((qa) => (
+              <TouchableOpacity
+                key={qa.title}
+                activeOpacity={0.85}
+                style={{ flex: 1 }}
+                onPress={qa.onPress}
+              >
+                <Card p="md">
+                  <HStack space="sm" align="center">
+                    <Box
+                      rounded="full"
+                      style={{
+                        width: 42,
+                        height: 42,
+                        backgroundColor: qa.bg,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Feather name={qa.icon} size={18} color={qa.color} />
+                    </Box>
+                    <View style={{ flex: 1 }}>
+                      <Heading size="xs" numberOfLines={1}>{qa.title}</Heading>
+                      <UIText size="2xs" tone="muted" numberOfLines={1} style={{ marginTop: 1 }}>
+                        {qa.sub}
+                      </UIText>
+                    </View>
+                  </HStack>
+                </Card>
+              </TouchableOpacity>
+            ))}
+          </HStack>
+        </VStack>
+
+        {/* 4. Recommended Products */}
+        <VStack space="sm">
+          <HStack justify="space-between" align="center">
+            <Heading size="md">Recommended for You</Heading>
+            <TouchableOpacity onPress={() => onNavigate && onNavigate('store', 'products')}>
+              <UIText size="xs" bold tone="primary">View Store</UIText>
+            </TouchableOpacity>
+          </HStack>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+            {loading ? (
+              [1, 2, 3].map((k) => (
+                <Card key={k} p="sm" style={{ width: 154 }}>
+                  <SkeletonBox height={96} radius={10} />
+                  <SkeletonBox width="80%" height={12} style={{ marginTop: 8 }} />
+                  <SkeletonBox width="50%" height={12} style={{ marginTop: 6 }} />
+                </Card>
+              ))
+            ) : recProducts.length === 0 ? (
+              <Card p="md" variant="outline" style={{ width: 260 }}>
+                <UIText size="xs" tone="muted">Open the Pet Store to browse food, toys, and accessories.</UIText>
+              </Card>
+            ) : (
+              recProducts.map((product) => {
+                const imgUri = (product.images && product.images[0]) || product.image;
+                const price = product.salePrice || product.regularPrice || product.price || 0;
+                return (
+                  <TouchableOpacity
+                    key={product._id || product.id}
+                    activeOpacity={0.85}
+                    onPress={() => onNavigate && onNavigate('store', 'products', product._id || product.id)}
+                  >
+                    <Card p="sm" style={{ width: 156 }}>
+                      {imgUri ? (
+                        <Image
+                          source={{ uri: imgUri }}
+                          style={[styles.recImg, { backgroundColor: tokens.surfaceSubtle }]}
+                        />
+                      ) : (
+                        <Box
+                          rounded="md"
+                          bg="subtle"
+                          style={{ height: 96, alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          <Feather name="package" size={24} color={tokens.textMuted} />
+                        </Box>
+                      )}
+                      <UIText size="xs" semibold numberOfLines={1} style={{ marginTop: 8 }}>
+                        {product.name}
+                      </UIText>
+                      <UIText size="xs" bold tone="primary" style={{ marginTop: 2 }}>
+                        PKR {Number(price).toLocaleString()}
+                      </UIText>
+                    </Card>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </ScrollView>
+        </VStack>
+
+        {/* 5. Dynamic Recent Activity (Shows Top 2 Most Recent + View All Button) */}
+        <VStack space="sm">
+          <HStack justify="space-between" align="center">
+            <Heading size="md">Recent Activity</Heading>
+            {allActivities.length > 0 && (
+              <TouchableOpacity
+                style={[styles.viewAllPill, { backgroundColor: tokens.primarySoft }]}
+                onPress={() => setAllActivityOpen(true)}
+              >
+                <UIText size="xs" bold tone="primary">View All ({allActivities.length})</UIText>
+              </TouchableOpacity>
+            )}
+          </HStack>
+
+          <Card p="md">
+            {loading ? (
+              <VStack space="sm">
+                <SkeletonBox height={36} />
+                <SkeletonBox height={36} />
+              </VStack>
+            ) : topTwoActivities.length === 0 ? (
+              <UIText size="xs" tone="muted" center style={{ paddingVertical: 10 }}>
+                Your recent orders, shelter stays, pet updates, and alerts will appear here.
+              </UIText>
+            ) : (
+              <VStack space="none">
+                {topTwoActivities.map((act, idx) => renderActivityRow(act, idx, topTwoActivities.length))}
+              </VStack>
+            )}
+          </Card>
+        </VStack>
+      </VStack>
+
+      {/* All Recent Activity Modal */}
+      <Modal
+        visible={allActivityOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAllActivityOpen(false)}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: tokens.overlay }]}>
+          <Card p="xl" style={{ width: '100%', maxWidth: 460, maxHeight: '84%' }}>
+            <HStack justify="space-between" align="center" style={{ marginBottom: 12 }}>
+              <View>
+                <Heading size="lg">All Activity</Heading>
+                <UIText size="xs" tone="muted">{allActivities.length} recorded actions</UIText>
+              </View>
+              <TouchableOpacity onPress={() => setAllActivityOpen(false)}>
+                <Feather name="x" size={20} color={tokens.textMuted} />
+              </TouchableOpacity>
+            </HStack>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <VStack space="none">
+                {allActivities.map((act, idx) => renderActivityRow(act, idx, allActivities.length))}
+              </VStack>
+            </ScrollView>
+          </Card>
         </View>
-      </View>
-
-      {/* 4. Recommended Services / Products Column */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Recommended for You</Text>
-        <TouchableOpacity onPress={() => onNavigate ? onNavigate('store') : handleAction('Store')}>
-          <Text style={styles.viewAllText}>View all</Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalCardsScroll}>
-        {recProducts.map((product) => (
-          <TouchableOpacity 
-            key={product._id} 
-            style={styles.recCard} 
-            onPress={() => onNavigate ? onNavigate('store') : handleAction('Store')}
-          >
-            <Image 
-              source={{ uri: (product.images && product.images.length > 0) ? product.images[0] : (product.image || 'https://images.unsplash.com/photo-1585499103188-5972f78a7270?auto=format&fit=crop&q=80&w=240') }} 
-              style={styles.recCardImage} 
-            />
-            <View style={styles.recCardContent}>
-              <Text style={styles.recCardTitle} numberOfLines={1}>{product.name}</Text>
-              <Text style={styles.recCardBookLink}>PKR {product.price}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      {/* 5. Recent Activity Log */}
-      <Text style={styles.sectionTitle}>Recent Activity</Text>
-      
-      <View style={styles.activityFeedBox}>
-        {activities.map((act, index) => (
-          <View key={act.id}>
-            <View style={styles.activityItem}>
-              <View style={[styles.activityIconWrapper, { 
-                backgroundColor: act.type === 'sale' || act.type === 'adoption' ? '#EFF6FF' :
-                                 act.type === 'archive' ? '#FFF5F5' :
-                                 act.type === 'vaccine' ? '#F0FDF4' : '#F8FAFC' 
-              }]}>
-                <Feather 
-                  name={
-                    act.type === 'sale' || act.type === 'adoption' ? 'shopping-bag' :
-                    act.type === 'archive' ? 'archive' :
-                    act.type === 'vaccine' ? 'shield' : 'info'
-                  } 
-                  size={16} 
-                  color={
-                    act.type === 'sale' || act.type === 'adoption' ? COLORS.primary :
-                    act.type === 'archive' ? '#EF4444' :
-                    act.type === 'vaccine' ? '#16A34A' : '#64748B'
-                  } 
-                />
-              </View>
-              <View style={styles.activityTextWrapper}>
-                <Text style={styles.activityMessageText}>{act.message}</Text>
-                <Text style={styles.activityTimeText}>{act.time}</Text>
-              </View>
-            </View>
-            {index < activities.length - 1 && <View style={styles.activitySeparator} />}
-          </View>
-        ))}
-      </View>
-
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContainer: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
   contentContainer: {
-    padding: 20,
-    paddingBottom: 40,
+    padding: 16,
+    paddingBottom: 32,
   },
-  
-  /* Greeting */
-  greetingRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  greetingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  avatarWrapper: {
+  avatarWrap: {
     position: 'relative',
   },
-  userAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  defaultAvatarIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activeIndicator: {
+  onlineDot: {
     position: 'absolute',
-    bottom: 1,
-    right: 1,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#10B981',
-    borderWidth: 1.5,
-    borderColor: '#FFF',
-  },
-  greetingTextContainer: {
-    flexDirection: 'column',
-  },
-  welcomeBackText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  userNameText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  notificationBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  badgeDot: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#EF4444',
-  },
-
-  /* Pets Card */
-  myPetsCard: {
-    borderRadius: 24,
-    padding: 20,
-    marginBottom: 20,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  petsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  petsHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  petsCardTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#FFF',
-  },
-  viewPetsLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  viewPetsText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  petsListContainer: {
-    flexDirection: 'row',
-    gap: 14,
-    alignItems: 'center',
-  },
-  petItem: {
-    alignItems: 'center',
-    width: 70,
-  },
-  petImageFrame: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    right: 0,
+    bottom: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#16A34A',
     borderWidth: 2,
-    borderColor: '#FFF',
+  },
+  petsHeroCard: {
+    borderRadius: 22,
+    padding: 18,
+    position: 'relative',
     overflow: 'hidden',
+  },
+  heroOrb: {
+    position: 'absolute',
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    right: -45,
+    top: -60,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  heroPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  petChip: {
+    alignItems: 'center',
+    width: 74,
+  },
+  petAvatarFrame: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2.5,
+    borderColor: 'rgba(255,255,255,0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  petImg: {
+    width: 53,
+    height: 53,
+    borderRadius: 27,
+  },
+  shelterMiniBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#D97706',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addPetCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  recImg: {
+    width: '100%',
+    height: 96,
+    borderRadius: 10,
     backgroundColor: '#E2E8F0',
   },
-  petAvatarImg: {
-    width: '100%',
-    height: '100%',
+  viewAllPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
-  defaultPetAvatar: {
+  modalOverlay: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  petNameLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#FFF',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  petBreedLabel: {
-    fontSize: 8,
-    color: '#E0F2FE',
-    fontWeight: '600',
-    textAlign: 'center',
-    marginTop: 1,
-  },
-  addPetLauncher: {
-    alignItems: 'center',
-    width: 70,
-  },
-  dashedCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 1.5,
-    borderColor: '#FFF',
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addPetLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#FFF',
-    marginTop: 6,
-  },
-
-  /* Grid access cards */
-  gridSection: {
-    marginBottom: 20,
-    gap: 12,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  gridCard: {
-    flex: 1,
-    backgroundColor: '#FFF',
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-    borderRadius: 18,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.02,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gridCardText: {
-    flex: 1,
-  },
-  gridCardTitleText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  gridCardSubText: {
-    fontSize: 9,
-    color: '#64748B',
-    fontWeight: '600',
-    marginTop: 1,
-  },
-
-  /* Recommended Services Row */
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '850',
-    color: '#0F172A',
-    marginBottom: 12,
-  },
-  viewAllText: {
-    fontSize: 11,
-    color: COLORS.primary,
-    fontWeight: '800',
-  },
-  horizontalCardsScroll: {
-    flexDirection: 'row',
-    gap: 14,
-    paddingBottom: 16,
-    marginBottom: 10,
-  },
-  recCard: {
-    width: 140,
-    backgroundColor: '#FFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  recCardImage: {
-    width: '100%',
-    height: 100,
-  },
-  recCardContent: {
-    padding: 10,
-  },
-  recCardTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  recCardBookLink: {
-    fontSize: 10,
-    color: COLORS.primary,
-    fontWeight: '800',
-    marginTop: 4,
-  },
-
-  /* Activity Feed Box */
-  activityFeedBox: {
-    backgroundColor: '#FFF',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
     padding: 16,
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.02,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  activityItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  activityIconWrapper: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activityTextWrapper: {
-    flex: 1,
-  },
-  activityMessageText: {
-    fontSize: 11,
-    color: '#334155',
-    lineHeight: 15,
-    fontWeight: '500',
-  },
-  activityTimeText: {
-    fontSize: 9,
-    color: '#94A3B8',
-    marginTop: 2,
-    fontWeight: '600',
-  },
-  activitySeparator: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 12,
   },
 });

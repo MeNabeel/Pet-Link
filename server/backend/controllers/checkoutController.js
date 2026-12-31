@@ -510,7 +510,6 @@ exports.createCheckoutSession = async (req, res) => {
 
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
-        payment_method_types: ['card'],
         line_items: lineItems,
         ...(customerEmail && customerEmail.includes('@') ? { customer_email: customerEmail.trim() } : {}),
         client_reference_id: String(orderId),

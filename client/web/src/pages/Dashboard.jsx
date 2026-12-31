@@ -1174,45 +1174,17 @@ export default function Dashboard({ onLogout }) {
             onClick={() => { setActiveTab('chat'); setIsMobileOpen(false); }}
             tabIndex={0}
             title={unreadChatCount > 0 ? `Pet Messages (${unreadChatCount} unread)` : 'Pet Messages'}
-            style={{ position: 'relative' }}
           >
-            <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+            <span className="dash-side-icon-wrap">
               <MessageSquareCode size={18} />
-              {unreadChatCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    top: '-3px',
-                    right: '-4px',
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    backgroundColor: '#EF4444',
-                    border: '1.5px solid #FFFFFF'
-                  }}
-                />
-              )}
+              {unreadChatCount > 0 && <span className="dash-side-unread-dot" aria-hidden="true" />}
             </span>
-            <span className="dash-side-link-text" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 1 }}>
-              <span>Pet Messages</span>
-              {unreadChatCount > 0 && (
-                <span
-                  style={{
-                    marginLeft: 'auto',
-                    backgroundColor: '#EF4444',
-                    color: '#FFFFFF',
-                    fontSize: '10.5px',
-                    fontWeight: 800,
-                    padding: '1px 6px',
-                    borderRadius: '999px',
-                    lineHeight: 1.4
-                  }}
-                >
-                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
-                </span>
-              )}
-            </span>
+            <span className="dash-side-link-text">Pet Messages</span>
+            {unreadChatCount > 0 && (
+              <span className="dash-side-unread-pill" aria-label={`${unreadChatCount} unread messages`}>
+                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+              </span>
+            )}
             <span className="dash-side-tooltip" role="tooltip">
               {unreadChatCount > 0 ? `Pet Messages (${unreadChatCount} new)` : 'Pet Messages'}
             </span>

@@ -721,15 +721,34 @@ export default function ClinicsServices({ user }) {
                 <Stethoscope size={26} />
               </div>
               <h4>No veterinary clinics found</h4>
-              <p>No clinics match your current filter settings {locationSummary}. Reset filters or widen the radius to discover nearby vets.</p>
-              <button
-                type="button"
-                className="empty-reset-btn"
-                onClick={handleResetFilters}
-              >
-                <RefreshCw size={14} />
-                <span>Reset Filters</span>
-              </button>
+              <p>No clinics match your current filter settings {locationSummary}. Try searching that area directly or resetting filters.</p>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                {searchTerm.trim() && (
+                  <button
+                    type="button"
+                    className="empty-reset-btn"
+                    style={{ backgroundColor: '#0066CC', color: '#FFFFFF', borderColor: '#0066CC' }}
+                    onClick={() => {
+                      const areaQuery = searchTerm.trim();
+                      activePinIdRef.current = null;
+                      setExactLocationFilter(areaQuery);
+                      setCustomCityInput(areaQuery);
+                      setSearchTerm('');
+                    }}
+                  >
+                    <MapPin size={14} />
+                    <span>Search Vets Near &ldquo;{searchTerm.trim()}&rdquo;</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="empty-reset-btn"
+                  onClick={handleResetFilters}
+                >
+                  <RefreshCw size={14} />
+                  <span>Reset Filters</span>
+                </button>
+              </div>
             </div>
           ) : viewMode === 'cards' ? (
             /* VIEW 1: CLEAN TYPOGRAPHIC VET CARDS (NO AI / STOCK PHOTOS) */

@@ -59,18 +59,105 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass.kumi.systems/api/interpreter'
 ];
 
-// Built-in coordinates for major cities (used alongside TomTom Geocoding)
+// Built-in coordinates for major Pakistani cities & popular residential societies
 const CITY_COORDINATES = {
-  lahore: { lat: 31.5204, lng: 74.3587, label: 'Lahore, Pakistan' },
-  karachi: { lat: 24.8607, lng: 67.0011, label: 'Karachi, Pakistan' },
-  islamabad: { lat: 33.6844, lng: 73.0479, label: 'Islamabad, Pakistan' },
-  rawalpindi: { lat: 33.5651, lng: 73.0169, label: 'Rawalpindi, Pakistan' },
-  faisalabad: { lat: 31.4504, lng: 73.1350, label: 'Faisalabad, Pakistan' },
-  multan: { lat: 30.1575, lng: 71.5249, label: 'Multan, Pakistan' },
-  peshawar: { lat: 34.0151, lng: 71.5249, label: 'Peshawar, Pakistan' },
-  quetta: { lat: 30.1798, lng: 66.9750, label: 'Quetta, Pakistan' },
-  gujranwala: { lat: 32.1877, lng: 74.1945, label: 'Gujranwala, Pakistan' },
-  sialkot: { lat: 32.4945, lng: 74.5229, label: 'Sialkot, Pakistan' }
+  lahore: { lat: 31.5204, lng: 74.3587, label: 'Lahore, Pakistan', city: 'lahore' },
+  karachi: { lat: 24.8607, lng: 67.0011, label: 'Karachi, Pakistan', city: 'karachi' },
+  islamabad: { lat: 33.6844, lng: 73.0479, label: 'Islamabad, Pakistan', city: 'islamabad' },
+  rawalpindi: { lat: 33.5651, lng: 73.0169, label: 'Rawalpindi, Pakistan', city: 'rawalpindi' },
+  faisalabad: { lat: 31.4504, lng: 73.1350, label: 'Faisalabad, Pakistan', city: 'faisalabad' },
+  multan: { lat: 30.1575, lng: 71.5249, label: 'Multan, Pakistan', city: 'multan' },
+  peshawar: { lat: 34.0151, lng: 71.5249, label: 'Peshawar, Pakistan', city: 'peshawar' },
+  quetta: { lat: 30.1798, lng: 66.9750, label: 'Quetta, Pakistan', city: 'quetta' },
+  gujranwala: { lat: 32.1877, lng: 74.1945, label: 'Gujranwala, Pakistan', city: 'gujranwala' },
+  sialkot: { lat: 32.4945, lng: 74.5229, label: 'Sialkot, Pakistan', city: 'sialkot' }
+};
+
+// Popular Pakistani areas/societies for instant, unambiguous geocoding (prevents wrong-city/wrong-country matches)
+const AREA_COORDINATES = {
+  'bahria town lahore': { lat: 31.3676, lng: 74.1818, label: 'Bahria Town, Lahore, Pakistan', city: 'lahore' },
+  'bahria lahore': { lat: 31.3676, lng: 74.1818, label: 'Bahria Town, Lahore, Pakistan', city: 'lahore' },
+  'bahria orchard lahore': { lat: 31.3189, lng: 74.2211, label: 'Bahria Orchard, Lahore, Pakistan', city: 'lahore' },
+  'bahria orchard': { lat: 31.3189, lng: 74.2211, label: 'Bahria Orchard, Lahore, Pakistan', city: 'lahore' },
+  'bahria town rawalpindi': { lat: 33.5226, lng: 73.0951, label: 'Bahria Town, Rawalpindi, Pakistan', city: 'rawalpindi' },
+  'bahria rawalpindi': { lat: 33.5226, lng: 73.0951, label: 'Bahria Town, Rawalpindi, Pakistan', city: 'rawalpindi' },
+  'bahria town islamabad': { lat: 33.5226, lng: 73.0951, label: 'Bahria Town, Islamabad/Rawalpindi, Pakistan', city: 'islamabad' },
+  'bahria enclave': { lat: 33.6889, lng: 73.2089, label: 'Bahria Enclave, Islamabad, Pakistan', city: 'islamabad' },
+  'bahria enclave islamabad': { lat: 33.6889, lng: 73.2089, label: 'Bahria Enclave, Islamabad, Pakistan', city: 'islamabad' },
+  'bahria town karachi': { lat: 25.0085, lng: 67.3266, label: 'Bahria Town, Karachi, Pakistan', city: 'karachi' },
+  'bahria karachi': { lat: 25.0085, lng: 67.3266, label: 'Bahria Town, Karachi, Pakistan', city: 'karachi' },
+  'johar town': { lat: 31.4697, lng: 74.2728, label: 'Johar Town, Lahore, Pakistan', city: 'lahore' },
+  'johar town lahore': { lat: 31.4697, lng: 74.2728, label: 'Johar Town, Lahore, Pakistan', city: 'lahore' },
+  'dha lahore': { lat: 31.4720, lng: 74.4071, label: 'DHA, Lahore, Pakistan', city: 'lahore' },
+  'dha phase 5 lahore': { lat: 31.4614, lng: 74.4090, label: 'DHA Phase 5, Lahore, Pakistan', city: 'lahore' },
+  'dha phase 6 lahore': { lat: 31.4673, lng: 74.4426, label: 'DHA Phase 6, Lahore, Pakistan', city: 'lahore' },
+  'gulberg lahore': { lat: 31.5105, lng: 74.3490, label: 'Gulberg, Lahore, Pakistan', city: 'lahore' },
+  'model town lahore': { lat: 31.4839, lng: 74.3257, label: 'Model Town, Lahore, Pakistan', city: 'lahore' },
+  'wapda town lahore': { lat: 31.4321, lng: 74.2654, label: 'Wapda Town, Lahore, Pakistan', city: 'lahore' },
+  'valencia lahore': { lat: 31.4044, lng: 74.2602, label: 'Valencia Town, Lahore, Pakistan', city: 'lahore' },
+  'lake city lahore': { lat: 31.3568, lng: 74.2367, label: 'Lake City, Lahore, Pakistan', city: 'lahore' },
+  'dha karachi': { lat: 24.8055, lng: 67.0643, label: 'DHA, Karachi, Pakistan', city: 'karachi' },
+  'clifton karachi': { lat: 24.8138, lng: 67.0300, label: 'Clifton, Karachi, Pakistan', city: 'karachi' },
+  'gulshan e iqbal karachi': { lat: 24.9200, lng: 67.0942, label: 'Gulshan-e-Iqbal, Karachi, Pakistan', city: 'karachi' },
+  'f-7 islamabad': { lat: 33.7215, lng: 73.0564, label: 'F-7, Islamabad, Pakistan', city: 'islamabad' },
+  'f-8 islamabad': { lat: 33.7115, lng: 73.0389, label: 'F-8, Islamabad, Pakistan', city: 'islamabad' },
+  'f-10 islamabad': { lat: 33.6941, lng: 73.0110, label: 'F-10, Islamabad, Pakistan', city: 'islamabad' }
+};
+
+// Strict Pakistan geographic bounding box + foreign border/country exclusion
+const isPointInPakistan = (lat, lng) => {
+  const a = parseFloat(lat);
+  const o = parseFloat(lng);
+  if (isNaN(a) || isNaN(o)) return false;
+  if (a < 23.5 || a > 37.2 || o < 60.8 || o > 77.9) return false;
+  // Exclude Amritsar / Indian Punjab pocket immediately east of Lahore-Wagah border (lng > 74.58 around Lahore lat)
+  if (a >= 30.8 && a <= 32.1 && o > 74.58) return false;
+  return true;
+};
+
+const FOREIGN_LOCATION_REGEX = /\b(india|amritsar|tarn taran|firozpur|gurdaspur|pathankot|jalandhar|ludhiana|chandigarh|haryana|rajasthan|gujarat|egypt|bahariya|iran|afghanistan|kabul|kandahar|china|xinjiang|united arab emirates|dubai|oman)\b/i;
+
+const isClinicInPakistan = (clinic, countryCode = '', rawCountry = '') => {
+  if (!clinic) return false;
+  if (countryCode && String(countryCode).toUpperCase() !== 'PK') return false;
+  if (rawCountry && !/pakistan/i.test(String(rawCountry))) return false;
+  if (clinic.latitude !== null && clinic.latitude !== undefined && clinic.longitude !== null && clinic.longitude !== undefined) {
+    if (!isPointInPakistan(clinic.latitude, clinic.longitude)) return false;
+  }
+  const combinedText = `${clinic.name || ''} ${clinic.formattedAddress || ''}`;
+  if (FOREIGN_LOCATION_REGEX.test(combinedText)) return false;
+  return true;
+};
+
+// Detect which major Pakistani city a coordinate or text belongs to
+const detectNearestMajorCity = (lat, lng) => {
+  if (lat === null || lat === undefined || lng === null || lng === undefined) return '';
+  let best = '';
+  let bestDist = Infinity;
+  for (const [cityKey, info] of Object.entries(CITY_COORDINATES)) {
+    const d = haversineKm(lat, lng, info.lat, info.lng);
+    if (d !== null && d < bestDist) {
+      bestDist = d;
+      best = cityKey;
+    }
+  }
+  return bestDist <= 65 ? best : '';
+};
+
+const matchesRequestedCity = (clinic, requestedCityKey) => {
+  if (!requestedCityKey) return true;
+  const req = requestedCityKey.toLowerCase();
+  const addr = String(clinic.formattedAddress || '').toLowerCase();
+  // Rawalpindi and Islamabad are twin cities (allow cross-border twin city if within radius)
+  const twinCities = req === 'islamabad' ? ['islamabad', 'rawalpindi'] : (req === 'rawalpindi' ? ['rawalpindi', 'islamabad'] : [req]);
+  for (const otherCity of Object.keys(CITY_COORDINATES)) {
+    if (twinCities.includes(otherCity)) continue;
+    const regex = new RegExp(`\\b${otherCity}\\b`, 'i');
+    if (regex.test(addr) && !twinCities.some((tc) => new RegExp(`\\b${tc}\\b`, 'i').test(addr))) {
+      return false;
+    }
+  }
+  return true;
 };
 
 // Pure-JS Haversine distance (km) to avoid N+1 database calls
@@ -381,48 +468,107 @@ const fetchTomTomJson = async (url, label = 'TomTom Search API') => {
   }
 };
 
-// Helper: Resolve city OR exact location/area/address to { lat, lng, label }
-// Priority: built-in major city map -> TomTom Geocoding (Pakistan-biased) -> OSM Nominatim fallback
-const resolveCityCoordinates = async (query, tomtomKey) => {
+// Helper: Resolve Pakistani city OR exact location/area/society to { lat, lng, label, city }
+// Strictly locked to Pakistan (countrySet=PK / countrycodes=pk) and biased toward the user's selected city or GPS
+const resolveCityCoordinates = async (query, tomtomKey, bias = {}) => {
   if (!query) return null;
   const trimmed = String(query).trim();
-  const key = trimmed.toLowerCase();
-  if (CITY_COORDINATES[key]) {
-    return CITY_COORDINATES[key];
+  const normalized = trimmed.toLowerCase().replace(/[,.\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  if (CITY_COORDINATES[normalized]) {
+    return CITY_COORDINATES[normalized];
   }
+  if (AREA_COORDINATES[normalized]) {
+    return AREA_COORDINATES[normalized];
+  }
+
+  // Handle ambiguous society names like "bahria" or "bahria town" or "dha" using city/GPS bias!
+  const biasCity = (bias.city || detectNearestMajorCity(bias.lat, bias.lng) || 'lahore').toLowerCase();
+  const withBiasCity = `${normalized} ${biasCity}`;
+  if (AREA_COORDINATES[withBiasCity]) {
+    return AREA_COORDINATES[withBiasCity];
+  }
+  if (/^bahria(\s+town)?$/i.test(normalized)) {
+    const bahriaKey = `bahria town ${biasCity}`;
+    if (AREA_COORDINATES[bahriaKey]) {
+      return AREA_COORDINATES[bahriaKey];
+    }
+    return AREA_COORDINATES['bahria town lahore'];
+  }
+
+  // Append bias city if query doesn't mention any Pakistani city yet
+  const mentionsCity = Object.keys(CITY_COORDINATES).some((c) => normalized.includes(c));
+  const searchQuery = !mentionsCity && biasCity ? `${trimmed}, ${biasCity}, Pakistan` : `${trimmed}, Pakistan`;
+
+  const latBiasParam =
+    bias.lat !== null && bias.lat !== undefined && bias.lng !== null && bias.lng !== undefined && isPointInPakistan(bias.lat, bias.lng)
+      ? `&lat=${encodeURIComponent(bias.lat)}&lon=${encodeURIComponent(bias.lng)}`
+      : '';
+
   if (tomtomKey) {
-    const geoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(trimmed)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=1`;
-    const geoRes = await fetchTomTomJson(geoUrl, 'TomTom Geocode API');
-    if (geoRes.ok && Array.isArray(geoRes.data.results) && geoRes.data.results.length > 0) {
-      const pos = geoRes.data.results[0].position;
-      if (pos && typeof pos.lat === 'number' && typeof pos.lon === 'number') {
-        return { lat: pos.lat, lng: pos.lon, label: geoRes.data.results[0].address?.freeformAddress || trimmed };
+    // 1. TomTom Fuzzy Search (Pakistan-locked) — best for housing societies (Bahria Town, DHA, Wapda Town, etc.)
+    const fuzzyUrl = `https://api.tomtom.com/search/2/search/${encodeURIComponent(searchQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&idxSet=Geo,PAD,Addr&limit=3${latBiasParam}`;
+    const fuzzyRes = await fetchTomTomJson(fuzzyUrl, 'TomTom Fuzzy Location API');
+    if (fuzzyRes.ok && Array.isArray(fuzzyRes.data.results)) {
+      const valid = fuzzyRes.data.results.find(
+        (r) =>
+          r.position &&
+          isPointInPakistan(r.position.lat, r.position.lon) &&
+          (!r.address?.countryCode || r.address.countryCode.toUpperCase() === 'PK')
+      );
+      if (valid) {
+        const resolvedCity = (valid.address?.municipality || detectNearestMajorCity(valid.position.lat, valid.position.lon) || biasCity).toLowerCase();
+        return {
+          lat: valid.position.lat,
+          lng: valid.position.lon,
+          label: valid.address?.freeformAddress || trimmed,
+          city: resolvedCity
+        };
       }
     }
-    // Retry without countrySet restriction in case user entered a non-PK address or landmark
-    const globalGeoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(trimmed)}.json?key=${encodeURIComponent(tomtomKey)}&limit=1`;
-    const globalRes = await fetchTomTomJson(globalGeoUrl, 'TomTom Global Geocode API');
-    if (globalRes.ok && Array.isArray(globalRes.data.results) && globalRes.data.results.length > 0) {
-      const pos = globalRes.data.results[0].position;
-      if (pos && typeof pos.lat === 'number' && typeof pos.lon === 'number') {
-        return { lat: pos.lat, lng: pos.lon, label: globalRes.data.results[0].address?.freeformAddress || trimmed };
+
+    // 2. TomTom Geocode API (Pakistan-locked)
+    const geoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(searchQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=3${latBiasParam}`;
+    const geoRes = await fetchTomTomJson(geoUrl, 'TomTom Geocode API');
+    if (geoRes.ok && Array.isArray(geoRes.data.results)) {
+      const valid = geoRes.data.results.find(
+        (r) =>
+          r.position &&
+          isPointInPakistan(r.position.lat, r.position.lon) &&
+          (!r.address?.countryCode || r.address.countryCode.toUpperCase() === 'PK')
+      );
+      if (valid) {
+        const resolvedCity = (valid.address?.municipality || detectNearestMajorCity(valid.position.lat, valid.position.lon) || biasCity).toLowerCase();
+        return {
+          lat: valid.position.lat,
+          lng: valid.position.lon,
+          label: valid.address?.freeformAddress || trimmed,
+          city: resolvedCity
+        };
       }
     }
   }
-  // OpenStreetMap Nominatim fallback for exact areas/neighborhoods when TomTom key is absent or misses
+
+  // 3. OpenStreetMap Nominatim fallback (strictly locked to Pakistan: countrycodes=pk)
   try {
-    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pk&q=${encodeURIComponent(trimmed)}`;
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=3&countrycodes=pk&accept-language=en&q=${encodeURIComponent(searchQuery)}`;
     const nomRes = await fetch(nomUrl, {
       timeout: 7000,
-      headers: { 'User-Agent': 'PetLink-VetFinder/1.0' }
+      headers: { 'User-Agent': 'PetLink-VetFinder/1.0 (https://pet-link-ashen.vercel.app)' }
     });
     if (nomRes.ok) {
       const nomData = await nomRes.json();
-      if (Array.isArray(nomData) && nomData.length > 0) {
-        const latNum = parseFloat(nomData[0].lat);
-        const lonNum = parseFloat(nomData[0].lon);
-        if (!isNaN(latNum) && !isNaN(lonNum)) {
-          return { lat: latNum, lng: lonNum, label: nomData[0].display_name || trimmed };
+      if (Array.isArray(nomData)) {
+        const valid = nomData.find((item) => isPointInPakistan(item.lat, item.lon));
+        if (valid) {
+          const latNum = parseFloat(valid.lat);
+          const lonNum = parseFloat(valid.lon);
+          return {
+            lat: latNum,
+            lng: lonNum,
+            label: valid.display_name || trimmed,
+            city: detectNearestMajorCity(latNum, lonNum) || biasCity
+          };
         }
       }
     }
@@ -454,8 +600,8 @@ const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCi
     return [];
   }
   const safeRadius = Math.min(Math.max(Number(radiusMeters) || 25000, 3000), 35000);
-  // Fast indexed query (no full-table regex scan, avoids Overpass 504 timeouts on megacities)
-  const query = `[out:json][timeout:8];nwr["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});out center 40;`;
+  // Fast indexed query covering both amenity=veterinary and healthcare=veterinary
+  const query = `[out:json][timeout:8];(nwr["amenity"="veterinary"](around:${safeRadius},${centerLat},${centerLng});nwr["healthcare"="veterinary"](around:${safeRadius},${centerLat},${centerLng}););out center 40;`;
 
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
@@ -488,7 +634,7 @@ const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCi
           const openingHoursRaw = tags.opening_hours || '';
           const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
 
-          return {
+          const candidate = {
             googlePlaceId: placeId,
             placeId,
             provider: 'osm',
@@ -509,6 +655,7 @@ const fetchOsmNearbyVets = async (centerLat, centerLng, radiusMeters, fallbackCi
             providesEmergency: is24h,
             distance: null
           };
+          return isClinicInPakistan(candidate, '', tags['addr:country'] || '') ? candidate : null;
         })
         .filter(Boolean);
     } catch (err) {
@@ -534,7 +681,7 @@ const fetchNominatimNearbyVets = async (centerLat, centerLng, radiusKm = 25, fal
   const responses = await Promise.all(
     queries.map(async (q) => {
       try {
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&extratags=1&accept-language=en&viewbox=${viewbox}&bounded=1&limit=20`;
+        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&countrycodes=pk&addressdetails=1&extratags=1&accept-language=en&viewbox=${viewbox}&bounded=1&limit=20`;
         const res = await fetch(url, {
           timeout: 8000,
           headers: {
@@ -578,7 +725,7 @@ const fetchNominatimNearbyVets = async (centerLat, centerLng, radiusKm = 25, fal
       const openingHoursRaw = extra.opening_hours || '';
       const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
 
-      collected.push({
+      const candidate = {
         googlePlaceId: placeId,
         placeId,
         provider: 'nominatim',
@@ -598,7 +745,10 @@ const fetchNominatimNearbyVets = async (centerLat, centerLng, radiusKm = 25, fal
         startingFee: null,
         providesEmergency: is24h,
         distance: null
-      });
+      };
+      if (isClinicInPakistan(candidate, addrObj.country_code || '', addrObj.country || '')) {
+        collected.push(candidate);
+      }
     }
   }
 
@@ -666,7 +816,7 @@ const fetchPhotonNearbyVets = async (centerLat, centerLng, radiusKm = 25, fallba
         : `${fallbackCity || 'Local Area'}, Pakistan`;
       const is24h = /24\/7|emergency/i.test(name);
 
-      collected.push({
+      const candidate = {
         googlePlaceId: placeId,
         placeId,
         provider: 'photon',
@@ -686,7 +836,10 @@ const fetchPhotonNearbyVets = async (centerLat, centerLng, radiusKm = 25, fallba
         startingFee: null,
         providesEmergency: is24h,
         distance: null
-      });
+      };
+      if (isClinicInPakistan(candidate, props.countrycode || '', props.country || '')) {
+        collected.push(candidate);
+      }
     }
   }
 
@@ -814,9 +967,9 @@ exports.getNearbyClinics = async (req, res) => {
     const activeProvider = tomtomKey ? 'hybrid_tomtom_osm' : (googleKey ? 'google' : 'osm_only');
 
     const cacheKey = getCacheKey(
-      activeProvider,
-      effectiveLocationQuery ? '0' : lat,
-      effectiveLocationQuery ? '0' : lng,
+      `${activeProvider}_pk_v2`,
+      effectiveLocationQuery ? (cityText ? '0' : (lat || '0')) : lat,
+      effectiveLocationQuery ? (cityText ? '0' : (lng || '0')) : lng,
       radius,
       effectiveLocationQuery,
       providesEmergency || '',
@@ -829,38 +982,54 @@ exports.getNearbyClinics = async (req, res) => {
     }
 
     let finalClinics = [];
+    let resolvedCenterLat = null;
+    let resolvedCenterLng = null;
+    let targetCityKey = cityText.toLowerCase();
 
     if (activeProvider === 'hybrid_tomtom_osm' || activeProvider === 'osm_only') {
       // Determine search center: exact location / city takes priority over GPS coordinates
       let centerLat = null;
       let centerLng = null;
       let fallbackCityLabel = effectiveLocationQuery || '';
+      const userLatNum = lat ? parseFloat(lat) : null;
+      const userLngNum = lng ? parseFloat(lng) : null;
 
       if (effectiveLocationQuery) {
-        const resolved = await resolveCityCoordinates(effectiveLocationQuery, tomtomKey);
+        const resolved = await resolveCityCoordinates(effectiveLocationQuery, tomtomKey, {
+          lat: userLatNum,
+          lng: userLngNum,
+          city: cityText
+        });
         if (resolved) {
           centerLat = resolved.lat;
           centerLng = resolved.lng;
+          if (!targetCityKey && resolved.city) {
+            targetCityKey = resolved.city;
+          }
         }
-      } else if (lat && lng) {
-        centerLat = parseFloat(lat);
-        centerLng = parseFloat(lng);
+      } else if (userLatNum !== null && userLngNum !== null && isPointInPakistan(userLatNum, userLngNum)) {
+        centerLat = userLatNum;
+        centerLng = userLngNum;
+        targetCityKey = detectNearestMajorCity(centerLat, centerLng);
       } else {
-        // Default to Lahore if neither GPS nor city/location is supplied
+        // Default to Lahore if neither valid PK GPS nor city/location is supplied
         centerLat = CITY_COORDINATES.lahore.lat;
         centerLng = CITY_COORDINATES.lahore.lng;
         fallbackCityLabel = 'Lahore';
+        targetCityKey = 'lahore';
       }
+
+      resolvedCenterLat = centerLat;
+      resolvedCenterLng = centerLng;
 
       // Reference coords for distance badge:
       // If user entered an exact location/area, measure distance directly from THAT location!
-      const userLatNum = lat ? parseFloat(lat) : null;
-      const userLngNum = lng ? parseFloat(lng) : null;
       const useUserGpsForDistance =
         !exactLocation &&
         userLatNum !== null &&
         userLngNum !== null &&
-        (!cityText || (centerLat !== null && (haversineKm(userLatNum, userLngNum, centerLat, centerLng) ?? 999) < 100));
+        isPointInPakistan(userLatNum, userLngNum) &&
+        (!cityText || (centerLat !== null && (haversineKm(userLatNum, userLngNum, centerLat, centerLng) ?? 999) < 50));
       const distRefLat = useUserGpsForDistance ? userLatNum : centerLat;
       const distRefLng = useUserGpsForDistance ? userLngNum : centerLng;
 
@@ -869,9 +1038,9 @@ exports.getNearbyClinics = async (req, res) => {
         if (!tomtomKey) return [];
         const collectedMap = new Map();
 
-        // Use coordinate-centered nearbySearch for GPS OR geocoded exact locations (neighborhoods/streets)
-        if (centerLat !== null && centerLng !== null && (!cityText || exactLocation)) {
-          const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
+        // Always lock TomTom searches to Pakistan (countrySet=PK) so border cities (e.g. Lahore) never pull India results
+        if (centerLat !== null && centerLng !== null) {
+          const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
           const nearbyResult = await fetchTomTomJson(nearbyUrl, 'TomTom Nearby Search API');
           if (nearbyResult.ok) {
             (nearbyResult.data.results || []).forEach((item) => {
@@ -879,23 +1048,30 @@ exports.getNearbyClinics = async (req, res) => {
             });
           }
 
-          if (collectedMap.size < 6) {
-            const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent('veterinary clinic')}.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&limit=20&openingHours=nextSevenDays`;
-            const poiResult = await fetchTomTomJson(poiUrl, 'TomTom Supplement POI Search API');
-            if (poiResult.ok) {
-              (poiResult.data.results || []).forEach((item) => {
+          // Supplement with Pakistan-locked veterinary & pet clinic POI queries centered on the exact area
+          const supplementQueries = exactLocation
+            ? [`veterinary clinic ${exactLocation}`, `pet clinic ${exactLocation}`, 'veterinary clinic', 'pet clinic']
+            : ['veterinary clinic', 'pet clinic'];
+
+          const supplementResults = await Promise.all(
+            supplementQueries.map((q) => {
+              const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(q)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&limit=20&openingHours=nextSevenDays`;
+              return fetchTomTomJson(poiUrl, `TomTom POI (${q})`);
+            })
+          );
+
+          for (const resObj of supplementResults) {
+            if (resObj.ok) {
+              (resObj.data.results || []).forEach((item) => {
                 if (item.id && !collectedMap.has(item.id)) {
                   collectedMap.set(item.id, item);
                 }
               });
             }
           }
-        } else {
-          const textQuery = effectiveLocationQuery ? `veterinary clinic ${effectiveLocationQuery}` : 'veterinary clinic Pakistan';
-          let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
-          if (centerLat !== null && centerLng !== null) {
-            poiUrl += `&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${Math.max(radius, 35000)}`;
-          }
+        } else if (effectiveLocationQuery) {
+          const textQuery = `veterinary clinic ${effectiveLocationQuery}`;
+          const poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
           const poiResult = await fetchTomTomJson(poiUrl, 'TomTom POI Search API');
           if (poiResult.ok) {
             (poiResult.data.results || []).forEach((item) => {
@@ -904,12 +1080,14 @@ exports.getNearbyClinics = async (req, res) => {
           }
         }
 
-        // Map TomTom items and drop results far outside the requested area
-        const maxAllowedKm = Math.max(distanceKm, 40);
+        // Map TomTom items, enforce Pakistan-only, vet relevance, and exact radius limit
+        const maxAllowedKm = Math.max(distanceKm, 5);
         return Array.from(collectedMap.values())
           .map((item) => {
             const itemLat = item.position?.lat ?? null;
             const itemLng = item.position?.lon ?? null;
+            const countryCode = item.address?.countryCode || '';
+            const countryName = item.address?.country || '';
             if (centerLat !== null && centerLng !== null && itemLat !== null && itemLng !== null) {
               const distFromCenter = haversineKm(centerLat, centerLng, itemLat, itemLng);
               if (distFromCenter !== null && distFromCenter > maxAllowedKm) {
@@ -917,8 +1095,14 @@ exports.getNearbyClinics = async (req, res) => {
               }
             }
             const name = item.poi?.name || item.address?.freeformAddress || 'Veterinary Clinic';
+            const cats = (item.poi?.categories || []).join(' ').toLowerCase();
+            const isVetCat = cats.includes('veterinar') || cats.includes('animal');
+            const isVetName = /vet|pet\s*(clinic|hospital|care|doctor|health|center|centre|med|vet)|animal\s*(hospital|clinic|care|health)|canine|feline/i.test(name);
+            if (!isVetCat && !isVetName) {
+              return null;
+            }
             const hours = formatTomTomOpeningHours(item.poi?.openingHours);
-            return {
+            const candidate = {
               googlePlaceId: item.id,
               placeId: item.id,
               provider: 'tomtom',
@@ -939,6 +1123,8 @@ exports.getNearbyClinics = async (req, res) => {
               providesEmergency: /24\/7|emergency/i.test(name),
               distance: haversineKm(distRefLat, distRefLng, itemLat, itemLng)
             };
+            if (!isClinicInPakistan(candidate, countryCode, countryName)) return null;
+            return candidate;
           })
           .filter(Boolean);
       })();
@@ -1039,16 +1225,16 @@ exports.getNearbyClinics = async (req, res) => {
         merged.push(clinic);
       };
 
-      // Add PetLink-connected clinics matching the requested city or radius first
+      // Add PetLink-connected clinics matching the requested city/location and radius first
       for (const row of allConnectedRows) {
         const matchesCity =
-          !city ||
-          (row.city && row.city.toLowerCase().includes(city.toLowerCase())) ||
-          (row.address && row.address.toLowerCase().includes(city.toLowerCase()));
+          !targetCityKey ||
+          (row.city && row.city.toLowerCase().includes(targetCityKey)) ||
+          (row.address && row.address.toLowerCase().includes(targetCityKey));
         if (!matchesCity) continue;
 
         const distFromCenter = haversineKm(centerLat, centerLng, row.latitude, row.longitude);
-        if (!city && distFromCenter !== null && distFromCenter > Math.max(distanceKm, 30)) {
+        if (centerLat !== null && centerLng !== null && distFromCenter !== null && distFromCenter > Math.max(distanceKm, 5)) {
           continue;
         }
 
@@ -1095,7 +1281,20 @@ exports.getNearbyClinics = async (req, res) => {
         addUnique(enrichClinic(c));
       }
 
-      finalClinics = merged;
+      // Strict final guard across ALL sources (TomTom + OSM + Nominatim + Photon + PetLink):
+      // 1) Must be inside Pakistan (blocks India/Amritsar & out-of-country leaks)
+      // 2) Must be within the user's selected distanceLimit radius from search center
+      // 3) Must not explicitly belong to another city when a city/area is targeted
+      const strictMaxKm = Math.max(distanceKm, 5);
+      finalClinics = merged.filter((c) => {
+        if (!isClinicInPakistan(c)) return false;
+        if (targetCityKey && !matchesRequestedCity(c, targetCityKey)) return false;
+        if (centerLat !== null && centerLng !== null && c.latitude !== null && c.longitude !== null) {
+          const dCenter = haversineKm(centerLat, centerLng, c.latitude, c.longitude);
+          if (dCenter !== null && dCenter > strictMaxKm) return false;
+        }
+        return true;
+      });
     } else if (activeProvider === 'google') {
       let googlePlaces = [];
 
@@ -1182,8 +1381,8 @@ exports.getNearbyClinics = async (req, res) => {
       finalClinics = finalClinics.filter((c) => (c.rating || 0) >= minRating);
     }
 
-    // Sort: PetLink-connected & closest first when coords exist, otherwise connected & highest rated
-    if (lat && lng) {
+    // Sort: closest first whenever search coordinates exist, otherwise connected & highest rated
+    if ((lat && lng) || (resolvedCenterLat !== null && resolvedCenterLng !== null)) {
       finalClinics.sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999));
     } else {
       finalClinics.sort((a, b) => {

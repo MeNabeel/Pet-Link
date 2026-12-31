@@ -556,6 +556,40 @@
   display: none;
 }
 
+.dash-side-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dash-side-unread-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #EF4444;
+  border: 1.5px solid #FFFFFF;
+}
+
+.dash-side-unread-pill {
+  margin-left: auto;
+  background-color: #EF4444;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+
+.dash-sidebar.collapsed .dash-side-unread-pill {
+  display: none;
+}
+
 .dash-sidebar.collapsed .dash-side-section-header {
   display: none;
 }

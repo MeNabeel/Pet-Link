@@ -4,7 +4,7 @@ import {
   Search, Plus, Edit, Trash2, Folder, Archive, CheckCircle, XCircle, 
   ChevronUp, ChevronDown, RefreshCw, Layers, ChevronLeft,
   Bone, PawPrint, Bird, Fish, Rabbit, Cookie, ToyBrick, Bed, 
-  Scissors, Pill, HeartPulse, Syringe, Sparkles, UtensilsCrossed, 
+  Scissors, Pill, HeartPulse, Syringe, Droplets, UtensilsCrossed, 
   Briefcase, House, Package, Waves
 } from 'lucide-react';
 import { 
@@ -38,7 +38,8 @@ const ICON_COMPONENTS = {
   Pill: Pill,
   HeartPulse: HeartPulse,
   Syringe: Syringe,
-  Sparkles: Sparkles,
+  Sparkles: Droplets,
+  Droplets: Droplets,
   UtensilsCrossed: UtensilsCrossed,
   Briefcase: Briefcase,
   House: House,
@@ -59,7 +60,7 @@ const ICON_LIST = [
   { label: "Medicine (Pill)", value: "Pill" },
   { label: "Health Care (Heart)", value: "HeartPulse" },
   { label: "Vaccination (Syringe)", value: "Syringe" },
-  { label: "Hygiene (Sparkles)", value: "Sparkles" },
+  { label: "Hygiene (Clean Care)", value: "Droplets" },
   { label: "Feeders & Bowls (Utensils)", value: "UtensilsCrossed" },
   { label: "Travel (Briefcase)", value: "Briefcase" },
   { label: "Pet Houses (House)", value: "House" },

@@ -1,7 +1,7 @@
 import API_URL from '@/config';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Sparkles,
+  Bot,
   Send,
   Trash2,
   ShieldAlert,
@@ -12,7 +12,10 @@ import {
   Stethoscope,
   Building2,
   Store,
-  PawPrint
+  PawPrint,
+  Maximize2,
+  RotateCcw,
+  X
 } from 'lucide-react';
 import { getAuthHeaders } from '../utils/authHeaders';
 import './AiAssistant.css';
@@ -48,44 +51,70 @@ const formatTime = (iso) => {
 };
 
 /**
- * Clean lightweight formatter for AI paragraphs, bullet points, and **bold** spans
- * without external markdown dependencies.
+ * Renders structured AI responses cleanly: headings, bullet lists, numbered items, and **bold** spans.
  */
+function renderInlineBold(str) {
+  const segments = String(str || '').split(/(\*\*[^*]+\*\*)/g);
+  return segments.map((seg, idx) => {
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return <strong key={idx}>{seg.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={idx}>{seg}</React.Fragment>;
+  });
+}
+
 function renderFormattedText(text) {
   const lines = String(text || '').split('\n');
   return lines.map((line, idx) => {
     const trimmed = line.trim();
     if (!trimmed) return <div key={idx} className="ai-line-spacer" />;
 
+    const headingMatch = /^#{1,3}\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      return (
+        <h4 key={idx} className="ai-response-heading">
+          {renderInlineBold(headingMatch[1])}
+        </h4>
+      );
+    }
+
+    const numMatch = /^(\d+)\.\s+(.+)$/.exec(trimmed);
+    if (numMatch) {
+      return (
+        <div key={idx} className="ai-numbered-line">
+          <span className="ai-num-pill">{numMatch[1]}</span>
+          <span>{renderInlineBold(numMatch[2])}</span>
+        </div>
+      );
+    }
+
     const isBullet = /^[-*•]\s+/.test(trimmed);
-    const cleanLine = isBullet ? trimmed.replace(/^[-*•]\s+/, '') : trimmed;
-    const segments = cleanLine.split(/(\*\*[^*]+\*\*)/g);
-
-    const renderedParts = segments.map((seg, sIdx) => {
-      if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
-        return <strong key={sIdx}>{seg.slice(2, -2)}</strong>;
-      }
-      return <React.Fragment key={sIdx}>{seg}</React.Fragment>;
-    });
-
     if (isBullet) {
+      const cleanLine = trimmed.replace(/^[-*•]\s+/, '');
       return (
         <div key={idx} className="ai-bullet-line">
           <span className="ai-bullet-dot" />
-          <span>{renderedParts}</span>
+          <span>{renderInlineBold(cleanLine)}</span>
         </div>
       );
     }
 
     return (
       <p key={idx} className="ai-text-para">
-        {renderedParts}
+        {renderInlineBold(trimmed)}
       </p>
     );
   });
 }
 
-export default function AiAssistant({ user, onNavigateTarget }) {
+export default function AiAssistant({
+  user,
+  onNavigateTarget,
+  variant = 'page', // 'page' | 'floating'
+  onExpandToFullPage,
+  onResetFloatingPosition,
+  onCloseFloating
+}) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -94,17 +123,26 @@ export default function AiAssistant({ user, onNavigateTarget }) {
   const [isConfigured, setIsConfigured] = useState(true);
   const [clearing, setClearing] = useState(false);
 
+  const messagesScrollRef = useRef(null);
   const endRef = useRef(null);
+  const textareaRef = useRef(null);
   const userId = user?._id || user?.id;
+  const isFloating = variant === 'floating';
 
-  const scrollToBottom = () => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const scrollToBottom = useCallback((instant = false) => {
+    const el = messagesScrollRef.current;
+    if (el) {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: instant ? 'auto' : 'smooth'
+      });
+    } else {
+      endRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+    }
+  }, []);
 
-  useEffect(() => {
+  const loadHistory = useCallback(() => {
     let cancelled = false;
-    setLoadingHistory(true);
-
     fetch(`${API_URL}/api/ai/history`, {
       headers: getAuthHeaders(user)
     })
@@ -124,27 +162,50 @@ export default function AiAssistant({ user, onNavigateTarget }) {
       .finally(() => {
         if (!cancelled) {
           setLoadingHistory(false);
-          setTimeout(scrollToBottom, 80);
+          setTimeout(() => scrollToBottom(true), 60);
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, scrollToBottom]);
 
   useEffect(() => {
-    if (messages.length > 0) {
-      scrollToBottom();
+    setLoadingHistory(true);
+    const cleanup = loadHistory();
+
+    const handleSync = () => loadHistory();
+    window.addEventListener('petlink_ai_history_updated', handleSync);
+    return () => {
+      cleanup();
+      window.removeEventListener('petlink_ai_history_updated', handleSync);
+    };
+  }, [loadHistory]);
+
+  useEffect(() => {
+    if (messages.length > 0 || sending) {
+      scrollToBottom(false);
     }
-  }, [messages.length, sending]);
+  }, [messages.length, sending, scrollToBottom]);
+
+  // Auto-size textarea up to 4 compact lines
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [inputText]);
 
   const handleSend = async (promptOverride) => {
     const text = String(promptOverride !== undefined ? promptOverride : inputText).trim();
     if (!text || sending) return;
 
     setErrorMsg('');
-    if (promptOverride === undefined) setInputText('');
+    if (promptOverride === undefined) {
+      setInputText('');
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    }
 
     const optimisticUserMsg = {
       id: `user_${Date.now()}`,
@@ -182,6 +243,7 @@ export default function AiAssistant({ user, onNavigateTarget }) {
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
+      window.dispatchEvent(new CustomEvent('petlink_ai_history_updated'));
     } catch (err) {
       setErrorMsg(err.message || 'Connection error while contacting PetLink AI.');
     } finally {
@@ -199,6 +261,7 @@ export default function AiAssistant({ user, onNavigateTarget }) {
         headers: getAuthHeaders(user)
       });
       setMessages([]);
+      window.dispatchEvent(new CustomEvent('petlink_ai_history_updated'));
     } catch {
       setErrorMsg('Unable to clear chat history right now.');
     } finally {
@@ -213,87 +276,123 @@ export default function AiAssistant({ user, onNavigateTarget }) {
     }
   };
 
+  const handleActionNav = (target) => {
+    if (onNavigateTarget) {
+      onNavigateTarget(target);
+      if (isFloating && onCloseFloating) {
+        onCloseFloating();
+      }
+    }
+  };
+
   return (
-    <div className="ai-page-shell fade-in">
-      {/* Crisp PetLink Top Header Card */}
-      <div className="ai-header-card">
-        <div className="ai-header-left">
-          <div className="ai-header-icon">
-            <Sparkles size={20} />
+    <div className={`ai-shell ${isFloating ? 'ai-shell-floating' : 'ai-shell-page'} fade-in`}>
+      {/* Compact Modern Header */}
+      <header className="ai-topbar">
+        <div className="ai-topbar-brand">
+          <div className="ai-brand-avatar">
+            <img src="/logo/logo.jpeg" alt="PetLink" className="ai-brand-logo-img" />
+            <span className="ai-brand-bot-badge" title="AI Powered">
+              <Bot size={10} />
+            </span>
           </div>
-          <div>
-            <h2 className="ai-header-title">PetLink AI Assistant</h2>
-            <p className="ai-header-sub">
-              Grounded in live PetLink shelters, store catalog, marketplace &amp; your pet profiles
+          <div className="ai-brand-text">
+            <div className="ai-brand-title-row">
+              <h2 className="ai-topbar-title">PetLink AI Assistant</h2>
+              <span className="ai-rag-pill">
+                <Database size={10} />
+                <span>RAG • Gemini</span>
+              </span>
+            </div>
+            <p className="ai-topbar-desc">
+              Your intelligent companion for everything pet-related.
             </p>
           </div>
         </div>
 
-        <div className="ai-header-actions">
-          <span className="ai-powered-pill">
-            <Database size={12} />
-            <span>RAG • Gemini</span>
-          </span>
+        <div className="ai-topbar-controls">
           {messages.length > 0 && (
             <button
               type="button"
-              className="ai-clear-btn"
+              className="ai-ctrl-btn danger"
               onClick={handleClearHistory}
               disabled={clearing || sending}
-              title="Clear conversation"
+              title="Clear Chat"
             >
               <Trash2 size={14} />
-              <span>{clearing ? 'Clearing...' : 'Clear Chat'}</span>
+              {!isFloating && <span>{clearing ? 'Clearing...' : 'Clear Chat'}</span>}
+            </button>
+          )}
+
+          {isFloating && onExpandToFullPage && (
+            <button
+              type="button"
+              className="ai-ctrl-btn"
+              onClick={onExpandToFullPage}
+              title="Open Full AI Page"
+              aria-label="Open full AI page"
+            >
+              <Maximize2 size={14} />
+            </button>
+          )}
+
+          {isFloating && onResetFloatingPosition && (
+            <button
+              type="button"
+              className="ai-ctrl-btn"
+              onClick={onResetFloatingPosition}
+              title="Reset Floating Button Position"
+              aria-label="Reset floating button position"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )}
+
+          {isFloating && onCloseFloating && (
+            <button
+              type="button"
+              className="ai-ctrl-btn"
+              onClick={onCloseFloating}
+              title="Close Assistant"
+              aria-label="Close AI Assistant"
+            >
+              <X size={15} />
             </button>
           )}
         </div>
-      </div>
-
-      {/* Mandatory Veterinary Safety Notice */}
-      <div className="ai-disclaimer-bar">
-        <ShieldAlert size={15} className="ai-disclaimer-icon" />
-        <span>
-          <strong>Informational Only:</strong> PetLink AI provides general pet care guidance and live platform help — not a veterinary diagnosis. For emergencies or serious symptoms, contact a veterinarian immediately.
-        </span>
-        {onNavigateTarget && (
-          <button
-            type="button"
-            className="ai-vet-shortcut"
-            onClick={() => onNavigateTarget('clinics')}
-          >
-            Find Vets
-          </button>
-        )}
-      </div>
+      </header>
 
       {!isConfigured && (
         <div className="ai-config-warning" role="alert">
-          <AlertCircle size={16} />
+          <AlertCircle size={15} />
           <span>
-            <strong>Setup Needed:</strong> Add <code>GEMINI_API_KEY</code> (from Google AI Studio) to your backend environment variables to activate live AI responses.
+            <strong>Setup Needed:</strong> Add <code>GEMINI_API_KEY</code> to your backend environment variables to enable live AI responses.
           </span>
         </div>
       )}
 
-      {/* Main Scrollable Chat Surface */}
-      <div className="ai-chat-card">
-        <div className="ai-messages-scroll">
+      {/* Independently Scrollable Conversation Area */}
+      <div className="ai-conversation-viewport" ref={messagesScrollRef}>
+        <div className="ai-conversation-inner">
           {loadingHistory ? (
             <div className="ai-center-state">
-              <Loader2 size={24} className="ai-spin" color="#0066CC" />
-              <span>Loading your AI conversation...</span>
+              <Loader2 size={22} className="ai-spin" color="#0066CC" />
+              <span>Loading your conversation...</span>
             </div>
           ) : messages.length === 0 ? (
             <div className="ai-welcome-state">
-              <div className="ai-welcome-badge">
-                <Sparkles size={26} color="#0066CC" />
+              <div className="ai-welcome-emblem">
+                <img src="/logo/logo.jpeg" alt="PetLink" className="ai-welcome-logo" />
+                <span className="ai-welcome-bot-chip">
+                  <Bot size={13} />
+                </span>
               </div>
               <h3>How can I help your companion today?</h3>
               <p>
-                Ask about PetLink boarding shelters, store products, marketplace adoption, your pets’ vaccination records, or everyday pet care in Pakistan.
+                Ask about PetLink boarding shelters, store products, your pets’ vaccination records, order tracking, or everyday pet care in Pakistan.
               </p>
 
-              <div className="ai-starters-grid">
+              <div className={`ai-starters-grid ${isFloating ? 'compact' : ''}`}>
                 {STARTER_PROMPTS.map((item) => {
                   const IconComp = item.icon;
                   return (
@@ -305,7 +404,7 @@ export default function AiAssistant({ user, onNavigateTarget }) {
                       disabled={sending}
                     >
                       <div className="ai-starter-head">
-                        <IconComp size={15} color="#0066CC" />
+                        <IconComp size={14} color="#0066CC" />
                         <span>{item.label}</span>
                       </div>
                       <p>{item.text}</p>
@@ -325,7 +424,7 @@ export default function AiAssistant({ user, onNavigateTarget }) {
                   <div key={msg.id} className={`ai-msg-row ${isUser ? 'user' : 'assistant'}`}>
                     {!isUser && (
                       <div className="ai-avatar-bot" aria-hidden="true">
-                        <Sparkles size={15} />
+                        <Bot size={15} />
                       </div>
                     )}
                     <div className={`ai-bubble ${isUser ? 'user' : 'assistant'}`}>
@@ -333,30 +432,34 @@ export default function AiAssistant({ user, onNavigateTarget }) {
                         {isUser ? msg.content : renderFormattedText(msg.content)}
                       </div>
 
-                      {!isUser && sources.length > 0 && (
-                        <div className="ai-sources-row">
-                          {sources.map((src) => (
-                            <span key={src} className="ai-source-chip">
-                              <Database size={10} />
-                              <span>{src}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      {!isUser && (sources.length > 0 || (actions.length > 0 && onNavigateTarget)) && (
+                        <div className="ai-meta-footer">
+                          {sources.length > 0 && (
+                            <div className="ai-sources-row">
+                              {sources.map((src) => (
+                                <span key={src} className="ai-source-chip">
+                                  <Database size={10} />
+                                  <span>{src}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
-                      {!isUser && actions.length > 0 && onNavigateTarget && (
-                        <div className="ai-actions-row">
-                          {actions.map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              className="ai-action-chip"
-                              onClick={() => onNavigateTarget(act.target)}
-                            >
-                              <span>{act.label}</span>
-                              <ArrowUpRight size={13} />
-                            </button>
-                          ))}
+                          {actions.length > 0 && onNavigateTarget && (
+                            <div className="ai-actions-row">
+                              {actions.map((act) => (
+                                <button
+                                  key={act.id}
+                                  type="button"
+                                  className="ai-action-chip"
+                                  onClick={() => handleActionNav(act.target)}
+                                >
+                                  <span>{act.label}</span>
+                                  <ArrowUpRight size={12} />
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -369,11 +472,15 @@ export default function AiAssistant({ user, onNavigateTarget }) {
               {sending && (
                 <div className="ai-msg-row assistant">
                   <div className="ai-avatar-bot" aria-hidden="true">
-                    <Sparkles size={15} />
+                    <Bot size={15} />
                   </div>
                   <div className="ai-bubble assistant ai-typing-bubble">
-                    <Loader2 size={15} className="ai-spin" color="#0066CC" />
-                    <span>Checking live PetLink records &amp; thinking...</span>
+                    <div className="ai-typing-dots" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                    <span>Checking live PetLink records...</span>
                   </div>
                 </div>
               )}
@@ -381,32 +488,35 @@ export default function AiAssistant({ user, onNavigateTarget }) {
             </div>
           )}
         </div>
+      </div>
 
-        {errorMsg && (
-          <div className="ai-error-strip" role="alert">
-            <AlertCircle size={15} />
-            <span>{errorMsg}</span>
-            <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error">
-              ×
-            </button>
-          </div>
-        )}
+      {errorMsg && (
+        <div className="ai-error-strip" role="alert">
+          <AlertCircle size={14} />
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Dismiss error">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
-        {/* Composer */}
+      {/* Compact Sticky Composer */}
+      <footer className="ai-composer-footer">
         <form
-          className="ai-composer-bar"
+          className="ai-composer-box"
           onSubmit={(e) => {
             e.preventDefault();
             handleSend();
           }}
         >
           <textarea
+            ref={textareaRef}
             className="ai-composer-input"
             rows={1}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask PetLink AI about shelters, pet food, vaccines, orders, or pet care..."
+            placeholder="Ask PetLink AI about shelters, store items, vaccines, or pet care..."
             disabled={sending}
           />
           <button
@@ -414,12 +524,26 @@ export default function AiAssistant({ user, onNavigateTarget }) {
             className="ai-send-btn"
             disabled={sending || !inputText.trim()}
             aria-label="Send message"
+            title="Send (Enter)"
           >
-            {sending ? <Loader2 size={16} className="ai-spin" /> : <Send size={16} />}
-            <span>Send</span>
+            {sending ? <Loader2 size={16} className="ai-spin" /> : <Send size={15} />}
           </button>
         </form>
-      </div>
+
+        <div className="ai-footnote-bar">
+          <ShieldAlert size={12} className="ai-footnote-icon" />
+          <span>Informational pet guidance only — not a veterinary diagnosis.</span>
+          {onNavigateTarget && (
+            <button
+              type="button"
+              className="ai-footnote-link"
+              onClick={() => handleActionNav('clinics')}
+            >
+              Find Nearby Vets
+            </button>
+          )}
+        </div>
+      </footer>
     </div>
   );
 }

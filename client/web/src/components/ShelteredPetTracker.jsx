@@ -11,7 +11,7 @@ import {
   MessageSquare,
   RefreshCw,
   Check,
-  Sparkles,
+  Scissors,
   HeartPulse,
   Building2,
   Calendar,
@@ -71,7 +71,7 @@ const getLogCategoryMeta = (category) => {
   if (c.includes('pickup') || c.includes('road') || c.includes('transit')) return { cls: 'pickup', Icon: Truck };
   if (c.includes('walk') || c.includes('play')) return { cls: 'walk', Icon: PawPrint };
   if (c.includes('med') || c.includes('health')) return { cls: 'med', Icon: HeartPulse };
-  if (c.includes('groom') || c.includes('bath')) return { cls: 'groom', Icon: Sparkles };
+  if (c.includes('groom') || c.includes('bath')) return { cls: 'groom', Icon: Scissors };
   return { cls: 'general', Icon: Building2 };
 };
 

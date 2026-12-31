@@ -1,0 +1,163 @@
+/* ============================================================
+   FLOATING PETLINK AI ASSISTANT — GLOBAL DRAGGABLE WIDGET
+   ============================================================ */
+
+.floating-ai-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9950;
+}
+
+.floating-ai-fab {
+  position: fixed;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 102, 204, 0.28);
+  background: linear-gradient(135deg, #FFFFFF 0%, #EFF6FF 100%);
+  box-shadow:
+    0 8px 24px rgba(0, 102, 204, 0.28),
+    0 2px 8px rgba(15, 23, 42, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+  z-index: 9960;
+}
+
+.floating-ai-fab:hover {
+  transform: scale(1.06);
+  border-color: #0066CC;
+  box-shadow:
+    0 12px 30px rgba(0, 102, 204, 0.38),
+    0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.floating-ai-fab.dragging {
+  cursor: grabbing;
+  transform: scale(1.08);
+  transition: none;
+  box-shadow:
+    0 16px 36px rgba(0, 102, 204, 0.42),
+    0 6px 16px rgba(15, 23, 42, 0.16);
+}
+
+.floating-ai-fab.open {
+  border-color: #0066CC;
+  background: #FFFFFF;
+}
+
+.floating-ai-glow-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 102, 204, 0.28);
+  animation: floatingAiPulse 3s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.floating-ai-fab.open .floating-ai-glow-ring,
+.floating-ai-fab.dragging .floating-ai-glow-ring {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes floatingAiPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.15;
+  }
+}
+
+.floating-ai-logo-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.floating-ai-logo-img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.floating-ai-bot-indicator {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0066CC 0%, #2563EB 100%);
+  color: #FFFFFF;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 102, 204, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Floating Chat Panel */
+.floating-ai-panel {
+  position: fixed;
+  background: #FFFFFF;
+  border: 1px solid #DBEAFE;
+  border-radius: 18px;
+  box-shadow:
+    0 22px 54px rgba(15, 23, 42, 0.2),
+    0 6px 18px rgba(0, 102, 204, 0.12);
+  overflow: hidden;
+  pointer-events: auto;
+  z-index: 9955;
+  animation: floatingAiPanelIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes floatingAiPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.floating-ai-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(2px);
+  pointer-events: auto;
+  z-index: 9952;
+}
+
+.floating-ai-panel.mobile-sheet {
+  left: 10px !important;
+  right: 10px !important;
+  bottom: 10px !important;
+  top: auto !important;
+  width: auto !important;
+  height: min(82dvh, 620px) !important;
+  border-radius: 20px;
+}

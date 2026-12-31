@@ -4,7 +4,7 @@ import {
   LayoutDashboard, PawPrint, Store, CalendarClock,
   MessageSquareCode, MapPin, LogOut, ChevronRight, ChevronDown, Phone,
   HeartHandshake, Activity, Users, Menu, X, Bell, BellOff,
-  Stethoscope, Syringe, Headphones, Sparkles, Plus,
+  Stethoscope, Syringe, Headphones, Bot, Plus,
   Star, Calendar, Clock, User, AlertTriangle, ShoppingCart, CheckCircle2, Heart
 } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
@@ -42,6 +42,7 @@ import ClinicDetails from './ClinicDetails';
 import PetChat from './PetChat';
 import NotificationsPage from './NotificationsPage';
 import AiAssistant from './AiAssistant';
+import FloatingAiAssistant from '../components/FloatingAiAssistant';
 
 class ShelterErrorBoundary extends React.Component {
   constructor(props) {
@@ -857,15 +858,21 @@ export default function Dashboard({ onLogout }) {
     );
   }
 
-  // Preserve existing Admin & Shelter Provider role renders untouched
+  // Preserve existing Admin & Shelter Provider role renders untouched (+ global Floating AI Assistant)
   if (user && user.role === 'admin') {
-    return <AdminDashboard user={user} onLogout={onLogout} />;
+    return (
+      <>
+        <AdminDashboard user={user} onLogout={onLogout} />
+        <FloatingAiAssistant user={user} />
+      </>
+    );
   }
 
   if (user && user.role === 'shelter_provider') {
     return (
       <ShelterErrorBoundary>
         <ShelterProviderDashboard user={user} onLogout={onLogout} />
+        <FloatingAiAssistant user={user} />
       </ShelterErrorBoundary>
     );
   }
@@ -1258,7 +1265,7 @@ export default function Dashboard({ onLogout }) {
             tabIndex={0}
             title="AI Assistant"
           >
-            <Sparkles size={18} />
+            <Bot size={18} />
             <span className="dash-side-link-text">AI Assistant</span>
             <span className="dash-side-tooltip" role="tooltip">AI Assistant</span>
           </span>
@@ -1293,7 +1300,7 @@ export default function Dashboard({ onLogout }) {
         </aside>
 
         {/* Content Area */}
-        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''} ${activeTab === 'overview' ? 'overview-mode' : ''} ${activeTab === 'profile' ? 'profile-mode' : ''}`}>
+        <main className={`dash-content fade-in ${activeTab === 'marketplace' ? 'marketplace-mode' : ''} ${activeTab === 'overview' ? 'overview-mode' : ''} ${activeTab === 'profile' ? 'profile-mode' : ''} ${activeTab === 'ai' ? 'ai-mode' : ''}`}>
           {activeTab === 'overview' && (
             <>
               {/* ROW 1: REDESIGNED SOFT LIGHT-BLUE WELCOME HERO CARD WITH ACETERNITY BEAMS & ENCRYPTED TEXT */}
@@ -2054,6 +2061,30 @@ export default function Dashboard({ onLogout }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Global Draggable Floating PetLink AI Assistant */}
+      <FloatingAiAssistant
+        user={user}
+        isFullPageActive={activeTab === 'ai'}
+        onOpenFullPage={() => setActiveTab('ai')}
+        onNavigateTarget={(target) => {
+          if (target === 'shelter-stays') {
+            setShelterInitialTab('my-stays');
+            setActiveTab('shelter');
+          } else if (target === 'shelter') {
+            setShelterInitialTab('explore');
+            setActiveTab('shelter');
+          } else if (target === 'shop') {
+            window.location.hash = '#/shop';
+            setActiveTab('shop');
+          } else if (target === 'pets') {
+            setPetSubView('list');
+            setActiveTab('pets');
+          } else if (target === 'clinics' || target === 'marketplace' || target === 'profile' || target === 'chat') {
+            setActiveTab(target);
+          }
+        }}
+      />
 
       {/* Slide-In Shopping Cart Drawer */}
       <CartDrawer

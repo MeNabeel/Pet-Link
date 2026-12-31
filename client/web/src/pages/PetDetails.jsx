@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { 
   Pencil, Trash2, HeartPulse, Syringe, FilePlus2, 
   X, CheckCircle, Calendar, ShieldCheck, Heart, User, MapPin, 
-  ChevronRight, ArrowLeft, Activity, FileText, Sparkles, Plus
+  ChevronRight, ArrowLeft, Activity, FileText, PawPrint, Plus
 } from 'lucide-react';
 import './PetDetails.css';
 import PetImage from '../components/PetImage';
@@ -340,7 +340,7 @@ export default function PetDetails({ user, petId, onBack, onEdit, onDeleteSucces
 
             <div className="pet-stat-item">
               <div className="pet-stat-icon-badge teal">
-                <Sparkles size={15} />
+                <PawPrint size={15} />
               </div>
               <div className="pet-stat-text">
                 <span className="pet-stat-label">COLOR</span>

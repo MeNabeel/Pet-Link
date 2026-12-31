@@ -1,7 +1,7 @@
 import API_URL from '@/config';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
-  Search, Heart, Bookmark, Eye, MapPin, Sparkles, AlertTriangle, 
+  Search, Heart, Bookmark, Eye, MapPin, ShoppingBag, AlertTriangle, 
   RefreshCw, LayoutGrid, List, SlidersHorizontal, Filter, ShieldCheck, 
   User, Calendar, ShieldAlert, X
 } from 'lucide-react';
@@ -730,7 +730,7 @@ export default function Marketplace({ user, onViewDetails, onOpenChat, onEditPet
                               onClick={(e) => handleShareListing(e, pet)}
                               title="Share Listing Link"
                             >
-                              <Sparkles size={12} />
+                              <ShoppingBag size={12} />
                             </button>
                             <button 
                               type="button"

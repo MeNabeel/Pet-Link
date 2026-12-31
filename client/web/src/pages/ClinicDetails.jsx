@@ -1,7 +1,7 @@
 import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
 import { 
-  MapPin, Star, Truck, Calendar, Sparkles, Check, Clock, 
+  MapPin, Star, Truck, Calendar, Check, Clock, 
   MessageSquare, AlertTriangle, X, ShieldAlert, ArrowRight, User,
   Phone, Globe, Map
 } from 'lucide-react';

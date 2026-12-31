@@ -3,7 +3,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { 
   Settings, ShoppingBag, LogOut, ChevronRight, Mail, Phone, Camera, MapPin, 
   Calendar, BadgeCheck, PawPrint, Heart, Bookmark, Bell, Shield,
-  ShieldCheck, HeartHandshake, Sliders, LifeBuoy, X, Eye, Sparkles, Trash2,
+  ShieldCheck, HeartHandshake, Sliders, LifeBuoy, X, Eye, Trash2,
   Package, Truck, CheckCircle2, Clock, Search, AlertTriangle, Copy, Check
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';

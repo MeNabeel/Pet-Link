@@ -2,7 +2,7 @@ import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
 import { 
   ArrowLeft, MapPin, ShieldCheck, Heart, User, Calendar, 
-  MessageSquare, PawPrint, Info, Sparkles, Smile, ShieldAlert, 
+  MessageSquare, PawPrint, Info, ShoppingBag, Smile, ShieldAlert, 
   Activity, Clipboard, Phone, Mail, Award, CheckSquare, X
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -468,7 +468,7 @@ export default function MarketplacePetDetails({ user, petId, onBack, onOpenChat,
                         className="contact-btn purchase-pet"
                         onClick={() => handleMessageTrigger('buy')}
                       >
-                        <Sparkles size={16} style={{ marginRight: '8px' }} /> Buy Pet (Buyout Offer)
+                        <ShoppingBag size={16} style={{ marginRight: '8px' }} /> Buy Pet (Buyout Offer)
                       </button>
                     ) : (
                       <button 

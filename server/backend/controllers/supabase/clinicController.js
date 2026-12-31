@@ -469,8 +469,8 @@ const fetchTomTomJson = async (url, label = 'TomTom Search API') => {
 };
 
 // Helper: Resolve Pakistani city OR exact location/area/society to { lat, lng, label, city }
-// Strictly locked to Pakistan (countrySet=PK / countrycodes=pk) and biased toward the user's selected city or GPS
-const resolveCityCoordinates = async (query, tomtomKey, bias = {}) => {
+// Strictly locked to Pakistan (Geoapify -> TomTom -> Nominatim) and biased toward user's selected city or GPS
+const resolveCityCoordinates = async (query, tomtomKey, bias = {}, geoapifyKey = '') => {
   if (!query) return null;
   const trimmed = String(query).trim();
   const normalized = trimmed.toLowerCase().replace(/[,.\-]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -500,10 +500,42 @@ const resolveCityCoordinates = async (query, tomtomKey, bias = {}) => {
   const mentionsCity = Object.keys(CITY_COORDINATES).some((c) => normalized.includes(c));
   const searchQuery = !mentionsCity && biasCity ? `${trimmed}, ${biasCity}, Pakistan` : `${trimmed}, Pakistan`;
 
-  const latBiasParam =
-    bias.lat !== null && bias.lat !== undefined && bias.lng !== null && bias.lng !== undefined && isPointInPakistan(bias.lat, bias.lng)
-      ? `&lat=${encodeURIComponent(bias.lat)}&lon=${encodeURIComponent(bias.lng)}`
-      : '';
+  const hasValidBiasGps =
+    bias.lat !== null && bias.lat !== undefined && bias.lng !== null && bias.lng !== undefined && isPointInPakistan(bias.lat, bias.lng);
+
+  // 0. Geoapify Geocoding API (Primary when GEOAPIFY_API_KEY is configured — Pakistan-locked)
+  if (geoapifyKey) {
+    try {
+      const biasParam = hasValidBiasGps ? `&bias=proximity:${encodeURIComponent(bias.lng)},${encodeURIComponent(bias.lat)}` : '';
+      const geoUrl = `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(searchQuery)}&filter=countrycode:pk&limit=3&format=json&apiKey=${encodeURIComponent(geoapifyKey)}${biasParam}`;
+      const geoRes = await fetch(geoUrl, { timeout: 8000 });
+      if (geoRes.ok) {
+        const geoJson = await geoRes.json();
+        const valid = (geoJson.results || []).find(
+          (r) =>
+            typeof r.lat === 'number' &&
+            typeof r.lon === 'number' &&
+            isPointInPakistan(r.lat, r.lon) &&
+            (!r.country_code || String(r.country_code).toLowerCase() === 'pk')
+        );
+        if (valid) {
+          const resolvedCity = String(valid.city || valid.county || detectNearestMajorCity(valid.lat, valid.lon) || biasCity).toLowerCase();
+          return {
+            lat: valid.lat,
+            lng: valid.lon,
+            label: valid.formatted || trimmed,
+            city: resolvedCity
+          };
+        }
+      }
+    } catch (geoErr) {
+      console.warn('Geoapify Geocode warning:', geoErr.message);
+    }
+  }
+
+  const latBiasParam = hasValidBiasGps
+    ? `&lat=${encodeURIComponent(bias.lat)}&lon=${encodeURIComponent(bias.lng)}`
+    : '';
 
   if (tomtomKey) {
     // 1. TomTom Fuzzy Search (Pakistan-locked) — best for housing societies (Bahria Town, DHA, Wapda Town, etc.)
@@ -846,6 +878,97 @@ const fetchPhotonNearbyVets = async (centerLat, centerLng, radiusKm = 25, fallba
   return collected;
 };
 
+// Helper: Fetch live veterinary clinics via Geoapify Places API (free 3,000 req/day, clean PK addresses)
+const fetchGeoapifyNearbyVets = async (centerLat, centerLng, radiusMeters, geoapifyKey, fallbackCity = '') => {
+  if (!geoapifyKey || centerLat === null || centerLat === undefined || centerLng === null || centerLng === undefined) {
+    return [];
+  }
+
+  const safeRadius = Math.min(Math.max(Number(radiusMeters) || 25000, 3000), 40000);
+  const collected = [];
+
+  try {
+    const url = `https://api.geoapify.com/v2/places?categories=pet.veterinary&filter=circle:${encodeURIComponent(centerLng)},${encodeURIComponent(centerLat)},${safeRadius}&bias=proximity:${encodeURIComponent(centerLng)},${encodeURIComponent(centerLat)}&limit=30&apiKey=${encodeURIComponent(geoapifyKey)}`;
+    const res = await fetch(url, { timeout: 9000 });
+    if (!res.ok) {
+      console.warn(`Geoapify Places HTTP ${res.status}`);
+      return [];
+    }
+
+    const body = await res.json();
+    const features = Array.isArray(body.features) ? body.features : [];
+
+    for (const f of features) {
+      const props = f.properties || {};
+      const coords = f.geometry?.coordinates;
+      const lat = typeof props.lat === 'number' ? props.lat : (Array.isArray(coords) ? parseFloat(coords[1]) : null);
+      const lng = typeof props.lon === 'number' ? props.lon : (Array.isArray(coords) ? parseFloat(coords[0]) : null);
+      const name = String(props.name || props.address_line1 || '').trim();
+      if (!name || lat === null || lng === null || isNaN(lat) || isNaN(lng)) continue;
+
+      const rawId = props.place_id || `${normalizeNameKey(name)}_${lat.toFixed(4)}_${lng.toFixed(4)}`;
+      const placeId = `geo_${String(rawId).slice(0, 64)}`;
+      const rawExtra = props.datasource?.raw || {};
+      const openingHoursRaw = String(props.opening_hours || rawExtra.opening_hours || '').trim();
+      const is24h = /24\/7/i.test(openingHoursRaw) || /24\/7|emergency/i.test(name);
+
+      const formattedParts = [
+        props.address_line2,
+        props.suburb || props.district,
+        props.city || fallbackCity,
+        props.country || 'Pakistan'
+      ].filter(Boolean);
+      const formattedAddress =
+        (props.formatted && String(props.formatted).trim()) ||
+        (formattedParts.length > 0 ? Array.from(new Set(formattedParts)).join(', ') : `${fallbackCity || 'Pakistan'}`);
+
+      const phone =
+        props.contact?.phone ||
+        rawExtra.phone ||
+        rawExtra['contact:phone'] ||
+        rawExtra['phone:mobile'] ||
+        null;
+
+      const website = normalizeWebsiteUrl(
+        props.website ||
+        rawExtra.website ||
+        rawExtra['contact:website'] ||
+        rawExtra['contact:facebook']
+      );
+
+      const candidate = {
+        googlePlaceId: placeId,
+        placeId,
+        provider: 'geoapify',
+        name,
+        formattedAddress,
+        latitude: lat,
+        longitude: lng,
+        rating: null,
+        reviewCount: 0,
+        phone,
+        website,
+        photo: getClinicPhotoForId(placeId),
+        openNow: is24h ? true : null,
+        weekdayDescriptions: openingHoursRaw ? [`Hours: ${openingHoursRaw}`] : [],
+        connected: false,
+        clinicId: null,
+        startingFee: null,
+        providesEmergency: is24h,
+        distance: null
+      };
+
+      if (isClinicInPakistan(candidate, props.country_code || '', props.country || '')) {
+        collected.push(candidate);
+      }
+    }
+  } catch (err) {
+    console.warn('Geoapify Places error:', err.message);
+  }
+
+  return collected;
+};
+
 // Helper: Fetch a single OpenStreetMap element by osm_node_<id>, osm_way_<id>, or osm_relation_<id>
 const fetchOsmClinicById = async (placeId) => {
   const match = /^osm_(node|way|relation)_(\d+)$/.exec(placeId);
@@ -962,12 +1085,15 @@ exports.getNearbyClinics = async (req, res) => {
       ? (cityText && !exactLocation.toLowerCase().includes(cityText.toLowerCase()) ? `${exactLocation}, ${cityText}` : exactLocation)
       : cityText;
 
+    const geoapifyKey = (process.env.GEOAPIFY_API_KEY || '').trim();
     const tomtomKey = (process.env.TOMTOM_API_KEY || '').trim();
     const googleKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
-    const activeProvider = tomtomKey ? 'hybrid_tomtom_osm' : (googleKey ? 'google' : 'osm_only');
+    const activeProvider = geoapifyKey
+      ? 'hybrid_geoapify'
+      : (tomtomKey ? 'hybrid_tomtom_osm' : (googleKey ? 'google' : 'osm_only'));
 
     const cacheKey = getCacheKey(
-      `${activeProvider}_pk_v2`,
+      `${activeProvider}_pk_v3`,
       effectiveLocationQuery ? (cityText ? '0' : (lat || '0')) : lat,
       effectiveLocationQuery ? (cityText ? '0' : (lng || '0')) : lng,
       radius,
@@ -986,7 +1112,7 @@ exports.getNearbyClinics = async (req, res) => {
     let resolvedCenterLng = null;
     let targetCityKey = cityText.toLowerCase();
 
-    if (activeProvider === 'hybrid_tomtom_osm' || activeProvider === 'osm_only') {
+    if (activeProvider === 'hybrid_geoapify' || activeProvider === 'hybrid_tomtom_osm' || activeProvider === 'osm_only') {
       // Determine search center: exact location / city takes priority over GPS coordinates
       let centerLat = null;
       let centerLng = null;
@@ -998,11 +1124,12 @@ exports.getNearbyClinics = async (req, res) => {
       const userLngNum = lng ? parseFloat(lng) : null;
 
       if (effectiveLocationQuery) {
-        const resolved = await resolveCityCoordinates(effectiveLocationQuery, tomtomKey, {
-          lat: userLatNum,
-          lng: userLngNum,
-          city: cityText
-        });
+        const resolved = await resolveCityCoordinates(
+          effectiveLocationQuery,
+          tomtomKey,
+          { lat: userLatNum, lng: userLngNum, city: cityText },
+          geoapifyKey
+        );
         if (resolved) {
           centerLat = resolved.lat;
           centerLng = resolved.lng;
@@ -1138,6 +1265,7 @@ exports.getNearbyClinics = async (req, res) => {
           .filter(Boolean);
       })();
 
+      const geoapifyPromise = fetchGeoapifyNearbyVets(centerLat, centerLng, radius, geoapifyKey, fallbackCityLabel);
       const osmPromise = fetchOsmNearbyVets(centerLat, centerLng, radius, fallbackCityLabel);
       const nominatimPromise = fetchNominatimNearbyVets(centerLat, centerLng, distanceKm, fallbackCityLabel);
       const photonPromise = fetchPhotonNearbyVets(centerLat, centerLng, distanceKm, fallbackCityLabel);
@@ -1158,7 +1286,8 @@ exports.getNearbyClinics = async (req, res) => {
         }
       })();
 
-      const [tomtomClinics, osmClinics, nominatimClinics, photonClinics, allConnectedRows] = await Promise.all([
+      const [geoapifyClinics, tomtomClinics, osmClinics, nominatimClinics, photonClinics, allConnectedRows] = await Promise.all([
+        geoapifyPromise,
         tomtomPromise,
         osmPromise,
         nominatimPromise,
@@ -1168,7 +1297,7 @@ exports.getNearbyClinics = async (req, res) => {
 
       res.setHeader(
         'x-live-sources',
-        `petlink:${allConnectedRows.length},overpass:${osmClinics.length},nominatim:${nominatimClinics.length},photon:${photonClinics.length},tomtom:${tomtomClinics.length}`
+        `petlink:${allConnectedRows.length},geoapify:${geoapifyClinics.length},overpass:${osmClinics.length},nominatim:${nominatimClinics.length},photon:${photonClinics.length},tomtom:${tomtomClinics.length}`
       );
 
       // Build fast lookup maps for PetLink-connected Supabase clinics
@@ -1268,6 +1397,11 @@ exports.getNearbyClinics = async (req, res) => {
           providesEmergency: Boolean(row.providesEmergency),
           distance: haversineKm(distRefLat, distRefLng, row.latitude, row.longitude)
         });
+      }
+
+      // Add Geoapify live clinics first (cleanest structured Pakistan addresses & coordinates)
+      for (const c of geoapifyClinics) {
+        addUnique(enrichClinic(c));
       }
 
       // Add TomTom live clinics

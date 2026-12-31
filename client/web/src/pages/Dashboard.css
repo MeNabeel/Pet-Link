@@ -724,8 +724,13 @@
 }
 
 .dash-content.overview-mode,
-.dash-content.profile-mode {
+.dash-content.profile-mode,
+.dash-content.ai-mode {
   overflow: hidden;
+}
+
+.dash-content.ai-mode {
+  padding: 10px 14px;
 }
 
 /* Welcome Hero Card (Soft Light Blue Theme #EEF5FF with Visible Pet SVG Pattern & Aceternity Collision Beams) */
@@ -1876,7 +1881,8 @@
     padding: 12px;
   }
 
-  .dash-content.profile-mode {
+  .dash-content.profile-mode,
+  .dash-content.ai-mode {
     overflow: hidden;
     padding: 8px 10px;
   }

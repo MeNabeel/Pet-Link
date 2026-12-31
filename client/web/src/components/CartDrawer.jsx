@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X, ShoppingCart, Trash2, Plus, Minus, Check, ArrowRight, ArrowLeft, ShieldCheck,
-  Package, AlertCircle, Loader2, Sparkles, ExternalLink, CheckCircle2,
+  Package, AlertCircle, Loader2, ExternalLink, CheckCircle2,
   MapPin, Truck, CreditCard, Copy
 } from 'lucide-react';
 import API_URL from '@/config';

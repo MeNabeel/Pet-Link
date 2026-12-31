@@ -2,7 +2,7 @@ import API_URL from '@/config';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Building, Building2, Home, MapPin, ClipboardList, Calendar, 
-  MessageSquare, Star, Settings, Plus, Sparkles, Check, 
+  MessageSquare, Star, Settings, Plus, Check, 
   AlertCircle, X, ChevronRight, ChevronDown, User, PawPrint, Truck, 
   DollarSign, Clock, ShieldCheck, Heart, AlertTriangle, LayoutDashboard,
   CalendarDays, Bell, BellOff, LogOut, Menu, CheckCircle2, Activity,

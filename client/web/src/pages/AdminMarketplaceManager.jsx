@@ -2,7 +2,7 @@ import API_URL from '@/config';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Search, SlidersHorizontal, LayoutGrid, Table, Eye, Edit, Trash2, 
-  CheckCircle, XCircle, Ban, Archive, Sparkles, RefreshCw, BarChart3, 
+  CheckCircle, XCircle, Ban, Archive, RefreshCw, BarChart3, 
   Download, User, ShieldAlert, Award, Calendar, MapPin, Activity, 
   Clipboard, AlertTriangle, ShieldCheck, Mail, Phone, Clock, FileText,
   UserX, Info, Send
@@ -594,7 +594,7 @@ export default function AdminMarketplaceManager({ user }) {
                       <div className="td-pet-profile" onClick={() => setSelectedPet(pet)}>
                         <div className="pet-thumb">
                           <PetImage src={pet.image} imageSettings={pet.imageSettings} type="card" className="thumb-img" />
-                          {pet.isFeatured && <span className="featured-dot-badge" title="Featured Listing"><Sparkles size={8} /></span>}
+                          {pet.isFeatured && <span className="featured-dot-badge" title="Featured Listing"><Award size={8} /></span>}
                         </div>
                         <div>
                           <strong className="clickable-name">{pet.name}</strong>
@@ -672,7 +672,7 @@ export default function AdminMarketplaceManager({ user }) {
                               </button>
                             )}
                             <button onClick={() => handleToggleFeatured(pet._id)}>
-                              <Sparkles size={10} color="#EAB308" /> {pet.isFeatured ? 'Unfeature' : 'Mark Featured'}
+                              <Award size={10} color="#EAB308" /> {pet.isFeatured ? 'Unfeature' : 'Mark Featured'}
                             </button>
                             <button className="warning-btn" onClick={() => setWarningPet(pet)}>
                               <Mail size={10} color="#EF4444" /> Send Warning
@@ -704,7 +704,7 @@ export default function AdminMarketplaceManager({ user }) {
                     {pet.activeStatus === 'FOR_SALE' ? 'Sale' : 'Adoption'}
                   </span>
                   
-                  {pet.isFeatured && <span className="featured-ribbon"><Sparkles size={10} /> Featured</span>}
+                  {pet.isFeatured && <span className="featured-ribbon"><Award size={10} /> Featured</span>}
                 </div>
 
                 <div className="card-content-block">
@@ -821,7 +821,7 @@ export default function AdminMarketplaceManager({ user }) {
                       <Archive size={14} /> Archive Listing
                     </button>
                     <button className="sheet-btn feature" onClick={() => handleToggleFeatured(selectedPet._id)}>
-                      <Sparkles size={14} /> {selectedPet.isFeatured ? 'Remove Featured' : 'Mark Featured'}
+                      <Award size={14} /> {selectedPet.isFeatured ? 'Remove Featured' : 'Mark Featured'}
                     </button>
                     <button className="sheet-btn delete" onClick={() => handleUpdateStatus(selectedPet._id, { status: 'Removed', activeStatus: 'ARCHIVED' }, 'Deleted')}>
                       <Trash2 size={14} /> Delete Profile

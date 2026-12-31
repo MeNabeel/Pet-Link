@@ -6,6 +6,7 @@ import ForgotPassword from './pages/ForgotPassword';
 import Dashboard from './pages/Dashboard';
 import UserCursor from './components/ui/user-cursor';
 import ToastContainer from './components/ToastContainer';
+import FloatingAiAssistant from './components/FloatingAiAssistant';
 
 import { safeSetUserStorage } from './utils/storage';
 
@@ -45,13 +46,16 @@ function App() {
       <ToastContainer />
       <UserCursor user={user} />
       {screen === 'landing' && (
-        <LandingPage
-          onNavigateToLogin={() => setScreen('login')}
-          onNavigateToSignup={(role = 'user') => {
-            setSignupInitialRole(role);
-            setScreen('signup');
-          }}
-        />
+        <>
+          <LandingPage
+            onNavigateToLogin={() => setScreen('login')}
+            onNavigateToSignup={(role = 'user') => {
+              setSignupInitialRole(role);
+              setScreen('signup');
+            }}
+          />
+          <FloatingAiAssistant user={null} />
+        </>
       )}
       
       {screen === 'login' && (

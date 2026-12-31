@@ -1,6 +1,6 @@
 import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, Eye, Pencil, Trash2, ShieldCheck, Heart, User, Sparkles } from 'lucide-react';
+import { Plus, Search, Eye, Pencil, Trash2, ShieldCheck, Heart, User, PawPrint, Activity } from 'lucide-react';
 import './MyPets.css';
 import PetImage from '../components/PetImage';
 import { 
@@ -135,7 +135,7 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
           {filteredPets.length === 0 ? (
             <div className="petlink-empty-state">
               <div className="petlink-empty-icon-badge">
-                {searchQuery.trim() ? <Search size={26} /> : <Sparkles size={26} />}
+                {searchQuery.trim() ? <Search size={26} /> : <PawPrint size={26} />}
               </div>
               <h4>{searchQuery.trim() ? 'No companions match your search' : 'No companions added yet'}</h4>
               <p>
@@ -191,7 +191,7 @@ export default function MyPets({ user, onViewDetails, onAddPet, onEditPet, onDel
                         <span>{pet.age}</span>
                       </div>
                       <div className="pet-capsule">
-                        <Sparkles size={11} color="var(--color-muted)" />
+                        <Activity size={11} color="var(--color-muted)" />
                         <span>{pet.weight}</span>
                       </div>
                       {pet.isVaccinated ? (

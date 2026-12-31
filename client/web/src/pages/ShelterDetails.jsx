@@ -6,7 +6,7 @@ import {
   Star, 
   Truck, 
   Calendar, 
-  Sparkles, 
+  Scissors, 
   Building2, 
   Check, 
   Clock, 
@@ -422,7 +422,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
     if (lower.includes('vet') || lower.includes('medical') || lower.includes('doctor')) return <Activity size={13} color="#0066CC" />;
     if (lower.includes('supervision') || lower.includes('24/7') || lower.includes('care')) return <Clock size={13} color="#0066CC" />;
     if (lower.includes('cctv') || lower.includes('security') || lower.includes('camera')) return <ShieldCheck size={13} color="#0066CC" />;
-    if (lower.includes('grooming') || lower.includes('bath') || lower.includes('wash')) return <Sparkles size={13} color="#0066CC" />;
+    if (lower.includes('grooming') || lower.includes('bath') || lower.includes('wash')) return <Scissors size={13} color="#0066CC" />;
     if (lower.includes('food') || lower.includes('feed') || lower.includes('diet')) return <Heart size={13} color="#0066CC" />;
     return <Check size={13} color="#0066CC" />;
   };

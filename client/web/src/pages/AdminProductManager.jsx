@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Search, Plus, Edit, Trash2, Copy, Archive, Eye, CheckCircle, 
   ChevronUp, ChevronDown, RefreshCw, Layers, ArrowLeft, Image as ImageIcon,
-  AlertTriangle, DollarSign, Package, Check, X, Sparkles, Shirt, Cookie,
+  AlertTriangle, DollarSign, Package, Check, X, Bot, Shirt, Cookie,
   ToyBrick, Bed, Scissors, Pill, HeartPulse, Activity, Briefcase, PackageOpen,
   Loader2, Apple, ClipboardList, Truck, Warehouse, Boxes, ShieldCheck, Globe
 } from 'lucide-react';
@@ -33,7 +33,7 @@ const PRODUCT_TYPES = [
   { id: 'Treats', label: 'Treats', desc: 'Chews, biscuits, dried meats', icon: Cookie },
   { id: 'Supplements', label: 'Supplements', desc: 'Vitamins, hip & joint oil', icon: HeartPulse },
   { id: 'Medicine', label: 'Medicine', desc: 'Dewormers, flea treatment', icon: Pill },
-  { id: 'Accessories', label: 'Accessories', desc: 'Bowls, tags, feeders', icon: Sparkles },
+  { id: 'Accessories', label: 'Accessories', desc: 'Bowls, tags, feeders', icon: Package },
   { id: 'Clothing', label: 'Clothing', desc: 'Sweaters, jackets, boots', icon: Shirt },
   { id: 'Toys', label: 'Toys', desc: 'Balls, ropes, interactive puzzles', icon: ToyBrick },
   { id: 'Grooming', label: 'Grooming', desc: 'Shampoo, nail cutters, brushes', icon: Scissors },
@@ -2341,7 +2341,7 @@ export default function AdminProductManager({ user }) {
             {/* Card 10: Product Copilot Assistant AI */}
             <Card className="ai-assistant-card" style={{ border: '1.5px solid rgba(139, 92, 246, 0.2)' }}>
               <CardHeader>
-                <CardTitle><Sparkles size={18} color="#8B5CF6" style={{ marginRight: '8px', display: 'inline-block', verticalAlign: 'middle' }} />AI Copilot assistant</CardTitle>
+                <CardTitle><Bot size={18} color="#0066CC" style={{ marginRight: '8px', display: 'inline-block', verticalAlign: 'middle' }} />AI Copilot assistant</CardTitle>
                 <CardDescription>Generate tags, auto summarize SEO page details, descriptions, or check duplicated SKUs using AI.</CardDescription>
               </CardHeader>
               <CardContent>

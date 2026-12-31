@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X, ShoppingCart, Trash2, Plus, Minus, Check, ArrowRight, ArrowLeft, ShieldCheck,
-  Package, AlertCircle, Loader2, Sparkles, ExternalLink
+  Package, AlertCircle, Loader2, Sparkles, ExternalLink, CheckCircle2
 } from 'lucide-react';
 import API_URL from '@/config';
+import StripeCardPaymentForm from './StripeCardPaymentForm';
 import {
   getCart,
   updateCartQuantity,
@@ -19,15 +20,16 @@ export default function CartDrawer({
   isOpen,
   onClose,
   user,
-  onViewProductDetails
+  onViewProductDetails,
+  onViewOrders
 }) {
   const [cartItems, setCartItems] = useState(() => getCart());
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [showEmbeddedCheckout, setShowEmbeddedCheckout] = useState(false);
-  const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey }
-  const [isSdkLoading, setIsSdkLoading] = useState(false);
+  const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey, paymentIntentId, orderId, amount, itemKeys, itemCount }
+  const [completedOrder, setCompletedOrder] = useState(null); // { orderId, paymentIntentId, amount, itemCount }
 
   // Sync with live cart changes
   useEffect(() => {
@@ -71,6 +73,7 @@ export default function CartDrawer({
     setErrorMessage(null);
     setShowEmbeddedCheckout(false);
     setEmbeddedSession(null);
+    setCompletedOrder(null);
     setIsCheckingOut(false);
     if (onClose) {
       onClose();
@@ -180,7 +183,15 @@ export default function CartDrawer({
 
       const pubKey = json.publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
       if (json.clientSecret && pubKey && typeof window.Stripe === 'function') {
-        setEmbeddedSession({ clientSecret: json.clientSecret, publishableKey: pubKey });
+        setEmbeddedSession({
+          clientSecret: json.clientSecret,
+          publishableKey: pubKey,
+          paymentIntentId: json.paymentIntentId || json.tracker || json.sessionId || '',
+          orderId: json.orderId || '',
+          amount: Number(json.amount || selectedSubtotal),
+          itemKeys: selectedItemKeys,
+          itemCount: selectedUnits
+        });
         setShowEmbeddedCheckout(true);
         setIsCheckingOut(false);
         return;
@@ -200,62 +211,27 @@ export default function CartDrawer({
     }
   };
 
-  // Mount Stripe Embedded Checkout directly inside PetLink Web drawer (stays on our site)
-  useEffect(() => {
-    if (!showEmbeddedCheckout || !embeddedSession?.clientSecret || !embeddedSession?.publishableKey) {
-      return undefined;
+  const handleCardPaymentSuccess = ({ orderId, paymentIntentId }) => {
+    const keysToClear = embeddedSession?.itemKeys || [];
+    if (keysToClear.length > 0) {
+      clearCart(keysToClear);
     }
+    try {
+      sessionStorage.removeItem('petlink_pending_checkout_items');
+    } catch {}
 
-    let isCancelled = false;
-    let checkoutInstance = null;
-
-    const mountEmbedded = async () => {
-      setIsSdkLoading(true);
-      setErrorMessage(null);
-      try {
-        if (typeof window.Stripe !== 'function') {
-          throw new Error('Stripe.js failed to load. Please refresh the page and try again.');
-        }
-        const stripe = window.Stripe(embeddedSession.publishableKey);
-        checkoutInstance = await stripe.initEmbeddedCheckout({
-          fetchClientSecret: async () => embeddedSession.clientSecret
-        });
-
-        if (isCancelled) {
-          if (checkoutInstance && typeof checkoutInstance.destroy === 'function') {
-            checkoutInstance.destroy();
-          }
-          return;
-        }
-
-        const mountEl = document.getElementById('checkout-form');
-        if (mountEl) {
-          mountEl.innerHTML = '';
-          checkoutInstance.mount('#checkout-form');
-        }
-        setIsSdkLoading(false);
-      } catch (err) {
-        if (!isCancelled) {
-          console.error('Embedded checkout mount error:', err);
-          setIsSdkLoading(false);
-          setShowEmbeddedCheckout(false);
-          setEmbeddedSession(null);
-          setErrorMessage(err.message || 'Unable to display embedded card form.');
-        }
-      }
-    };
-
-    mountEmbedded();
-
-    return () => {
-      isCancelled = true;
-      if (checkoutInstance && typeof checkoutInstance.destroy === 'function') {
-        try {
-          checkoutInstance.destroy();
-        } catch {}
-      }
-    };
-  }, [showEmbeddedCheckout, embeddedSession]);
+    setCompletedOrder({
+      orderId: orderId || embeddedSession?.orderId || '',
+      paymentIntentId: paymentIntentId || embeddedSession?.paymentIntentId || '',
+      amount: embeddedSession?.amount || selectedSubtotal,
+      itemCount: embeddedSession?.itemCount || selectedUnits
+    });
+    setShowEmbeddedCheckout(false);
+    setEmbeddedSession(null);
+    setIsCheckingOut(false);
+    setErrorMessage(null);
+    window.dispatchEvent(new CustomEvent('petlink_orders_updated'));
+  };
 
   /*
   // =========================================================================
@@ -441,9 +417,71 @@ export default function CartDrawer({
         )}
 
         {/* Main Content Area */}
-        {showEmbeddedCheckout ? (
-          <div className="cart-drawer-checkout-section" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto', padding: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', borderBottom: '1px solid #E2E8F0', paddingBottom: '12px' }}>
+        {completedOrder ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, padding: '32px 24px', textAlign: 'center', gap: '16px' }}>
+            <div style={{ width: '68px', height: '68px', borderRadius: '50%', backgroundColor: '#DCFCE7', color: '#16A34A', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <CheckCircle2 size={38} />
+            </div>
+            <div>
+              <h3 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: 800, color: '#0F172A' }}>
+                Payment Successful!
+              </h3>
+              <p style={{ margin: 0, fontSize: '14px', color: '#475569', lineHeight: 1.5 }}>
+                Your order has been confirmed and your cart has been updated.
+              </p>
+            </div>
+
+            <div style={{ width: '100%', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#334155', textAlign: 'left' }}>
+              {completedOrder.orderId && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B' }}>Order Reference</span>
+                  <strong style={{ color: '#0F172A', fontFamily: 'monospace' }}>
+                    #{String(completedOrder.orderId).slice(0, 8).toUpperCase()}
+                  </strong>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ color: '#64748B' }}>Items Paid</span>
+                <strong style={{ color: '#0F172A' }}>
+                  {completedOrder.itemCount} {completedOrder.itemCount === 1 ? 'item' : 'items'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', borderTop: '1px solid #E2E8F0', paddingTop: '8px' }}>
+                <span style={{ color: '#64748B' }}>Total Paid</span>
+                <strong style={{ color: '#16A34A', fontSize: '15px' }}>
+                  PKR {Number(completedOrder.amount || 0).toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', marginTop: '4px' }}>
+              <button
+                type="button"
+                className="cart-drawer-checkout-btn"
+                onClick={() => {
+                  handleClose();
+                  if (onViewOrders) {
+                    onViewOrders();
+                  } else {
+                    window.location.hash = '#/profile';
+                  }
+                }}
+              >
+                <Package size={17} />
+                <span>View My Orders</span>
+              </button>
+              <button
+                type="button"
+                className="cart-drawer-continue-btn"
+                onClick={handleClose}
+              >
+                Continue Shopping
+              </button>
+            </div>
+          </div>
+        ) : showEmbeddedCheckout && embeddedSession ? (
+          <div className="cart-drawer-checkout-section" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto', padding: '18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px', borderBottom: '1px solid #E2E8F0', paddingBottom: '12px' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -456,19 +494,22 @@ export default function CartDrawer({
                 <ArrowLeft size={16} />
                 Back to Cart
               </button>
-              <span style={{ fontSize: '13px', color: '#64748B', fontWeight: '500' }}>
-                {selectedSubtotal.toLocaleString()} PKR ({selectedItems.length} items)
+              <span style={{ fontSize: '13px', color: '#64748B', fontWeight: '600' }}>
+                Card Checkout
               </span>
             </div>
 
-            {isSdkLoading && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '48px 0', gap: '12px', color: '#64748B' }}>
-                <Loader2 size={24} className="cart-drawer-spinner" />
-                <span style={{ fontSize: '14px', fontWeight: '500' }}>Initializing secure payment form...</span>
-              </div>
-            )}
-
-            <div id="checkout-form" style={{ minHeight: '360px', width: '100%' }}></div>
+            <StripeCardPaymentForm
+              clientSecret={embeddedSession.clientSecret}
+              publishableKey={embeddedSession.publishableKey}
+              paymentIntentId={embeddedSession.paymentIntentId}
+              orderId={embeddedSession.orderId}
+              amount={embeddedSession.amount}
+              itemCount={embeddedSession.itemCount}
+              defaultName={user?.name || ''}
+              defaultEmail={user?.email || ''}
+              onSuccess={handleCardPaymentSuccess}
+            />
           </div>
         ) : cartItems.length === 0 ? (
           <div className="cart-drawer-empty">

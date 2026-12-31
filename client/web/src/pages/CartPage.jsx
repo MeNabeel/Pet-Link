@@ -9,6 +9,7 @@ import {
   getCart, getCartCount, updateCartQuantity, 
   removeFromCart, clearCart, subscribeToCart 
 } from '../utils/cartManager';
+import StripeCardPaymentForm from '../components/StripeCardPaymentForm';
 import './CartPage.css';
 
 export default function CartPage({ 
@@ -177,7 +178,15 @@ export default function CartPage({
         sessionStorage.setItem('petlink_pending_checkout_items', JSON.stringify(selectedItemIds));
         const pubKey = data.publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
         if (data.clientSecret && pubKey && typeof window.Stripe === 'function') {
-          setEmbeddedSession({ clientSecret: data.clientSecret, publishableKey: pubKey });
+          setEmbeddedSession({
+            clientSecret: data.clientSecret,
+            publishableKey: pubKey,
+            paymentIntentId: data.paymentIntentId || data.tracker || data.sessionId || '',
+            orderId: data.orderId || '',
+            amount: Number(data.amount || selectedSubtotal),
+            itemKeys: [...selectedItemIds],
+            itemCount: selectedUnitsCount
+          });
           setIsSubmitting(false);
           return;
         }
@@ -200,41 +209,21 @@ export default function CartPage({
     }
   };
 
-  useEffect(() => {
-    if (!embeddedSession?.clientSecret || !embeddedSession?.publishableKey) return undefined;
-    let cancelled = false;
-    let checkoutInstance = null;
-
-    (async () => {
-      try {
-        const stripe = window.Stripe(embeddedSession.publishableKey);
-        checkoutInstance = await stripe.initEmbeddedCheckout({
-          fetchClientSecret: async () => embeddedSession.clientSecret
-        });
-        if (cancelled) {
-          if (checkoutInstance?.destroy) checkoutInstance.destroy();
-          return;
-        }
-        const el = document.getElementById('cart-page-stripe-embed');
-        if (el) {
-          el.innerHTML = '';
-          checkoutInstance.mount('#cart-page-stripe-embed');
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setCheckoutError(err.message || 'Unable to mount embedded card checkout.');
-          setEmbeddedSession(null);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (checkoutInstance?.destroy) {
-        try { checkoutInstance.destroy(); } catch {}
-      }
-    };
-  }, [embeddedSession]);
+  const handleCardPaymentSuccess = ({ orderId }) => {
+    const keysToClear = embeddedSession?.itemKeys || selectedItemIds;
+    if (keysToClear.length > 0) {
+      clearCart(keysToClear);
+    }
+    try {
+      sessionStorage.removeItem('petlink_pending_checkout_items');
+    } catch {}
+    setOrderReference(orderId || embeddedSession?.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
+    setEmbeddedSession(null);
+    setIsSubmitting(false);
+    setCheckoutError('');
+    setIsOrderPlaced(true);
+    window.dispatchEvent(new CustomEvent('petlink_orders_updated'));
+  };
 
   return (
     <div className="cart-page-wrapper">
@@ -509,6 +498,33 @@ export default function CartPage({
                   </button>
                 </div>
 
+                {embeddedSession ? (
+                  <div style={{ paddingTop: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setEmbeddedSession(null)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#0066CC', fontWeight: 700, cursor: 'pointer', fontSize: '13.5px', padding: 0 }}
+                      >
+                        <ArrowLeft size={15} />
+                        <span>Change details</span>
+                      </button>
+                      <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>Card Payment</span>
+                    </div>
+                    <StripeCardPaymentForm
+                      clientSecret={embeddedSession.clientSecret}
+                      publishableKey={embeddedSession.publishableKey}
+                      paymentIntentId={embeddedSession.paymentIntentId}
+                      orderId={embeddedSession.orderId}
+                      amount={embeddedSession.amount}
+                      itemCount={embeddedSession.itemCount}
+                      defaultName={customerName || user?.name || ''}
+                      defaultEmail={user?.email || ''}
+                      onSuccess={handleCardPaymentSuccess}
+                      onCancel={() => setEmbeddedSession(null)}
+                    />
+                  </div>
+                ) : (
                 <form onSubmit={handlePlaceOrder}>
                   {/* Selected Items Review */}
                   <div className="cart-checkout-items-preview">
@@ -599,22 +615,6 @@ export default function CartPage({
                     </div>
                   </div>
 
-                  {embeddedSession ? (
-                    <div style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setEmbeddedSession(null)}
-                          style={{ background: 'none', border: 'none', color: '#0066CC', fontWeight: 700, cursor: 'pointer', fontSize: '13px', padding: 0 }}
-                        >
-                          ← Change details
-                        </button>
-                        <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>Powered by Stripe</span>
-                      </div>
-                      <div id="cart-page-stripe-embed" style={{ minHeight: '380px' }} />
-                    </div>
-                  ) : null}
-
                   {checkoutError && (
                     <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '12.5px', fontWeight: 600, marginBottom: '12px' }}>
                       {checkoutError}
@@ -642,10 +642,11 @@ export default function CartPage({
                       className="atc-btn-view-cart"
                       disabled={isSubmitting}
                     >
-                      {isSubmitting ? 'Placing Order...' : 'Confirm & Place Order'}
+                      {isSubmitting ? 'Preparing Payment...' : (paymentMethod === 'card' ? 'Continue to Card Payment' : 'Confirm & Place Order')}
                     </button>
                   </div>
                 </form>
+                )}
               </>
             ) : (
               /* Order Confirmation Success Screen */

@@ -298,6 +298,8 @@ export default function Dashboard({ onLogout }) {
         setActiveTab('cart');
       } else if (hash === '#/shop') {
         setActiveTab('shop');
+      } else if (hash === '#/profile') {
+        setActiveTab('profile');
       }
     };
 
@@ -387,6 +389,7 @@ export default function Dashboard({ onLogout }) {
         }
 
         if (verifiedPaid) {
+          closeCartDrawer();
           try {
             const pendingRaw = sessionStorage.getItem('petlink_pending_checkout_items');
             if (pendingRaw) {
@@ -428,6 +431,8 @@ export default function Dashboard({ onLogout }) {
     };
 
     handleCheckoutReturn();
+    window.addEventListener('hashchange', handleCheckoutReturn);
+    return () => window.removeEventListener('hashchange', handleCheckoutReturn);
   }, []);
 
   // Click Outside & Escape Key Listener for Dropdowns
@@ -1969,6 +1974,10 @@ export default function Dashboard({ onLogout }) {
         isOpen={isCartDrawerOpen}
         onClose={() => setIsCartDrawerOpen(false)}
         user={user}
+        onViewOrders={() => {
+          setIsCartDrawerOpen(false);
+          setActiveTab('profile');
+        }}
         onViewProductDetails={(id) => {
           setSelectedProductId(id);
           window.location.hash = `#/shop/${id}`;

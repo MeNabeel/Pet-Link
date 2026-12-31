@@ -511,25 +511,65 @@ exports.createCheckoutSession = async (req, res) => {
 
       const stripePubKey = cleanEnvVal(process.env.STRIPE_PUBLISHABLE_KEY);
       const useEmbedded = String(uiMode || '').toLowerCase() === 'embedded' && Boolean(stripePubKey);
+      const isTestKey = cleanEnvVal(process.env.STRIPE_SECRET_KEY).startsWith('sk_test_');
+
+      // In-app Web Elements flow (PaymentIntent + CardElement):
+      // Eliminates Stripe's hosted TEST MODE banner & Link buttons, and verifies immediately in-place.
+      if (useEmbedded) {
+        const paymentIntent = await stripe.paymentIntents.create({
+          amount: Math.round(totalAmount * 100),
+          currency: 'pkr',
+          allowed_payment_method_types: ['card'],
+          description: `PetLink Store Order ${orderId}`,
+          ...(customerEmail && customerEmail.includes('@') ? { receipt_email: customerEmail.trim() } : {}),
+          metadata: {
+            orderId: String(orderId),
+            userId: userId ? String(userId) : ''
+          }
+        });
+
+        try {
+          if (pool && paymentIntent?.id && /^[0-9a-fA-F-]{36}$/.test(String(orderId))) {
+            await pool.query(
+              `UPDATE orders
+               SET "stripeSessionId" = $1, "stripePaymentIntentId" = $1, "updatedAt" = NOW()
+               WHERE id = $2`,
+              [paymentIntent.id, orderId]
+            );
+          }
+        } catch (updErr) {
+          console.warn('[checkoutController] Could not attach stripePaymentIntentId:', updErr.message);
+        }
+
+        return res.status(200).json({
+          success: true,
+          provider: 'stripe',
+          environment: isTestKey ? 'test' : 'live',
+          uiMode: 'elements',
+          clientSecret: paymentIntent.client_secret,
+          publishableKey: stripePubKey,
+          paymentIntentId: paymentIntent.id,
+          tracker: paymentIntent.id,
+          sessionId: paymentIntent.id,
+          orderId,
+          amount: totalAmount,
+          currency: 'PKR'
+        });
+      }
 
       const sessionPayload = {
         mode: 'payment',
+        allowed_payment_method_types: ['card'],
         line_items: lineItems,
         ...(customerEmail && customerEmail.includes('@') ? { customer_email: customerEmail.trim() } : {}),
         client_reference_id: String(orderId),
+        success_url: stripeSuccessUrl,
+        cancel_url: stripeCancelUrl,
         metadata: {
           orderId: String(orderId),
           userId: userId ? String(userId) : ''
         }
       };
-
-      if (useEmbedded) {
-        sessionPayload.ui_mode = 'embedded_page';
-        sessionPayload.return_url = stripeSuccessUrl;
-      } else {
-        sessionPayload.success_url = stripeSuccessUrl;
-        sessionPayload.cancel_url = stripeCancelUrl;
-      }
 
       const session = await stripe.checkout.sessions.create(sessionPayload);
 
@@ -545,14 +585,13 @@ exports.createCheckoutSession = async (req, res) => {
         console.warn('[checkoutController] Could not attach stripeSessionId:', updErr.message);
       }
 
-      const isTestKey = cleanEnvVal(process.env.STRIPE_SECRET_KEY).startsWith('sk_test_');
       return res.status(200).json({
         success: true,
         provider: 'stripe',
         environment: isTestKey ? 'test' : 'live',
-        uiMode: useEmbedded ? 'embedded' : 'hosted',
-        clientSecret: session.client_secret || null,
-        publishableKey: useEmbedded ? stripePubKey : null,
+        uiMode: 'hosted',
+        clientSecret: null,
+        publishableKey: null,
         url: session.url || null,
         tracker: session.id,
         sessionId: session.id,
@@ -873,23 +912,31 @@ exports.verifySafepayPayment = async (req, res) => {
 
     await ensureOrdersTable();
 
-    // Branch A: Stripe Checkout Session verification (cs_test_... / cs_live_...)
-    if (String(tracker).startsWith('cs_')) {
+    // Branch A: Stripe PaymentIntent (pi_...) OR Checkout Session (cs_...) verification
+    if (String(tracker).startsWith('pi_') || String(tracker).startsWith('cs_')) {
       const stripe = getStripe();
+      const isPaymentIntent = String(tracker).startsWith('pi_');
       let stripeState = 'UNKNOWN';
       let isPaid = false;
-      let paymentIntentId = null;
+      let paymentIntentId = isPaymentIntent ? tracker : null;
 
       if (stripe) {
         try {
-          const session = await stripe.checkout.sessions.retrieve(tracker);
-          stripeState = String(session?.payment_status || session?.status || 'UNKNOWN').toUpperCase();
-          paymentIntentId = typeof session?.payment_intent === 'string'
-            ? session.payment_intent
-            : session?.payment_intent?.id || session.id;
-          isPaid = session?.payment_status === 'paid';
+          if (isPaymentIntent) {
+            const intent = await stripe.paymentIntents.retrieve(tracker);
+            stripeState = String(intent?.status || 'UNKNOWN').toUpperCase();
+            paymentIntentId = intent?.id || tracker;
+            isPaid = intent?.status === 'succeeded';
+          } else {
+            const session = await stripe.checkout.sessions.retrieve(tracker);
+            stripeState = String(session?.payment_status || session?.status || 'UNKNOWN').toUpperCase();
+            paymentIntentId = typeof session?.payment_intent === 'string'
+              ? session.payment_intent
+              : session?.payment_intent?.id || session.id;
+            isPaid = session?.payment_status === 'paid';
+          }
         } catch (stripeErr) {
-          console.warn('[checkoutController] Stripe session retrieve warning:', stripeErr.message);
+          console.warn('[checkoutController] Stripe verify retrieve warning:', stripeErr.message);
         }
       }
 
@@ -898,7 +945,7 @@ exports.verifySafepayPayment = async (req, res) => {
         const orderQuery = await pool.query(
           `SELECT id, "userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "createdAt", "updatedAt"
            FROM orders
-           WHERE "stripeSessionId" = $1 OR id::text = $1
+           WHERE "stripeSessionId" = $1 OR "stripePaymentIntentId" = $1 OR id::text = $1
            LIMIT 1`,
           [tracker]
         );
@@ -928,6 +975,7 @@ exports.verifySafepayPayment = async (req, res) => {
         provider: 'stripe',
         tracker,
         sessionId: tracker,
+        paymentIntentId: paymentIntentId || tracker,
         state: finalPaid ? 'PAID' : stripeState,
         paid: finalPaid,
         orderId: order?.id || null,

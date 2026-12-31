@@ -2014,6 +2014,7 @@ exports.createShelterSafepayPayment = async (req, res) => {
 
       const sessionPayload = {
         mode: 'payment',
+        allowed_payment_method_types: ['card'],
         line_items: [
           {
             price_data: {

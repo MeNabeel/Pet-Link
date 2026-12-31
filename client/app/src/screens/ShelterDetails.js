@@ -720,7 +720,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onBookingCompl
                 </Card>
 
                 <UIButton
-                  title="Pay Online via Safepay"
+                  title="Pay Online by Card"
                   leftIcon="credit-card"
                   loading={payingSafepay}
                   onPress={handlePayNowSafepay}
@@ -764,7 +764,7 @@ export default function ShelterDetails({ user, shelterId, onBack, onBookingCompl
         onVerifiedSuccess={() => {
           setSafepaySession(null);
           setCreatedBooking(null);
-          Alert.alert('Payment Confirmed', 'Your shelter stay payment has been verified via Safepay.');
+          Alert.alert('Payment Confirmed', 'Your shelter stay payment has been verified securely.');
           if (onBookingComplete) onBookingComplete();
         }}
         onCancel={() => setSafepaySession(null)}

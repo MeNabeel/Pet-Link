@@ -413,18 +413,19 @@ export default function Store({
         throw new Error(data.message || 'Unable to initialize checkout.');
       }
 
-      // SAFEPAY FLOW: Open encrypted Safepay checkout completely INSIDE the app via SafepayModal WebView
+      // ONLINE CARD PAYMENT FLOW (Stripe Test Mode or Safepay): Open inside the app via in-app WebView modal
       if (paymentMethod === 'safepay') {
         const payUrl = data.url || data.checkoutUrl;
         const trackerToken = data.tracker || data.sessionId || '';
         if (!payUrl || !trackerToken) {
-          throw new Error('Safepay payment session was incomplete (missing URL or tracker). Please try again.');
+          throw new Error('Online payment session was incomplete (missing URL or session ID). Please try again.');
         }
 
         const pendingInfo = {
+          provider: data.provider || 'stripe',
           url: payUrl,
           tracker: trackerToken,
-          orderId: String(data.orderReference || data.orderId || `PL-SP-${Date.now().toString().slice(-6)}`),
+          orderId: String(data.orderReference || data.orderId || `PL-CARD-${Date.now().toString().slice(-6)}`),
           amount: Number(data.amount || cartSubtotal),
           items: payloadItems,
           addressText,
@@ -459,11 +460,15 @@ export default function Store({
 
   const handleSafepayVerified = async (verifyData) => {
     if (!safepayPending) return;
+    const providerLabel =
+      (verifyData?.provider || safepayPending.provider) === 'stripe'
+        ? 'Stripe Card (Verified)'
+        : 'Safepay Pakistan (Verified)';
     setCart([]);
     await clearCartItems(userId);
     setOrderReceipt({
       orderId: String(verifyData?.orderId || safepayPending.orderId),
-      paymentMethod: 'Safepay Pakistan (Verified)',
+      paymentMethod: providerLabel,
       status: 'Paid • Preparing Dispatch',
       amount: safepayPending.amount,
       items: safepayPending.items,
@@ -1132,7 +1137,7 @@ export default function Store({
                     <HStack space="sm">
                       {[
                         { id: 'cod', label: 'Cash on Delivery', icon: 'truck' },
-                        { id: 'safepay', label: 'Safepay Card', icon: 'credit-card' },
+                        { id: 'safepay', label: 'Card Payment', icon: 'credit-card' },
                       ].map((pm) => {
                         const active = paymentMethod === pm.id;
                         return (
@@ -1155,7 +1160,7 @@ export default function Store({
                     </HStack>
                     <UIText size="2xs" tone="muted">
                       {paymentMethod === 'safepay'
-                        ? 'Opens Safepay Pakistan’s encrypted card & bank checkout page to confirm payment.'
+                        ? 'Opens encrypted card checkout inside the app and verifies payment securely.'
                         : 'Pay cash at your doorstep and receive an instant Order ID to track delivery.'}
                     </UIText>
                   </VStack>
@@ -1196,7 +1201,7 @@ export default function Store({
                   )}
 
                   <UIButton
-                    title={paymentMethod === 'safepay' ? 'Proceed to Safepay Card Payment' : 'Confirm COD Order'}
+                    title={paymentMethod === 'safepay' ? 'Proceed to Card Payment' : 'Confirm COD Order'}
                     leftIcon={paymentMethod === 'safepay' ? 'credit-card' : 'check-circle'}
                     loading={checkingOut}
                     onPress={handleCheckout}
@@ -1209,14 +1214,14 @@ export default function Store({
         </View>
       </Modal>
 
-      {/* Reusable In-App Safepay WebView Checkout Modal (No External Browser) */}
+      {/* Reusable In-App Card Payment WebView Checkout Modal (Stripe / Safepay) */}
       <SafepayModal
         visible={Boolean(safepayPending)}
         checkoutUrl={safepayPending?.url}
         tracker={safepayPending?.tracker}
         orderId={safepayPending?.orderId}
         amount={safepayPending?.amount}
-        title="Safepay Card Checkout"
+        title={safepayPending?.provider === 'stripe' ? 'Stripe Secure Checkout' : 'Safepay Card Checkout'}
         verifyUrl={
           safepayPending?.tracker
             ? `${API_URL}/api/checkout/verify/${encodeURIComponent(safepayPending.tracker)}`

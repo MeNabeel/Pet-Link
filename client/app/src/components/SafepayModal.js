@@ -30,6 +30,9 @@ const ALLOWED_CHECKOUT_HOSTS = [
   'sandbox.api.getsafepay.com',
   'api.getsafepay.com',
   'checkout.getsafepay.com',
+  'checkout.stripe.com',
+  'stripe.com',
+  'billing.stripe.com',
 ];
 
 const FALLBACK_RETURN_HOSTS = [
@@ -155,7 +158,9 @@ function detectRedirectOutcome(urlStr = '', returnBaseUrl = '') {
   const shelterParam = getQueryParam(parts.combinedQuery, 'shelter_payment').toLowerCase();
   const statusParam = getQueryParam(parts.combinedQuery, 'status').toLowerCase();
   const returnedTracker =
-    getQueryParam(parts.combinedQuery, 'tracker') || getQueryParam(parts.combinedQuery, 'beacon');
+    getQueryParam(parts.combinedQuery, 'session_id') ||
+    getQueryParam(parts.combinedQuery, 'tracker') ||
+    getQueryParam(parts.combinedQuery, 'beacon');
 
   if (
     checkoutParam === 'cancel' ||
@@ -192,7 +197,7 @@ export default function SafepayModal({
   tracker,
   orderId,
   amount,
-  title = 'Safepay Secure Checkout',
+  title = 'Secure Card Checkout',
   verifyUrl,
   verifyUrlBuilder,
   returnBaseUrl = `${API_URL}/api/checkout/mobile-return`,
@@ -224,7 +229,7 @@ export default function SafepayModal({
       setWebLoading(true);
       if (!isValidSafepayStartUrl(checkoutUrl)) {
         setPhase('error');
-        setErrorMsg('Invalid or untrusted Safepay checkout URL received from server.');
+        setErrorMsg('Invalid or untrusted payment checkout URL received from server.');
       } else if (!verifyUrl && typeof verifyUrlBuilder !== 'function') {
         setPhase('error');
         setErrorMsg('Payment verification configuration is incomplete. Please try again.');
@@ -306,7 +311,7 @@ export default function SafepayModal({
         setPhase('error');
         setErrorMsg(
           attempt.data?.message ||
-            `Payment is not confirmed by Safepay yet${attempt.stateUp && attempt.stateUp !== 'UNKNOWN' ? ` (Status: ${attempt.stateUp})` : ''}. If you completed card authorization, wait a few seconds and tap Retry Verification.`
+            `Payment is not confirmed by the payment gateway yet${attempt.stateUp && attempt.stateUp !== 'UNKNOWN' ? ` (Status: ${attempt.stateUp})` : ''}. If you completed card authorization, wait a few seconds and tap Retry Verification.`
         );
         if (onFailure) onFailure(attempt.data?.message || 'Unverified payment');
       }
@@ -425,7 +430,7 @@ export default function SafepayModal({
                 <ActivityIndicator size="large" color={tokens.primary} />
                 <Heading size="md" center>Verifying Payment</Heading>
                 <UIText size="sm" tone="muted" center>
-                  Confirming your transaction directly with Safepay servers. Please do not close the app.
+                  Confirming your transaction directly with payment gateway servers. Please do not close the app.
                 </UIText>
               </VStack>
             </Card>
@@ -439,7 +444,7 @@ export default function SafepayModal({
                 </Box>
                 <Heading size="lg" center>Payment Cancelled</Heading>
                 <UIText size="sm" tone="muted" center>
-                  Your card was not charged. You can retry Safepay checkout or return to the app.
+                  Your card was not charged. You can retry checkout or return to the app.
                 </UIText>
                 <UIButton
                   title="Retry Payment"
@@ -493,12 +498,12 @@ export default function SafepayModal({
                 <Box p="md" rounded="full" bg={tokens.primarySoft}>
                   <Feather name="credit-card" size={28} color={tokens.primary} />
                 </Box>
-                <Heading size="lg" center>Safepay Checkout (Web Preview)</Heading>
+                <Heading size="lg" center>Secure Card Checkout (Web Preview)</Heading>
                 <UIText size="sm" tone="muted" center>
-                  On Android &amp; iOS this opens directly inside the in-app WebView. In desktop web preview, open the secure Safepay tab and then confirm below.
+                  On Android &amp; iOS this opens directly inside the in-app WebView. In desktop web preview, open the secure checkout tab and then confirm below.
                 </UIText>
                 <UIButton
-                  title="Open Safepay Checkout"
+                  title="Open Secure Checkout"
                   leftIcon="external-link"
                   onPress={() => Linking.openURL(checkoutUrl).catch(() => {})}
                   fullWidth
@@ -520,7 +525,7 @@ export default function SafepayModal({
               <View style={[styles.webLoader, { backgroundColor: tokens.bg }]}>
                 <ActivityIndicator size="large" color={tokens.primary} />
                 <UIText size="sm" tone="muted" style={{ marginTop: 10 }}>
-                  Loading Safepay secure card form...
+                  Loading encrypted card checkout...
                 </UIText>
               </View>
             )}
@@ -541,16 +546,16 @@ export default function SafepayModal({
                 const desc = syntheticEvent?.nativeEvent?.description;
                 setWebLoading(false);
                 setPhase('error');
-                setErrorMsg(desc ? `Could not load Safepay (${desc}).` : 'Network error loading Safepay checkout.');
+                setErrorMsg(desc ? `Could not load checkout (${desc}).` : 'Network error loading payment checkout.');
               }}
               onHttpError={(syntheticEvent) => {
                 const status = syntheticEvent?.nativeEvent?.statusCode;
                 const url = syntheticEvent?.nativeEvent?.url || '';
-                // Ignore non-critical subresource errors; surface main Safepay checkout 4xx/5xx failures
+                // Ignore non-critical subresource errors; surface main payment gateway 4xx/5xx failures
                 if (status >= 400 && isSafepayHost(parseUrlParts(url)?.host)) {
                   setWebLoading(false);
                   setPhase('error');
-                  setErrorMsg(`Safepay gateway returned HTTP ${status}. Please retry checkout.`);
+                  setErrorMsg(`Payment gateway returned HTTP ${status}. Please retry checkout.`);
                 }
               }}
               onShouldStartLoadWithRequest={(req) => {

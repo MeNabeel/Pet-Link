@@ -464,7 +464,7 @@ export default function ShelteredPetsSection({ user, onBrowseShelters }) {
                   <HStack space="sm">
                     {canPayOnline && (
                       <UIButton
-                        title="Pay with Safepay"
+                        title="Pay Online"
                         size="sm"
                         leftIcon="credit-card"
                         loading={payingId === selectedBooking.id}

@@ -6,10 +6,12 @@ const { URLSearchParams } = require('url');
 const { createNotificationInternal } = require('./notificationController');
 const { ensureCloudinaryUrl, ensureCloudinaryUrlArray } = require('../../utils/cloudinary');
 
+const cleanEnvVal = (v) => String(v || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+
 const getSafepayConfig = () => {
-  const apiKey = (process.env.SAFEPAY_API_KEY || '').trim();
-  const secretKey = (process.env.SAFEPAY_SECRET_KEY || '').trim();
-  const env = (process.env.SAFEPAY_ENV || 'sandbox').trim().toLowerCase() === 'production'
+  const apiKey = cleanEnvVal(process.env.SAFEPAY_API_KEY);
+  const secretKey = cleanEnvVal(process.env.SAFEPAY_SECRET_KEY);
+  const env = cleanEnvVal(process.env.SAFEPAY_ENV || 'sandbox').toLowerCase() === 'production'
     ? 'production'
     : 'sandbox';
   const apiBase = env === 'production'
@@ -21,9 +23,32 @@ const getSafepayConfig = () => {
   return { apiKey, secretKey, env, apiBase, checkoutBase };
 };
 
+const getStripe = () => {
+  const secretKey = cleanEnvVal(process.env.STRIPE_SECRET_KEY);
+  if (!secretKey) return null;
+  const Stripe = require('stripe');
+  return new Stripe(secretKey);
+};
+
+const resolveOnlineProvider = () => {
+  const envPref = cleanEnvVal(process.env.PAYMENT_PROVIDER).toLowerCase();
+  const hasStripe = Boolean(cleanEnvVal(process.env.STRIPE_SECRET_KEY));
+  if (envPref === 'safepay') return 'safepay';
+  if (envPref === 'stripe') return 'stripe';
+  if (hasStripe) return 'stripe';
+  return 'safepay';
+};
+
 const appendUrlParams = (rawUrl, paramsObj) => {
   const base = rawUrl || 'https://pet-link-ashen.vercel.app/';
-  const qs = new URLSearchParams(paramsObj).toString();
+  const parts = Object.entries(paramsObj)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) =>
+      String(v) === '{CHECKOUT_SESSION_ID}'
+        ? `${encodeURIComponent(k)}={CHECKOUT_SESSION_ID}`
+        : `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`
+    );
+  const qs = parts.join('&');
   if (!qs) return base;
   return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`;
 };
@@ -1959,6 +1984,79 @@ exports.createShelterSafepayPayment = async (req, res) => {
     }
 
     const amountPKR = Math.max(1, Number(booking.totalAmount) || 0);
+    const activeProvider = resolveOnlineProvider();
+
+    if (activeProvider === 'stripe') {
+      const stripe = getStripe();
+      if (!stripe) {
+        return res.status(503).json({
+          success: false,
+          message: 'Stripe Test Mode secret key (STRIPE_SECRET_KEY) is not configured. You can pay Cash at Shelter instead.'
+        });
+      }
+
+      const baseReturn = returnUrl || 'https://pet-link-ashen.vercel.app/';
+      const successRedirect = appendUrlParams(baseReturn, {
+        shelter_payment: 'success',
+        provider: 'stripe',
+        tracker: '{CHECKOUT_SESSION_ID}',
+        session_id: '{CHECKOUT_SESSION_ID}',
+        booking_id: booking.id
+      });
+      const cancelRedirect = appendUrlParams(baseReturn, {
+        shelter_payment: 'cancel',
+        provider: 'stripe',
+        booking_id: booking.id
+      });
+
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        payment_method_types: ['card'],
+        line_items: [
+          {
+            price_data: {
+              currency: 'pkr',
+              product_data: {
+                name: `Shelter Boarding: ${booking.petName || 'Pet'} at ${booking.shelterName || 'PetLink Shelter'}`,
+                description: `${booking.duration || 1} night stay (${booking.pickupOption || 'No Pickup'})`
+              },
+              unit_amount: Math.round(amountPKR * 100)
+            },
+            quantity: 1
+          }
+        ],
+        client_reference_id: String(booking.id),
+        metadata: {
+          bookingId: String(booking.id),
+          ownerId: String(requesterId)
+        },
+        success_url: successRedirect,
+        cancel_url: cancelRedirect
+      });
+
+      await pool.query(
+        `UPDATE shelter_bookings
+         SET "paymentMethod" = 'Stripe',
+             "paymentStatus" = 'Pending',
+             "paymentTracker" = $1,
+             "updatedAt" = NOW()
+         WHERE id = $2`,
+        [session.id, booking.id]
+      );
+
+      return res.status(200).json({
+        success: true,
+        provider: 'stripe',
+        checkoutUrl: session.url,
+        url: session.url,
+        tracker: session.id,
+        sessionId: session.id,
+        amount: amountPKR,
+        currency: 'PKR'
+      });
+    }
+
+    // Preserved Safepay flow (active whenever PAYMENT_PROVIDER=safepay or STRIPE_SECRET_KEY is unset)
     const safepay = getSafepayConfig();
     if (!safepay.apiKey || !safepay.secretKey) {
       return res.status(503).json({
@@ -2084,7 +2182,9 @@ exports.verifyShelterPayment = async (req, res) => {
 
     const booking = rows[0];
     let verifiedPaid = (booking.paymentStatus || '').toLowerCase() === 'paid';
-    let safepayState = verifiedPaid ? 'PAID' : 'UNKNOWN';
+    let paymentState = verifiedPaid ? 'PAID' : 'UNKNOWN';
+    const isStripeSession = String(tracker).startsWith('cs_');
+    const providerName = isStripeSession ? 'Stripe' : 'Safepay';
 
     const paidStates = [
       'TRACKER_ENDED',
@@ -2097,51 +2197,66 @@ exports.verifyShelterPayment = async (req, res) => {
     ];
 
     if (!verifiedPaid) {
-      const safepay = getSafepayConfig();
-      if (safepay.secretKey) {
-        const authHdr = { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey };
-        try {
-          const checkRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
-            headers: authHdr
-          });
-          if (checkRes.ok) {
-            const checkJson = await checkRes.json().catch(() => ({}));
-            const state = String(
-              checkJson?.data?.tracker?.state ||
-                checkJson?.data?.payment?.state ||
-                checkJson?.data?.state ||
-                checkJson?.state ||
-                'UNKNOWN'
-            ).toUpperCase();
-            safepayState = state;
-            if (paidStates.includes(state)) {
+      if (isStripeSession) {
+        const stripe = getStripe();
+        if (stripe) {
+          try {
+            const session = await stripe.checkout.sessions.retrieve(tracker);
+            paymentState = String(session?.payment_status || session?.status || 'UNKNOWN').toUpperCase();
+            if (session?.payment_status === 'paid') {
               verifiedPaid = true;
             }
+          } catch (stripeErr) {
+            console.warn('Stripe shelter session verify warning:', stripeErr.message);
           }
-        } catch (verifyErr) {
-          console.warn('Safepay shelter reporter check warning:', verifyErr.message);
         }
-
-        if (!verifiedPaid) {
+      } else {
+        const safepay = getSafepayConfig();
+        if (safepay.secretKey) {
+          const authHdr = { 'X-SFPY-MERCHANT-SECRET': safepay.secretKey };
           try {
-            const trackerRes = await fetch(`${safepay.apiBase}/order/payments/v3/${encodeURIComponent(tracker)}`, {
+            const checkRes = await fetch(`${safepay.apiBase}/reporter/api/v1/payments/${encodeURIComponent(tracker)}`, {
               headers: authHdr
             });
-            if (trackerRes.ok) {
-              const trackerJson = await trackerRes.json().catch(() => ({}));
+            if (checkRes.ok) {
+              const checkJson = await checkRes.json().catch(() => ({}));
               const state = String(
-                trackerJson?.data?.tracker?.state ||
-                  trackerJson?.data?.state ||
-                  trackerJson?.state ||
+                checkJson?.data?.tracker?.state ||
+                  checkJson?.data?.payment?.state ||
+                  checkJson?.data?.state ||
+                  checkJson?.state ||
                   'UNKNOWN'
               ).toUpperCase();
-              if (state !== 'UNKNOWN') safepayState = state;
+              paymentState = state;
               if (paidStates.includes(state)) {
                 verifiedPaid = true;
               }
             }
-          } catch (trkErr) {
-            console.warn('Safepay shelter v3 tracker lookup warning:', trkErr.message);
+          } catch (verifyErr) {
+            console.warn('Safepay shelter reporter check warning:', verifyErr.message);
+          }
+
+          if (!verifiedPaid) {
+            try {
+              const trackerRes = await fetch(`${safepay.apiBase}/order/payments/v3/${encodeURIComponent(tracker)}`, {
+                headers: authHdr
+              });
+              if (trackerRes.ok) {
+                const trackerJson = await trackerRes.json().catch(() => ({}));
+                const state = String(
+                  trackerJson?.data?.tracker?.state ||
+                    trackerJson?.data?.state ||
+                    trackerJson?.state ||
+                    'UNKNOWN'
+                ).toUpperCase();
+                if (state !== 'UNKNOWN') paymentState = state;
+                if (paidStates.includes(state)) {
+                  verifiedPaid = true;
+                }
+              }
+            } catch (trkErr) {
+              console.warn('Safepay shelter v3 tracker lookup warning:', trkErr.message);
+            }
           }
         }
       }
@@ -2150,18 +2265,18 @@ exports.verifyShelterPayment = async (req, res) => {
     if (verifiedPaid && (booking.paymentStatus || '').toLowerCase() !== 'paid') {
       const updated = await pool.query(
         `UPDATE shelter_bookings
-         SET "paymentStatus" = 'Paid', "paymentMethod" = 'Safepay', "updatedAt" = NOW()
-         WHERE id = $1 AND LOWER(COALESCE("paymentStatus", '')) <> 'paid'
+         SET "paymentStatus" = 'Paid', "paymentMethod" = $1, "updatedAt" = NOW()
+         WHERE id = $2 AND LOWER(COALESCE("paymentStatus", '')) <> 'paid'
          RETURNING id`,
-        [booking.id]
+        [providerName, booking.id]
       );
       if (updated.rows.length > 0) {
         try {
           if (booking.shelterOwnerId) {
             await createNotificationInternal(
               booking.shelterOwnerId,
-              'Shelter Booking Paid via Safepay',
-              `Payment of ${Number(booking.totalAmount || 0).toLocaleString()} PKR received via Safepay for ${booking.petName || 'a pet'}'s stay at ${booking.shelterName || 'your shelter'}.`,
+              `Shelter Booking Paid via ${providerName}`,
+              `Payment of ${Number(booking.totalAmount || 0).toLocaleString()} PKR received via ${providerName} for ${booking.petName || 'a pet'}'s stay at ${booking.shelterName || 'your shelter'}.`,
               'ShelterBooking'
             );
           }
@@ -2173,8 +2288,9 @@ exports.verifyShelterPayment = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      provider: isStripeSession ? 'stripe' : 'safepay',
       paid: verifiedPaid,
-      state: safepayState,
+      state: verifiedPaid ? 'PAID' : paymentState,
       bookingId: booking.id,
       amount: booking.totalAmount
     });

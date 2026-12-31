@@ -82,12 +82,31 @@ const extractUserId = (req) => {
   return requesterId || null;
 };
 
-// Helper: Safepay environment configuration (Sandbox vs Production)
+// Helper: Safely strip whitespace and accidental surrounding quotes from Render/env values
+const cleanEnvVal = (v) => String(v || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+
+// Helper: Safely parse JSONB/text columns (prevents HTTP 500 on legacy plain-text shippingAddress rows)
+const safeParseJson = (val, fallback) => {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'object') return val;
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  if (!trimmed) return fallback;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return typeof fallback === 'object' && !Array.isArray(fallback)
+      ? { streetAddress: trimmed }
+      : fallback;
+  }
+};
+
+// Helper: Safepay environment configuration (Sandbox vs Production — preserved intact for future use)
 const getSafepayConfig = () => {
-  const apiKey = (process.env.SAFEPAY_API_KEY || '').trim();
-  const secretKey = (process.env.SAFEPAY_SECRET_KEY || '').trim();
-  const webhookSecret = (process.env.SAFEPAY_WEBHOOK_SECRET || secretKey).trim();
-  const env = (process.env.SAFEPAY_ENV || 'sandbox').trim().toLowerCase() === 'production'
+  const apiKey = cleanEnvVal(process.env.SAFEPAY_API_KEY);
+  const secretKey = cleanEnvVal(process.env.SAFEPAY_SECRET_KEY);
+  const webhookSecret = cleanEnvVal(process.env.SAFEPAY_WEBHOOK_SECRET) || secretKey;
+  const env = cleanEnvVal(process.env.SAFEPAY_ENV || 'sandbox').toLowerCase() === 'production'
     ? 'production'
     : 'sandbox';
   const apiBase = env === 'production'
@@ -98,6 +117,43 @@ const getSafepayConfig = () => {
     : 'https://sandbox.api.getsafepay.com/embedded/';
 
   return { apiKey, secretKey, webhookSecret, env, apiBase, checkoutBase };
+};
+
+// Helper: Stripe instance (Test Mode or Live — uses SDK's built-in stable API version)
+const getStripe = () => {
+  const secretKey = cleanEnvVal(process.env.STRIPE_SECRET_KEY);
+  if (!secretKey) return null;
+  const Stripe = require('stripe');
+  return new Stripe(secretKey);
+};
+
+// Helper: Determine active online payment provider ('stripe' | 'safepay')
+// Priority: explicit PAYMENT_PROVIDER env -> Stripe if STRIPE_SECRET_KEY is configured -> Safepay
+const resolveOnlineProvider = (requestedMethod = '') => {
+  const reqLower = String(requestedMethod || '').toLowerCase();
+  const envPref = cleanEnvVal(process.env.PAYMENT_PROVIDER).toLowerCase();
+  const hasStripe = Boolean(cleanEnvVal(process.env.STRIPE_SECRET_KEY));
+
+  if (reqLower === 'stripe' && hasStripe) return 'stripe';
+  if (envPref === 'safepay') return 'safepay';
+  if (envPref === 'stripe') return 'stripe';
+  if (hasStripe) return 'stripe';
+  return 'safepay';
+};
+
+// Helper: Append query params while preserving Stripe's literal {CHECKOUT_SESSION_ID} placeholder
+const appendUrlParamsRaw = (rawUrl, paramsObj) => {
+  const base = rawUrl || 'https://pet-link-ashen.vercel.app/#/shop';
+  const parts = Object.entries(paramsObj)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) =>
+      String(v) === '{CHECKOUT_SESSION_ID}'
+        ? `${encodeURIComponent(k)}={CHECKOUT_SESSION_ID}`
+        : `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`
+    );
+  const qs = parts.join('&');
+  if (!qs) return base;
+  return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`;
 };
 
 // Helper: Safely decrement product stock once when an order is marked paid/confirmed
@@ -337,7 +393,162 @@ exports.createCheckoutSession = async (req, res) => {
       });
     }
 
-    // 4B. Verify Safepay Configuration
+    // 4B. Resolve Active Online Payment Provider (Stripe Test Mode or Safepay — both preserved)
+    const activeProvider = resolveOnlineProvider(paymentMethod);
+
+    if (activeProvider === 'stripe') {
+      const stripe = getStripe();
+      if (!stripe) {
+        return res.status(503).json({
+          success: false,
+          configured: false,
+          message: 'Stripe Test Mode secret key (STRIPE_SECRET_KEY) is not configured on the server.'
+        });
+      }
+
+      // Reuse recent identical unpaid pending Stripe attempt for same user to avoid duplicate abandoned rows
+      let orderId = `PL-ST-${Date.now().toString().slice(-6)}`;
+      try {
+        if (pool) {
+          let reusedId = null;
+          if (userId) {
+            const existingPending = await pool.query(
+              `SELECT id FROM orders
+               WHERE "userId"::text = $1::text
+                 AND "paymentMethod" = 'stripe'
+                 AND status = 'pending'
+                 AND amount = $2
+                 AND "createdAt" >= NOW() - INTERVAL '15 minutes'
+               ORDER BY "createdAt" DESC
+               LIMIT 1`,
+              [String(userId), totalAmount]
+            );
+            if (existingPending.rows.length > 0) {
+              reusedId = existingPending.rows[0].id;
+              await pool.query(
+                `UPDATE orders
+                 SET items = $1,
+                     "shippingAddress" = $2,
+                     "customerEmail" = $3,
+                     "customerName" = $4,
+                     "updatedAt" = NOW()
+                 WHERE id = $5`,
+                [
+                  JSON.stringify(validatedItems),
+                  JSON.stringify(shippingAddress || {}),
+                  (customerEmail || '').trim(),
+                  (customerName || '').trim(),
+                  reusedId
+                ]
+              );
+              orderId = reusedId;
+            }
+          }
+          if (!reusedId) {
+            const orderInsert = await pool.query(
+              `INSERT INTO orders ("userId", items, amount, currency, status, "paymentMethod", "shippingAddress", "customerEmail", "customerName")
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+               RETURNING id`,
+              [
+                userId,
+                JSON.stringify(validatedItems),
+                totalAmount,
+                'PKR',
+                'pending',
+                'stripe',
+                JSON.stringify(shippingAddress || {}),
+                (customerEmail || '').trim(),
+                (customerName || '').trim()
+              ]
+            );
+            if (orderInsert.rows[0]?.id) orderId = orderInsert.rows[0].id;
+          }
+        }
+      } catch (dbErr) {
+        console.warn('[checkoutController] Could not record pending Stripe order:', dbErr.message);
+      }
+
+      const lineItems = validatedItems.map((it) => {
+        const description = it.selectedVariant
+          ? `Variant: ${it.selectedVariant}`
+          : it.brand
+          ? `Brand: ${it.brand}`
+          : undefined;
+        return {
+          price_data: {
+            currency: 'pkr',
+            product_data: {
+              name: it.name,
+              ...(description ? { description } : {}),
+              ...(it.image ? { images: [it.image] } : {})
+            },
+            unit_amount: Math.round(it.unitPrice * 100)
+          },
+          quantity: it.quantity
+        };
+      });
+
+      const stripeSuccessUrl = appendUrlParamsRaw(
+        successUrl || 'https://pet-link-ashen.vercel.app/#/shop',
+        {
+          checkout: 'success',
+          provider: 'stripe',
+          session_id: '{CHECKOUT_SESSION_ID}',
+          tracker: '{CHECKOUT_SESSION_ID}',
+          order_id: orderId
+        }
+      );
+
+      const stripeCancelUrl = appendUrlParamsRaw(
+        cancelUrl || 'https://pet-link-ashen.vercel.app/#/shop',
+        {
+          checkout: 'cancel',
+          provider: 'stripe',
+          order_id: orderId
+        }
+      );
+
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        payment_method_types: ['card'],
+        line_items: lineItems,
+        ...(customerEmail && customerEmail.includes('@') ? { customer_email: customerEmail.trim() } : {}),
+        client_reference_id: String(orderId),
+        metadata: {
+          orderId: String(orderId),
+          userId: userId ? String(userId) : ''
+        },
+        success_url: stripeSuccessUrl,
+        cancel_url: stripeCancelUrl
+      });
+
+      // Attach Stripe session ID to the pending order row
+      try {
+        if (pool && session?.id && /^[0-9a-fA-F-]{36}$/.test(String(orderId))) {
+          await pool.query(
+            `UPDATE orders SET "stripeSessionId" = $1, "updatedAt" = NOW() WHERE id = $2`,
+            [session.id, orderId]
+          );
+        }
+      } catch (updErr) {
+        console.warn('[checkoutController] Could not attach stripeSessionId:', updErr.message);
+      }
+
+      const isTestKey = cleanEnvVal(process.env.STRIPE_SECRET_KEY).startsWith('sk_test_');
+      return res.status(200).json({
+        success: true,
+        provider: 'stripe',
+        environment: isTestKey ? 'test' : 'live',
+        url: session.url,
+        tracker: session.id,
+        sessionId: session.id,
+        orderId,
+        amount: totalAmount,
+        currency: 'PKR'
+      });
+    }
+
+    // 4C. Verify Safepay Configuration (Preserved intact for whenever Safepay is active)
     const safepay = getSafepayConfig();
     if (!safepay.apiKey || !safepay.secretKey) {
       let savedOrderId = null;
@@ -635,7 +846,7 @@ exports.mobileReturnPage = (req, res) => {
 };
 
 /**
- * @desc    Verify Safepay Payment Tracker on return redirect and mark order paid
+ * @desc    Verify Online Payment (Stripe Test/Live OR Safepay) on return redirect and mark order paid
  * @route   GET /api/checkout/verify/:tracker
  * @access  Public / Authenticated
  */
@@ -643,10 +854,74 @@ exports.verifySafepayPayment = async (req, res) => {
   try {
     const { tracker } = req.params;
     if (!tracker) {
-      return res.status(400).json({ success: false, message: 'Tracker token is required.' });
+      return res.status(400).json({ success: false, message: 'Payment session/tracker token is required.' });
     }
 
     await ensureOrdersTable();
+
+    // Branch A: Stripe Checkout Session verification (cs_test_... / cs_live_...)
+    if (String(tracker).startsWith('cs_')) {
+      const stripe = getStripe();
+      let stripeState = 'UNKNOWN';
+      let isPaid = false;
+      let paymentIntentId = null;
+
+      if (stripe) {
+        try {
+          const session = await stripe.checkout.sessions.retrieve(tracker);
+          stripeState = String(session?.payment_status || session?.status || 'UNKNOWN').toUpperCase();
+          paymentIntentId = typeof session?.payment_intent === 'string'
+            ? session.payment_intent
+            : session?.payment_intent?.id || session.id;
+          isPaid = session?.payment_status === 'paid';
+        } catch (stripeErr) {
+          console.warn('[checkoutController] Stripe session retrieve warning:', stripeErr.message);
+        }
+      }
+
+      let order = null;
+      if (pool) {
+        const orderQuery = await pool.query(
+          `SELECT id, "userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "createdAt", "updatedAt"
+           FROM orders
+           WHERE "stripeSessionId" = $1 OR id::text = $1
+           LIMIT 1`,
+          [tracker]
+        );
+
+        if (orderQuery.rows.length > 0) {
+          order = orderQuery.rows[0];
+          if (isPaid && order.status !== 'paid') {
+            const updated = await pool.query(
+              `UPDATE orders
+               SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW()
+               WHERE id = $2 AND status <> 'paid'
+               RETURNING id`,
+              [paymentIntentId || stripeState, order.id]
+            );
+            if (updated.rows.length > 0) {
+              order.status = 'paid';
+              const parsedItems = safeParseJson(order.items, []);
+              await decrementInventoryForOrder(parsedItems);
+            }
+          }
+        }
+      }
+
+      const finalPaid = Boolean(isPaid || order?.status === 'paid');
+      return res.status(200).json({
+        success: true,
+        provider: 'stripe',
+        tracker,
+        sessionId: tracker,
+        state: finalPaid ? 'PAID' : stripeState,
+        paid: finalPaid,
+        orderId: order?.id || null,
+        order
+      });
+    }
+
+    // Branch B: Safepay Payment Tracker verification (Preserved intact)
     const safepay = getSafepayConfig();
 
     let safepayState = 'UNKNOWN';
@@ -794,22 +1069,20 @@ exports.handleSafepayWebhook = async (req, res) => {
 };
 
 /**
- * @desc    Legacy Stripe Webhook handler (Kept commented/disabled for future international use)
+ * @desc    Stripe Webhook handler for asynchronous checkout completion
  * @route   POST /api/checkout/webhook
- * @access  Public
+ * @access  Public (Stripe signature verified when STRIPE_WEBHOOK_SECRET is configured)
  */
 exports.handleWebhook = async (req, res) => {
-  /*
-  // =========================================================================
-  // STRIPE WEBHOOK HANDLER (COMMENTED OUT - KEPT FOR FUTURE USE)
-  // =========================================================================
   const sig = req.headers['stripe-signature'];
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const webhookSecret = cleanEnvVal(process.env.STRIPE_WEBHOOK_SECRET);
   const stripe = getStripe();
 
-  if (!stripe || !webhookSecret) {
-    console.warn('[checkoutController] Stripe webhook received but STRIPE_WEBHOOK_SECRET or STRIPE_SECRET_KEY is missing.');
-    return res.status(200).json({ received: true, note: 'Webhook secret not configured' });
+  if (!stripe || !webhookSecret || !sig) {
+    return res.status(200).json({
+      received: true,
+      note: 'Stripe webhook secret or signature not configured; verification handled on return redirect.'
+    });
   }
 
   let event;
@@ -817,35 +1090,40 @@ exports.handleWebhook = async (req, res) => {
     const rawBody = req.rawBody || req.body;
     event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
   } catch (err) {
-    console.error('[checkoutController] Webhook signature verification failed:', err.message);
+    console.error('[checkoutController] Stripe webhook signature verification failed:', err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
 
   try {
     await ensureOrdersTable();
 
-    if (event.type === 'checkout.session.completed') {
+    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       const session = event.data.object;
       const stripeSessionId = session.id;
-      const paymentIntentId = session.payment_intent;
+      const paymentIntentId = typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : session.payment_intent?.id || stripeSessionId;
 
-      if (pool) {
+      if (pool && session.payment_status === 'paid') {
         const orderQuery = await pool.query(
-          `SELECT id, items, status FROM orders WHERE "stripeSessionId" = $1`,
+          `SELECT id, items, status FROM orders WHERE "stripeSessionId" = $1 LIMIT 1`,
           [stripeSessionId]
         );
 
         if (orderQuery.rows.length > 0) {
           const order = orderQuery.rows[0];
           if (order.status !== 'paid') {
-            await pool.query(
+            const updated = await pool.query(
               `UPDATE orders
                SET status = 'paid', "stripePaymentIntentId" = $1, "updatedAt" = NOW()
-               WHERE id = $2`,
+               WHERE id = $2 AND status <> 'paid'
+               RETURNING id`,
               [paymentIntentId, order.id]
             );
-            const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-            await decrementInventoryForOrder(items);
+            if (updated.rows.length > 0) {
+              const items = safeParseJson(order.items, []);
+              await decrementInventoryForOrder(items);
+            }
           }
         }
       }
@@ -856,12 +1134,6 @@ exports.handleWebhook = async (req, res) => {
     console.error('[checkoutController] Error processing Stripe webhook:', error);
     return res.status(500).json({ error: error.message });
   }
-  */
-
-  return res.status(200).json({
-    received: true,
-    note: 'Stripe webhook is paused while Safepay is the active payment provider.'
-  });
 };
 
 /**
@@ -894,7 +1166,7 @@ exports.getOrderStatus = async (req, res) => {
     }
 
     const order = orderQuery.rows[0];
-    const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+    const items = safeParseJson(order.items, []);
 
     return res.status(200).json({
       success: true,
@@ -943,8 +1215,8 @@ exports.getUserOrders = async (req, res) => {
     const mapped = rows.map((row) => ({
       ...row,
       amount: Number(row.amount || 0),
-      items: typeof row.items === 'string' ? JSON.parse(row.items) : (row.items || []),
-      shippingAddress: typeof row.shippingAddress === 'string' ? JSON.parse(row.shippingAddress) : (row.shippingAddress || {})
+      items: safeParseJson(row.items, []),
+      shippingAddress: safeParseJson(row.shippingAddress, {})
     }));
 
     return res.status(200).json({ success: true, orders: mapped });

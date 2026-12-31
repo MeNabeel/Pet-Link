@@ -340,16 +340,25 @@ export default function Dashboard({ onLogout }) {
       const tracker = searchParams.get('tracker') || searchParams.get('beacon') || '';
       const sessionId = searchParams.get('session_id') || tracker;
 
-      // Handle Shelter Boarding Safepay Return
+      // Handle Shelter Boarding Online Payment Return (Stripe or Safepay)
       if (shelterPaymentStatus === 'success') {
-        if (tracker) {
+        const shelterVerifyId = tracker || sessionId;
+        let shelterVerified = false;
+        if (shelterVerifyId) {
           try {
-            await fetch(`${API_URL}/api/shelter/user/bookings/verify-payment/${encodeURIComponent(tracker)}`);
+            const vRes = await fetch(`${API_URL}/api/shelter/user/bookings/verify-payment/${encodeURIComponent(shelterVerifyId)}`);
+            const vData = await vRes.json().catch(() => ({}));
+            shelterVerified = Boolean(vRes.ok && vData.paid);
           } catch (verifyErr) {
-            console.warn('Shelter Safepay verification warning:', verifyErr);
+            console.warn('Shelter payment verification warning:', verifyErr);
           }
         }
-        toast.success('Your shelter boarding payment via Safepay Pakistan has been confirmed!', 'Payment Verified');
+        const providerLabel = provider === 'stripe' ? 'Stripe' : 'Safepay Pakistan';
+        if (shelterVerified) {
+          toast.success(`Your shelter boarding payment via ${providerLabel} has been confirmed!`, 'Payment Verified');
+        } else {
+          toast.warning(`Returned from ${providerLabel}. Please refresh My Sheltered Pets to confirm final payment status.`, 'Verification Pending');
+        }
         window.history.replaceState({}, document.title, window.location.pathname);
         setShelterInitialTab('my-stays');
         setActiveTab('shelter');
@@ -364,35 +373,43 @@ export default function Dashboard({ onLogout }) {
       }
 
       if (checkoutStatus === 'success') {
-        // Verify Safepay payment status server-side and mark order paid
-        if (tracker && provider === 'safepay') {
+        // Verify payment status server-side (supports both Stripe session_id and Safepay tracker)
+        const verifyToken = tracker || sessionId;
+        let verifiedPaid = false;
+        if (verifyToken) {
           try {
-            await fetch(`${API_URL}/api/checkout/verify/${encodeURIComponent(tracker)}`);
+            const vRes = await fetch(`${API_URL}/api/checkout/verify/${encodeURIComponent(verifyToken)}`);
+            const vData = await vRes.json().catch(() => ({}));
+            verifiedPaid = Boolean(vRes.ok && vData.paid);
           } catch (verifyErr) {
-            console.warn('Safepay return verification warning:', verifyErr);
+            console.warn('Checkout return verification warning:', verifyErr);
           }
         }
 
-        try {
-          const pendingRaw = sessionStorage.getItem('petlink_pending_checkout_items');
-          if (pendingRaw) {
-            const pendingKeys = JSON.parse(pendingRaw);
-            if (Array.isArray(pendingKeys) && pendingKeys.length > 0) {
-              clearCart(pendingKeys);
+        if (verifiedPaid) {
+          try {
+            const pendingRaw = sessionStorage.getItem('petlink_pending_checkout_items');
+            if (pendingRaw) {
+              const pendingKeys = JSON.parse(pendingRaw);
+              if (Array.isArray(pendingKeys) && pendingKeys.length > 0) {
+                clearCart(pendingKeys);
+              }
+              sessionStorage.removeItem('petlink_pending_checkout_items');
             }
-            sessionStorage.removeItem('petlink_pending_checkout_items');
+          } catch (e) {
+            console.error('Error clearing checked out items:', e);
           }
-        } catch (e) {
-          console.error('Error clearing checked out items:', e);
         }
 
         setCheckoutNotification({
-          type: 'success',
-          title: 'Payment Successful!',
-          message: provider === 'stripe'
-            ? 'Thank you for your order! Your payment was securely verified through Stripe.'
-            : 'Thank you for your order! Your payment was securely verified through Safepay Pakistan.',
-          sessionId: sessionId || ''
+          type: verifiedPaid ? 'success' : 'cancel',
+          title: verifiedPaid ? 'Payment Successful!' : 'Payment Verification Pending',
+          message: verifiedPaid
+            ? (provider === 'stripe'
+              ? 'Thank you for your order! Your payment was securely verified through Stripe.'
+              : 'Thank you for your order! Your payment was securely verified through Safepay Pakistan.')
+            : 'We could not confirm payment completion from the payment provider yet. Please check My Orders or retry.',
+          sessionId: verifyToken || ''
         });
 
         // Clean up URL query parameters without full reload

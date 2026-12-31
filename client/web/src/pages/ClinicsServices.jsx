@@ -124,6 +124,7 @@ export default function ClinicsServices({ user }) {
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [cityFilter, setCityFilter] = useState('');
+  const [exactLocationFilter, setExactLocationFilter] = useState('');
   const [customCityInput, setCustomCityInput] = useState('');
   const [emergencyFilter, setEmergencyFilter] = useState(false);
   const [distanceLimit, setDistanceLimit] = useState(25);
@@ -142,6 +143,7 @@ export default function ClinicsServices({ user }) {
   const requestLocation = (clearCity = false) => {
     if (clearCity) {
       setCityFilter('');
+      setExactLocationFilter('');
       setCustomCityInput('');
     }
     if (!navigator.geolocation) {
@@ -200,6 +202,9 @@ export default function ClinicsServices({ user }) {
       if (cityFilter) {
         params.set('city', cityFilter);
       }
+      if (exactLocationFilter) {
+        params.set('location', exactLocationFilter);
+      }
       if (emergencyFilter) {
         params.set('providesEmergency', 'true');
       }
@@ -251,7 +256,7 @@ export default function ClinicsServices({ user }) {
 
   useEffect(() => {
     fetchClinics();
-  }, [latitude, longitude, cityFilter, emergencyFilter, distanceLimit]);
+  }, [latitude, longitude, cityFilter, exactLocationFilter, emergencyFilter, distanceLimit]);
 
   useEffect(() => {
     fetchWishlist();
@@ -455,6 +460,7 @@ export default function ClinicsServices({ user }) {
 
   const handleResetFilters = () => {
     setCityFilter('');
+    setExactLocationFilter('');
     setCustomCityInput('');
     setEmergencyFilter(false);
     setDistanceLimit(25);
@@ -464,9 +470,10 @@ export default function ClinicsServices({ user }) {
 
   const handleApplyCustomCity = (e) => {
     e.preventDefault();
-    if (customCityInput.trim()) {
+    const typed = customCityInput.trim();
+    if (typed) {
       activePinIdRef.current = null;
-      setCityFilter(customCityInput.trim());
+      setExactLocationFilter(typed);
     }
   };
 
@@ -476,11 +483,13 @@ export default function ClinicsServices({ user }) {
     setViewMode('map');
   };
 
-  const locationSummary = cityFilter
-    ? `in ${cityFilter}`
-    : locPermission === 'granted'
-      ? `within ${distanceLimit} km of your GPS`
-      : 'in Lahore';
+  const locationSummary = exactLocationFilter
+    ? `near ${exactLocationFilter}${cityFilter && !exactLocationFilter.toLowerCase().includes(cityFilter.toLowerCase()) ? `, ${cityFilter}` : ''}`
+    : cityFilter
+      ? `in ${cityFilter}`
+      : locPermission === 'granted'
+        ? `within ${distanceLimit} km of your GPS`
+        : 'in Lahore';
 
   return (
     <div className="vet-finder-shell">
@@ -511,14 +520,14 @@ export default function ClinicsServices({ user }) {
 
           <button
             type="button"
-            className={`vet-gps-btn ${locPermission === 'granted' && !cityFilter ? 'active' : ''}`}
+            className={`vet-gps-btn ${locPermission === 'granted' && !cityFilter && !exactLocationFilter ? 'active' : ''}`}
             onClick={() => {
               activePinIdRef.current = null;
               requestLocation(true);
             }}
           >
             <Navigation size={14} />
-            <span>{locPermission === 'granted' && !cityFilter ? 'Live GPS Active' : 'Use My GPS'}</span>
+            <span>{locPermission === 'granted' && !cityFilter && !exactLocationFilter ? 'Live GPS Active' : 'Use My GPS'}</span>
           </button>
 
           {/* Two Discovery Views: Cards View & Interactive Map View */}
@@ -573,7 +582,7 @@ export default function ClinicsServices({ user }) {
               <Filter size={15} color="#0066CC" />
               <h3 style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>Filter Vets</h3>
             </div>
-            {(cityFilter || emergencyFilter || searchTerm) && (
+            {(cityFilter || exactLocationFilter || emergencyFilter || searchTerm) && (
               <button
                 type="button"
                 onClick={handleResetFilters}
@@ -593,7 +602,6 @@ export default function ClinicsServices({ user }) {
               onChange={(e) => {
                 activePinIdRef.current = null;
                 setCityFilter(e.target.value);
-                setCustomCityInput('');
               }}
               style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, color: '#0F172A', backgroundColor: '#F8FAFC', outline: 'none' }}
             >
@@ -606,21 +614,43 @@ export default function ClinicsServices({ user }) {
             </select>
           </div>
 
-          <form onSubmit={handleApplyCustomCity} style={{ display: 'flex', gap: '6px' }}>
-            <input
-              type="text"
-              value={customCityInput}
-              onChange={(e) => setCustomCityInput(e.target.value)}
-              placeholder="Other city..."
-              style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', outline: 'none' }}
-            />
-            <button
-              type="submit"
-              style={{ padding: '8px 11px', borderRadius: '8px', border: 'none', backgroundColor: '#0F172A', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
-            >
-              Go
-            </button>
-          </form>
+          <div>
+            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
+              Exact Location / Area
+            </label>
+            <form onSubmit={handleApplyCustomCity} style={{ display: 'flex', gap: '6px' }}>
+              <input
+                type="text"
+                value={customCityInput}
+                onChange={(e) => setCustomCityInput(e.target.value)}
+                placeholder="e.g. Johar Town, DHA Phase 5, F-7..."
+                style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', outline: 'none' }}
+              />
+              <button
+                type="submit"
+                style={{ padding: '8px 11px', borderRadius: '8px', border: 'none', backgroundColor: '#0066CC', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Find
+              </button>
+            </form>
+            {exactLocationFilter && (
+              <div style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 9px', borderRadius: '999px', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', color: '#0066CC', fontSize: '11px', fontWeight: 700 }}>
+                <MapPin size={11} />
+                <span>Near: {exactLocationFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExactLocationFilter('');
+                    setCustomCityInput('');
+                  }}
+                  style={{ border: 'none', background: 'none', color: '#0066CC', cursor: 'pointer', fontWeight: 800, padding: 0, lineHeight: 1 }}
+                  aria-label="Clear exact location"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </div>
 
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>

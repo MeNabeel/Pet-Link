@@ -4,7 +4,7 @@ import {
   Settings, ShoppingBag, LogOut, ChevronRight, Mail, Phone, Camera, MapPin, 
   Calendar, BadgeCheck, PawPrint, Heart, Bookmark, Bell, Shield,
   ShieldCheck, HeartHandshake, Sliders, LifeBuoy, X, Eye, Sparkles, Trash2,
-  Package, Truck, CheckCircle2, Clock
+  Package, Truck, CheckCircle2, Clock, Search, AlertTriangle, Copy, Check
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import PetImage from '../components/PetImage';
@@ -35,6 +35,20 @@ export default function Profile({
   // Active Overlay Modal ('none' | 'favorites' | 'saved' | 'pets' | 'orders')
   const [activeModal, setActiveModal] = useState('none');
   const [quickViewPet, setQuickViewPet] = useState(null);
+
+  // Order Tracking & Expandable Order Detail State
+  const [expandedOrderId, setExpandedOrderId] = useState(null);
+  const [trackOrderInput, setTrackOrderInput] = useState('');
+  const [trackedOrder, setTrackedOrder] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingError, setTrackingError] = useState('');
+  const [copiedCode, setCopiedCode] = useState('');
+
+  // Delete Profile Confirmation Modal State
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmedCheck, setDeleteConfirmedCheck] = useState(false);
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const [deleteProfileError, setDeleteProfileError] = useState('');
 
   const userId = user && (user._id || user.id);
   const userEmail = user?.email || '';
@@ -142,14 +156,87 @@ export default function Profile({
     window.addEventListener('focus', handleSync);
     window.addEventListener('petlink_saved_pets_updated', handleSync);
     window.addEventListener('petlink_wishlist_updated', handleSync);
+    window.addEventListener('petlink_orders_updated', handleSync);
 
     return () => {
       window.removeEventListener('storage', handleSync);
       window.removeEventListener('focus', handleSync);
       window.removeEventListener('petlink_saved_pets_updated', handleSync);
       window.removeEventListener('petlink_wishlist_updated', handleSync);
+      window.removeEventListener('petlink_orders_updated', handleSync);
     };
   }, [loadUserData]);
+
+  // If navigated from checkout "Track My Order", auto-open Orders modal & track that Order ID
+  useEffect(() => {
+    try {
+      const pendingTrack = sessionStorage.getItem('petlink_track_order_id');
+      if (pendingTrack) {
+        sessionStorage.removeItem('petlink_track_order_id');
+        setActiveModal('orders');
+        setTrackOrderInput(pendingTrack);
+        handleTrackOrderLookup(pendingTrack);
+      }
+    } catch {}
+  }, []);
+
+  const handleTrackOrderLookup = async (overrideCode) => {
+    const query = String(overrideCode !== undefined ? overrideCode : trackOrderInput).trim();
+    if (!query) {
+      setTrackingError('Please enter a generated Order ID (e.g. PL-COD-123456).');
+      setTrackedOrder(null);
+      return;
+    }
+    setTrackingLoading(true);
+    setTrackingError('');
+    try {
+      const res = await fetch(`${API_URL}/api/checkout/status/${encodeURIComponent(query)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.order) {
+        setTrackedOrder(null);
+        setTrackingError(data.message || `No confirmed order found for "${query}".`);
+      } else {
+        setTrackedOrder(data.order);
+        setExpandedOrderId(data.order.id);
+      }
+    } catch {
+      setTrackedOrder(null);
+      setTrackingError('Unable to look up order status right now. Please try again.');
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
+
+  const handleConfirmDeleteProfile = async () => {
+    if (!deleteConfirmedCheck || deletingProfile) return;
+    setDeletingProfile(true);
+    setDeleteProfileError('');
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (userId) headers['x-requester-id'] = String(userId);
+
+      const res = await fetch(`${API_URL}/api/auth/delete-account`, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ confirmDelete: true })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || 'Unable to delete profile right now.');
+      }
+
+      setShowDeleteModal(false);
+      if (onLogout) {
+        onLogout();
+      }
+    } catch (err) {
+      setDeleteProfileError(err.message || 'Could not delete your profile. Please try again.');
+    } finally {
+      setDeletingProfile(false);
+    }
+  };
 
   if (!user) return null;
 
@@ -563,6 +650,29 @@ export default function Profile({
               </div>
             </div>
 
+            {/* DELETE PROFILE ACTION (WITH CONFIRMATION MODAL) */}
+            <div
+              className="profile-logout-bar"
+              style={{
+                backgroundColor: '#FFF5F5',
+                border: '1px solid #FECACA',
+                marginBottom: '8px'
+              }}
+              onClick={() => {
+                setDeleteConfirmedCheck(false);
+                setDeleteProfileError('');
+                setShowDeleteModal(true);
+              }}
+            >
+              <div className="profile-logout-left">
+                <div className="profile-logout-icon-box" style={{ backgroundColor: '#FEE2E2', color: '#DC2626' }}>
+                  <Trash2 size={16} />
+                </div>
+                <span className="profile-logout-text" style={{ color: '#B91C1C' }}>Delete Profile</span>
+              </div>
+              <ChevronRight size={16} color="#DC2626" />
+            </div>
+
             {/* FULL-WIDTH LOG OUT ACTION */}
             <div className="profile-logout-bar" onClick={onLogout}>
               <div className="profile-logout-left">
@@ -673,7 +783,122 @@ export default function Profile({
 
             <div className="profile-items-scroll-grid">
               {activeModal === 'orders' ? (
-                loadingItems ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {/* Track Order by Generated Order ID Search Bar */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleTrackOrderLookup();
+                    }}
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '12px',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <Search size={16} color="#64748B" style={{ flexShrink: 0 }} />
+                    <input
+                      type="text"
+                      value={trackOrderInput}
+                      onChange={(e) => setTrackOrderInput(e.target.value)}
+                      placeholder="Track order by Order ID (e.g. PL-COD-123456 or PL-A1B2C3D4)"
+                      style={{
+                        flex: 1,
+                        border: 'none',
+                        background: 'transparent',
+                        fontSize: '13px',
+                        color: '#0F172A',
+                        outline: 'none'
+                      }}
+                    />
+                    {trackedOrder && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrackedOrder(null);
+                          setTrackOrderInput('');
+                          setTrackingError('');
+                        }}
+                        style={{ border: 'none', background: 'none', color: '#64748B', cursor: 'pointer', padding: '4px' }}
+                        title="Clear tracked result"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={trackingLoading}
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        backgroundColor: '#0066CC',
+                        color: '#FFFFFF',
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        flexShrink: 0
+                      }}
+                    >
+                      {trackingLoading ? 'Tracking...' : 'Track Order'}
+                    </button>
+                  </form>
+
+                  {trackingError && (
+                    <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: '12.5px', fontWeight: 600 }}>
+                      {trackingError}
+                    </div>
+                  )}
+
+                  {trackedOrder && (
+                    <div style={{ padding: '14px', borderRadius: '12px', backgroundColor: '#EFF6FF', border: '1.5px solid #93C5FD' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC', textTransform: 'uppercase' }}>
+                          Tracked Order Result • {trackedOrder.orderCode || `PL-${String(trackedOrder.id).replace(/-/g, '').slice(0, 8).toUpperCase()}`}
+                        </span>
+                        <span
+                          className="profile-order-status-pill"
+                          style={{
+                            backgroundColor: getOrderStatusLabel(trackedOrder.status).bg,
+                            color: getOrderStatusLabel(trackedOrder.status).color
+                          }}
+                        >
+                          {getOrderStatusLabel(trackedOrder.status).text}
+                        </span>
+                      </div>
+                      <div className="order-track-steps">
+                        {['Placed', 'Confirmed', 'Shipped', 'Delivered'].map((label, i) => (
+                          <div key={label} className={`order-track-step ${i <= getOrderStepIndex(trackedOrder.status) ? 'done' : ''}`}>
+                            <div className="order-track-dot">
+                              {i <= getOrderStepIndex(trackedOrder.status) ? <CheckCircle2 size={12} /> : <Truck size={11} />}
+                            </div>
+                            <span>{label}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#334155', marginTop: '8px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                        <span>
+                          <strong>Payment:</strong> {trackedOrder.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Card'}
+                        </span>
+                        <span>
+                          <strong>Total:</strong> {Number(trackedOrder.amount || 0).toLocaleString()} {trackedOrder.currency || 'PKR'}
+                        </span>
+                      </div>
+                      {trackedOrder.shippingAddress?.streetAddress && (
+                        <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
+                          <MapPin size={12} style={{ display: 'inline', marginRight: '4px' }} />
+                          {trackedOrder.shippingAddress.fullName ? `${trackedOrder.shippingAddress.fullName} — ` : ''}
+                          {trackedOrder.shippingAddress.streetAddress}, {trackedOrder.shippingAddress.city}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                {loadingItems ? (
                   <div className="profile-orders-list">
                     {Array.from({ length: 3 }).map((_, idx) => (
                       <div key={idx} className="profile-order-card">
@@ -691,8 +916,8 @@ export default function Profile({
                     <div className="petlink-empty-icon-badge">
                       <Package size={24} />
                     </div>
-                    <h4>No store orders yet</h4>
-                    <p>Orders you place via Online Card or Cash on Delivery will appear here with live tracking.</p>
+                    <h4>No confirmed orders yet</h4>
+                    <p>Confirmed Cash on Delivery and Paid online card orders will appear here with live progress tracking.</p>
                   </div>
                 ) : (
                   <div className="profile-orders-list">
@@ -700,14 +925,46 @@ export default function Profile({
                       const badge = getOrderStatusLabel(order.status);
                       const stepIdx = getOrderStepIndex(order.status);
                       const steps = ['Placed', 'Confirmed', 'Shipped', 'Delivered'];
+                      const stepDescriptions = [
+                        'Your order has been received.',
+                        'Your order is confirmed and being prepared for dispatch.',
+                        'Your order has been shipped and is on the way.',
+                        'Your order has been delivered.'
+                      ];
                       const itemsArr = Array.isArray(order.items) ? order.items : [];
+                      const displayCode = order.orderCode || (String(order.referenceId || '').startsWith('PL-') ? order.referenceId : `PL-${String(order.id).replace(/-/g, '').slice(0, 8).toUpperCase()}`);
+                      const isExpanded = expandedOrderId === order.id;
+
                       return (
-                        <div key={order.id} className="profile-order-card">
+                        <div
+                          key={order.id}
+                          className="profile-order-card"
+                          style={{ cursor: 'pointer', borderColor: isExpanded ? '#0066CC' : undefined }}
+                          onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
+                        >
                           <div className="profile-order-top">
                             <div>
-                              <span className="profile-order-id">
-                                Order #{String(order.referenceId || order.id).slice(-8).toUpperCase()}
-                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span className="profile-order-id" style={{ fontFamily: 'monospace' }}>
+                                  {displayCode}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    try {
+                                      navigator.clipboard.writeText(displayCode);
+                                      setCopiedCode(displayCode);
+                                      setTimeout(() => setCopiedCode(''), 1800);
+                                    } catch {}
+                                  }}
+                                  title="Copy Order ID"
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', border: '1px solid #E2E8F0', background: '#FFFFFF', borderRadius: '6px', padding: '2px 6px', fontSize: '11px', color: '#475569', cursor: 'pointer' }}
+                                >
+                                  {copiedCode === displayCode ? <Check size={11} color="#16A34A" /> : <Copy size={11} />}
+                                  <span>{copiedCode === displayCode ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
                               <span className="profile-order-meta">
                                 <Clock size={11} />
                                 {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
@@ -741,6 +998,30 @@ export default function Profile({
                             ))}
                           </div>
 
+                          {/* Live Order Progress Detail Banner (Expanded on click) */}
+                          <div style={{ fontSize: '12px', color: '#0066CC', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                            <span>Status: {stepDescriptions[stepIdx]}</span>
+                            <span style={{ fontSize: '11.5px', color: '#64748B' }}>
+                              {isExpanded ? 'Hide Details ▲' : 'Track & Details ▼'}
+                            </span>
+                          </div>
+
+                          {isExpanded && (
+                            <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: '10px', fontSize: '12.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              <div><strong>Order Tracking ID:</strong> <span style={{ fontFamily: 'monospace' }}>{displayCode}</span></div>
+                              <div><strong>Current Stage:</strong> {steps[stepIdx]} ({stepIdx + 1} of 4)</div>
+                              {order.shippingAddress?.streetAddress ? (
+                                <div>
+                                  <strong>Delivery Address:</strong> {order.shippingAddress.fullName ? `${order.shippingAddress.fullName}, ` : ''}
+                                  {order.shippingAddress.streetAddress}{order.shippingAddress.city ? `, ${order.shippingAddress.city}` : ''}
+                                  {order.shippingAddress.phone ? ` (${order.shippingAddress.phone})` : ''}
+                                </div>
+                              ) : (
+                                <div><strong>Delivery Address:</strong> Standard PetLink Delivery</div>
+                              )}
+                            </div>
+                          )}
+
                           {/* Items Summary */}
                           <div className="profile-order-items">
                             {itemsArr.map((it, idx) => (
@@ -754,14 +1035,15 @@ export default function Profile({
                           </div>
 
                           <div className="profile-order-footer">
-                            <span>Total Paid / Payable</span>
+                            <span>{order.paymentMethod === 'cod' ? 'Payable on Delivery' : 'Total Paid'}</span>
                             <strong>{Number(order.amount || 0).toLocaleString()} {order.currency || 'PKR'}</strong>
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                )
+                )}
+                </div>
               ) : loadingItems ? (
                 <div className="profile-pets-grid">
                   {Array.from({ length: 4 }).map((_, idx) => (
@@ -927,6 +1209,104 @@ export default function Profile({
                   View Details
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE PROFILE CONFIRMATION MODAL WITH MANDATORY CHECKBOX */}
+      {showDeleteModal && (
+        <div
+          className="pet-details-drawer-overlay"
+          onClick={() => !deletingProfile && setShowDeleteModal(false)}
+          style={{ zIndex: 10060 }}
+        >
+          <div
+            className="pet-details-drawer"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '460px', borderRadius: '18px', zIndex: 10061, padding: '24px' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '12px', backgroundColor: '#FEE2E2', color: '#DC2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>Delete Your Profile?</h3>
+                  <span style={{ fontSize: '12px', color: '#64748B' }}>This action is permanent</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="pet-drawer-close-btn"
+                onClick={() => !deletingProfile && setShowDeleteModal(false)}
+                disabled={deletingProfile}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '13.5px', color: '#475569', lineHeight: 1.55, margin: '0 0 14px' }}>
+              Deleting your PetLink account will permanently remove your profile, registered pets, saved addresses, chats, and notifications. You will be signed out immediately.
+            </p>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                padding: '12px',
+                borderRadius: '10px',
+                backgroundColor: '#FEF2F2',
+                border: '1px solid #FECACA',
+                cursor: 'pointer',
+                marginBottom: '14px'
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={deleteConfirmedCheck}
+                onChange={(e) => setDeleteConfirmedCheck(e.target.checked)}
+                disabled={deletingProfile}
+                style={{ marginTop: '2px', width: '16px', height: '16px', accentColor: '#DC2626', cursor: 'pointer' }}
+              />
+              <span style={{ fontSize: '12.5px', color: '#991B1B', fontWeight: 600, lineHeight: 1.45 }}>
+                I understand that deleting my PetLink profile is permanent and cannot be undone.
+              </span>
+            </label>
+
+            {deleteProfileError && (
+              <div style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: '#FEF2F2', color: '#B91C1C', fontSize: '12.5px', fontWeight: 600, marginBottom: '12px' }}>
+                {deleteProfileError}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                className="pet-modal-btn-cancel"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deletingProfile}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!deleteConfirmedCheck || deletingProfile}
+                onClick={handleConfirmDeleteProfile}
+                style={{
+                  padding: '9px 16px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  backgroundColor: !deleteConfirmedCheck || deletingProfile ? '#FCA5A5' : '#DC2626',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: !deleteConfirmedCheck || deletingProfile ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {deletingProfile ? 'Deleting...' : 'Delete Profile'}
+              </button>
             </div>
           </div>
         </div>

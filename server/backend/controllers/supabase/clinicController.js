@@ -381,22 +381,53 @@ const fetchTomTomJson = async (url, label = 'TomTom Search API') => {
   }
 };
 
-// Helper: Resolve city name to { lat, lng, label } via built-in map or TomTom Geocoding
-const resolveCityCoordinates = async (city, tomtomKey) => {
-  if (!city) return null;
-  const key = city.trim().toLowerCase();
+// Helper: Resolve city OR exact location/area/address to { lat, lng, label }
+// Priority: built-in major city map -> TomTom Geocoding (Pakistan-biased) -> OSM Nominatim fallback
+const resolveCityCoordinates = async (query, tomtomKey) => {
+  if (!query) return null;
+  const trimmed = String(query).trim();
+  const key = trimmed.toLowerCase();
   if (CITY_COORDINATES[key]) {
     return CITY_COORDINATES[key];
   }
   if (tomtomKey) {
-    const geoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(city)}.json?key=${encodeURIComponent(tomtomKey)}&limit=1`;
+    const geoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(trimmed)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=1`;
     const geoRes = await fetchTomTomJson(geoUrl, 'TomTom Geocode API');
     if (geoRes.ok && Array.isArray(geoRes.data.results) && geoRes.data.results.length > 0) {
       const pos = geoRes.data.results[0].position;
       if (pos && typeof pos.lat === 'number' && typeof pos.lon === 'number') {
-        return { lat: pos.lat, lng: pos.lon, label: geoRes.data.results[0].address?.freeformAddress || city };
+        return { lat: pos.lat, lng: pos.lon, label: geoRes.data.results[0].address?.freeformAddress || trimmed };
       }
     }
+    // Retry without countrySet restriction in case user entered a non-PK address or landmark
+    const globalGeoUrl = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(trimmed)}.json?key=${encodeURIComponent(tomtomKey)}&limit=1`;
+    const globalRes = await fetchTomTomJson(globalGeoUrl, 'TomTom Global Geocode API');
+    if (globalRes.ok && Array.isArray(globalRes.data.results) && globalRes.data.results.length > 0) {
+      const pos = globalRes.data.results[0].position;
+      if (pos && typeof pos.lat === 'number' && typeof pos.lon === 'number') {
+        return { lat: pos.lat, lng: pos.lon, label: globalRes.data.results[0].address?.freeformAddress || trimmed };
+      }
+    }
+  }
+  // OpenStreetMap Nominatim fallback for exact areas/neighborhoods when TomTom key is absent or misses
+  try {
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pk&q=${encodeURIComponent(trimmed)}`;
+    const nomRes = await fetch(nomUrl, {
+      timeout: 7000,
+      headers: { 'User-Agent': 'PetLink-VetFinder/1.0' }
+    });
+    if (nomRes.ok) {
+      const nomData = await nomRes.json();
+      if (Array.isArray(nomData) && nomData.length > 0) {
+        const latNum = parseFloat(nomData[0].lat);
+        const lonNum = parseFloat(nomData[0].lon);
+        if (!isNaN(latNum) && !isNaN(lonNum)) {
+          return { lat: latNum, lng: lonNum, label: nomData[0].display_name || trimmed };
+        }
+      }
+    }
+  } catch (nomErr) {
+    console.warn('Nominatim geocode fallback warning:', nomErr.message);
   }
   return null;
 };
@@ -768,9 +799,15 @@ const fetchOsmClinicById = async (placeId) => {
 // @access  Public
 exports.getNearbyClinics = async (req, res) => {
   try {
-    const { lat, lng, city, providesEmergency, rating, distanceLimit } = req.query;
+    const { lat, lng, city, location, providesEmergency, rating, distanceLimit } = req.query;
     const distanceKm = distanceLimit ? parseInt(distanceLimit, 10) : 25;
     const radius = distanceKm * 1000; // in meters (default 25km)
+    const exactLocation = String(location || '').trim();
+    const cityText = String(city || '').trim();
+    // Combine exact area + city if user specified both (e.g. "Johar Town" + "Lahore")
+    const effectiveLocationQuery = exactLocation
+      ? (cityText && !exactLocation.toLowerCase().includes(cityText.toLowerCase()) ? `${exactLocation}, ${cityText}` : exactLocation)
+      : cityText;
 
     const tomtomKey = (process.env.TOMTOM_API_KEY || '').trim();
     const googleKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
@@ -778,10 +815,10 @@ exports.getNearbyClinics = async (req, res) => {
 
     const cacheKey = getCacheKey(
       activeProvider,
-      city ? '0' : lat,
-      city ? '0' : lng,
+      effectiveLocationQuery ? '0' : lat,
+      effectiveLocationQuery ? '0' : lng,
       radius,
-      city || '',
+      effectiveLocationQuery,
       providesEmergency || '',
       rating || ''
     );
@@ -794,34 +831,36 @@ exports.getNearbyClinics = async (req, res) => {
     let finalClinics = [];
 
     if (activeProvider === 'hybrid_tomtom_osm' || activeProvider === 'osm_only') {
-      // Determine search center: explicit city takes priority over GPS coordinates
+      // Determine search center: exact location / city takes priority over GPS coordinates
       let centerLat = null;
       let centerLng = null;
-      let fallbackCityLabel = city || '';
+      let fallbackCityLabel = effectiveLocationQuery || '';
 
-      if (city) {
-        const cityCoords = await resolveCityCoordinates(city, tomtomKey);
-        if (cityCoords) {
-          centerLat = cityCoords.lat;
-          centerLng = cityCoords.lng;
+      if (effectiveLocationQuery) {
+        const resolved = await resolveCityCoordinates(effectiveLocationQuery, tomtomKey);
+        if (resolved) {
+          centerLat = resolved.lat;
+          centerLng = resolved.lng;
         }
       } else if (lat && lng) {
         centerLat = parseFloat(lat);
         centerLng = parseFloat(lng);
       } else {
-        // Default to Lahore if neither GPS nor city is supplied
+        // Default to Lahore if neither GPS nor city/location is supplied
         centerLat = CITY_COORDINATES.lahore.lat;
         centerLng = CITY_COORDINATES.lahore.lng;
         fallbackCityLabel = 'Lahore';
       }
 
-      // Reference coords for distance badge: use user's GPS if nearby, else search center
+      // Reference coords for distance badge:
+      // If user entered an exact location/area, measure distance directly from THAT location!
       const userLatNum = lat ? parseFloat(lat) : null;
       const userLngNum = lng ? parseFloat(lng) : null;
       const useUserGpsForDistance =
+        !exactLocation &&
         userLatNum !== null &&
         userLngNum !== null &&
-        (!city || (centerLat !== null && (haversineKm(userLatNum, userLngNum, centerLat, centerLng) ?? 999) < 100));
+        (!cityText || (centerLat !== null && (haversineKm(userLatNum, userLngNum, centerLat, centerLng) ?? 999) < 100));
       const distRefLat = useUserGpsForDistance ? userLatNum : centerLat;
       const distRefLng = useUserGpsForDistance ? userLngNum : centerLng;
 
@@ -830,7 +869,8 @@ exports.getNearbyClinics = async (req, res) => {
         if (!tomtomKey) return [];
         const collectedMap = new Map();
 
-        if (centerLat !== null && centerLng !== null && !city) {
+        // Use coordinate-centered nearbySearch for GPS OR geocoded exact locations (neighborhoods/streets)
+        if (centerLat !== null && centerLng !== null && (!cityText || exactLocation)) {
           const nearbyUrl = `https://api.tomtom.com/search/2/nearbySearch/.json?key=${encodeURIComponent(tomtomKey)}&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${radius}&categorySet=${TOMTOM_VET_CATEGORY_ID}&limit=20&openingHours=nextSevenDays`;
           const nearbyResult = await fetchTomTomJson(nearbyUrl, 'TomTom Nearby Search API');
           if (nearbyResult.ok) {
@@ -851,7 +891,7 @@ exports.getNearbyClinics = async (req, res) => {
             }
           }
         } else {
-          const textQuery = city ? `veterinary clinic ${city}` : 'veterinary clinic Pakistan';
+          const textQuery = effectiveLocationQuery ? `veterinary clinic ${effectiveLocationQuery}` : 'veterinary clinic Pakistan';
           let poiUrl = `https://api.tomtom.com/search/2/poiSearch/${encodeURIComponent(textQuery)}.json?key=${encodeURIComponent(tomtomKey)}&countrySet=PK&limit=20&openingHours=nextSevenDays`;
           if (centerLat !== null && centerLng !== null) {
             poiUrl += `&lat=${encodeURIComponent(centerLat)}&lon=${encodeURIComponent(centerLng)}&radius=${Math.max(radius, 35000)}`;

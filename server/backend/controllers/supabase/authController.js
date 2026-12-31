@@ -7,11 +7,27 @@ const sendEmail = require('../../utils/sendEmail');
 const { ensureCloudinaryUrl } = require('../../utils/cloudinary');
 const { validateStrongPassword } = require('../../utils/passwordPolicy');
 
-// In-memory rate limiting & brute-force protection for OTP password recovery
+// In-memory rate limiting & brute-force protection for OTP password recovery & signup verification
 const otpCooldownMap = new Map(); // key: userId -> timestamp (ms)
 const otpAttemptMap = new Map();  // key: userId -> failed attempt count
+const signupOtpCooldownMap = new Map(); // key: email -> timestamp (ms)
 const OTP_COOLDOWN_MS = 45 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
+
+let signupOtpTableReady = false;
+const ensureSignupOtpTable = async () => {
+  if (signupOtpTableReady || !pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS signup_otps (
+      email VARCHAR(255) PRIMARY KEY,
+      "otpHash" VARCHAR(255) NOT NULL,
+      "expiresAt" TIMESTAMP WITH TIME ZONE NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+  `);
+  signupOtpTableReady = true;
+};
 
 const hashOtp = (otp) => crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
 
@@ -40,12 +56,12 @@ const mapUser = (user) => {
   return mapped;
 };
 
-// @desc    Register a new user
-// @route   POST /api/auth/register
+// @desc    Send 6-digit email verification OTP via Brevo before completing signup
+// @route   POST /api/auth/send-signup-otp
 // @access  Public
-exports.registerUser = async (req, res) => {
+exports.sendSignupOtp = async (req, res) => {
   try {
-    const { name, email, phone, address, role, password, acceptedTerms } = req.body;
+    const { name, email, password, acceptedTerms } = req.body || {};
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'Full name, email, and password are required.' });
@@ -63,6 +79,127 @@ exports.registerUser = async (req, res) => {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(normalizedEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+
+    const userExists = await prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } }
+    });
+    if (userExists) {
+      return res.status(400).json({ message: 'User already exists with this email address' });
+    }
+
+    const lastSentAt = signupOtpCooldownMap.get(normalizedEmail) || 0;
+    const elapsed = Date.now() - lastSentAt;
+    if (elapsed < OTP_COOLDOWN_MS) {
+      const waitSecs = Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000);
+      return res.status(429).json({
+        message: `Please wait ${waitSecs} seconds before requesting another verification code.`,
+        retryAfterSeconds: waitSecs
+      });
+    }
+
+    await ensureSignupOtpTable();
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const hashedOtp = hashOtp(otp);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await pool.query(
+      `INSERT INTO signup_otps (email, "otpHash", "expiresAt", attempts, "createdAt")
+       VALUES ($1, $2, $3, 0, NOW())
+       ON CONFLICT (email)
+       DO UPDATE SET "otpHash" = EXCLUDED."otpHash",
+                     "expiresAt" = EXCLUDED."expiresAt",
+                     attempts = 0,
+                     "createdAt" = NOW()`,
+      [normalizedEmail, hashedOtp, expiresAt.toISOString()]
+    );
+
+    const displayName = String(name).trim() || 'Pet Parent';
+    const message = `
+      Hello ${displayName},
+
+      Welcome to PetLink! Use the 6-digit verification code below to verify your email and complete signup:
+      Verification Code: ${otp}
+
+      This code expires in 10 minutes. If you did not create a PetLink account, please ignore this email.
+    `;
+
+    const html = `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px; max-width: 480px; margin: 0 auto; background: #FFFFFF;">
+        <div style="background: linear-gradient(135deg, #0066CC 0%, #111827 100%); padding: 18px 20px; border-radius: 12px; color: #FFFFFF; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-size: 20px; font-weight: 800;">Verify Your PetLink Email</h2>
+          <p style="margin: 4px 0 0; font-size: 12.5px; color: #DBEAFE;">One-Time Signup Verification Code</p>
+        </div>
+        <p style="color: #111827; font-size: 14px; line-height: 1.6;">Hi <strong>${displayName}</strong>,</p>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Enter the 6-digit verification code below to complete your PetLink registration:</p>
+        <div style="font-size: 32px; font-weight: 800; letter-spacing: 8px; text-align: center; background-color: #EFF6FF; padding: 18px; border-radius: 12px; margin: 22px 0; color: #0066CC; border: 1.5px dashed #93C5FD;">
+          ${otp}
+        </div>
+        <p style="color: #64748B; font-size: 12.5px; line-height: 1.5;">This code expires in <strong>10 minutes</strong> and locks after 5 incorrect attempts. If you did not request this signup, you can safely ignore this message.</p>
+      </div>
+    `;
+
+    await sendEmail({
+      email: normalizedEmail,
+      subject: 'PetLink Email Verification Code',
+      message,
+      html
+    });
+
+    signupOtpCooldownMap.set(normalizedEmail, Date.now());
+    const maskedEmail = maskEmailAddress(normalizedEmail);
+
+    return res.status(200).json({
+      success: true,
+      message: `6-digit verification code sent to ${maskedEmail}`,
+      maskedEmail,
+      cooldownSeconds: 45,
+      expiresInMinutes: 10
+    });
+  } catch (error) {
+    console.error('sendSignupOtp error:', error);
+    return res.status(500).json({
+      message: error.message || 'Could not send signup verification email.',
+      error: error.message
+    });
+  }
+};
+
+// @desc    Register a new user (requires verified Brevo email OTP)
+// @route   POST /api/auth/register
+// @access  Public
+exports.registerUser = async (req, res) => {
+  try {
+    const { name, email, phone, address, role, password, acceptedTerms, otp } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Full name, email, and password are required.' });
+    }
+
+    if (acceptedTerms !== true) {
+      return res.status(400).json({
+        message: 'You must accept the PetLink Terms of Service and Privacy Policy to create an account.'
+      });
+    }
+
+    const passwordError = validateStrongPassword(password);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const cleanedOtp = String(otp || '').trim();
+
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      return res.status(400).json({
+        message: 'Please enter the 6-digit verification code sent to your email.',
+        otpRequired: true
+      });
+    }
 
     // Check if user already exists
     const userExists = await prisma.user.findFirst({
@@ -71,6 +208,41 @@ exports.registerUser = async (req, res) => {
     if (userExists) {
       return res.status(400).json({ message: 'User already exists with this email address' });
     }
+
+    // Verify Signup OTP from PostgreSQL
+    await ensureSignupOtpTable();
+    const otpQuery = await pool.query(
+      `SELECT email, "otpHash", "expiresAt", attempts FROM signup_otps WHERE email = $1 LIMIT 1`,
+      [normalizedEmail]
+    );
+    const otpRow = otpQuery.rows[0];
+    if (!otpRow || new Date(otpRow.expiresAt) <= new Date()) {
+      return res.status(400).json({
+        message: 'Verification code is invalid or has expired. Please request a new code.'
+      });
+    }
+
+    if (Number(otpRow.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      await pool.query(`DELETE FROM signup_otps WHERE email = $1`, [normalizedEmail]);
+      return res.status(429).json({
+        message: 'Too many invalid code attempts. Please request a new verification code.'
+      });
+    }
+
+    if (otpRow.otpHash !== hashOtp(cleanedOtp)) {
+      const nextAttempts = Number(otpRow.attempts || 0) + 1;
+      await pool.query(`UPDATE signup_otps SET attempts = $1 WHERE email = $2`, [nextAttempts, normalizedEmail]);
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - nextAttempts);
+      return res.status(400).json({
+        message: remaining > 0
+          ? `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+          : 'Too many invalid attempts. Please request a new verification code.'
+      });
+    }
+
+    // Consume OTP so it cannot be reused
+    await pool.query(`DELETE FROM signup_otps WHERE email = $1`, [normalizedEmail]);
+    signupOtpCooldownMap.delete(normalizedEmail);
 
     // Encrypt password
     const salt = await bcrypt.genSalt(10);
@@ -794,5 +966,81 @@ exports.updateUserRole = async (req, res) => {
     res.status(200).json({ message: `User role updated to ${role} successfully`, user: mapUser(updated) });
   } catch (error) {
     res.status(500).json({ message: 'Server role update error', error: error.message });
+  }
+};
+
+// @desc    Permanently delete the authenticated user's own PetLink profile
+// @route   DELETE /api/auth/delete-account
+// @access  Private
+exports.deleteMyAccount = async (req, res) => {
+  try {
+    let targetUserId = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.split(' ')[1];
+        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'petlink_super_secret_key_2026');
+        if (decoded && decoded.id) {
+          targetUserId = String(decoded.id);
+        }
+      } catch (err) {
+        return res.status(401).json({ message: 'Invalid or expired authentication token.' });
+      }
+    }
+
+    if (!targetUserId && req.headers['x-requester-id']) {
+      targetUserId = String(req.headers['x-requester-id']).trim();
+    }
+
+    if (!targetUserId) {
+      return res.status(401).json({ message: 'Authentication required to delete your account.' });
+    }
+
+    if (req.body?.confirmDelete !== true) {
+      return res.status(400).json({ message: 'Please confirm account deletion before proceeding.' });
+    }
+
+    const existingUser = await prisma.user.findUnique({ where: { id: targetUserId } });
+    if (!existingUser) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+
+    // Best-effort cleanup of related tables so foreign keys never block account deletion
+    if (pool) {
+      const cleanupQueries = [
+        [`DELETE FROM notifications WHERE "userId"::text = $1`, [targetUserId]],
+        [`DELETE FROM user_addresses WHERE "userId"::text = $1`, [targetUserId]],
+        [`DELETE FROM pet_conversations WHERE "senderId" = $1 OR "receiverId" = $1`, [targetUserId]],
+        [`DELETE FROM clinic_wishlist WHERE "userId"::text = $1`, [targetUserId]],
+        [`DELETE FROM wishlist WHERE "userId"::text = $1`, [targetUserId]],
+        [`DELETE FROM shelter_bookings WHERE "ownerId"::text = $1`, [targetUserId]],
+        [`DELETE FROM pets WHERE "ownerId"::text = $1`, [targetUserId]]
+      ];
+      for (const [sql, params] of cleanupQueries) {
+        try {
+          await pool.query(sql, params);
+        } catch {
+          // Optional table may not exist in all environments
+        }
+      }
+    }
+
+    if (supabase) {
+      try {
+        await supabase.auth.admin.deleteUser(targetUserId);
+      } catch (authErr) {
+        console.warn('Supabase Auth self-delete warning:', authErr.message);
+      }
+    }
+
+    await prisma.user.delete({ where: { id: targetUserId } });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your PetLink profile has been permanently deleted.'
+    });
+  } catch (error) {
+    console.error('deleteMyAccount error:', error);
+    return res.status(500).json({ message: 'Unable to delete account right now.', error: error.message });
   }
 };

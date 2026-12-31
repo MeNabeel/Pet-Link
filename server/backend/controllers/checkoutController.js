@@ -389,6 +389,7 @@ exports.createCheckoutSession = async (req, res) => {
         provider: 'cod',
         orderId: orderId || codRef,
         orderReference: codRef,
+        orderCode: codRef,
         amount: totalAmount,
         currency: 'PKR'
       });
@@ -970,6 +971,9 @@ exports.verifySafepayPayment = async (req, res) => {
       }
 
       const finalPaid = Boolean(isPaid || order?.status === 'paid');
+      const generatedCode = order?.id
+        ? `PL-${String(order.id).replace(/-/g, '').slice(0, 8).toUpperCase()}`
+        : null;
       return res.status(200).json({
         success: true,
         provider: 'stripe',
@@ -979,6 +983,7 @@ exports.verifySafepayPayment = async (req, res) => {
         state: finalPaid ? 'PAID' : stripeState,
         paid: finalPaid,
         orderId: order?.id || null,
+        orderCode: generatedCode,
         order
       });
     }
@@ -1198,16 +1203,36 @@ exports.handleWebhook = async (req, res) => {
   }
 };
 
+const formatOrderCode = (row) => {
+  if (!row) return '';
+  const ref = String(row.referenceId || row.stripeSessionId || '').trim();
+  if (/^PL-/i.test(ref)) return ref.toUpperCase();
+  const cleanId = String(row.id || '').replace(/-/g, '').toUpperCase();
+  return cleanId ? `PL-${cleanId.slice(0, 8)}` : ref.slice(-8).toUpperCase();
+};
+
+const CONFIRMED_ORDER_STATUSES = [
+  'paid',
+  'confirmed_cod',
+  'confirmed',
+  'processing',
+  'shipped',
+  'dispatched',
+  'in_transit',
+  'delivered',
+  'completed'
+];
+
 /**
- * @desc    Get order status by tracker/session ID or order ID
+ * @desc    Get order status by generated Order ID (e.g. PL-COD-123456 / PL-A1B2C3D4), UUID, or payment tracker
  * @route   GET /api/checkout/status/:identifier
  * @access  Public / Authenticated
  */
 exports.getOrderStatus = async (req, res) => {
   try {
-    const { identifier } = req.params;
-    if (!identifier) {
-      return res.status(400).json({ success: false, message: 'Identifier is required.' });
+    const rawIdentifier = String(req.params.identifier || '').trim();
+    if (!rawIdentifier) {
+      return res.status(400).json({ success: false, message: 'Order ID is required.' });
     }
 
     await ensureOrdersTable();
@@ -1216,25 +1241,46 @@ exports.getOrderStatus = async (req, res) => {
       return res.status(503).json({ success: false, message: 'Database connection unavailable.' });
     }
 
+    const cleaned = rawIdentifier.replace(/^#/, '').trim();
+    const hexPrefix = cleaned.replace(/^PL-/i, '').replace(/-/g, '').toUpperCase();
+    const isHexPrefixValid = /^[0-9A-F]{6,32}$/.test(hexPrefix);
+
     const orderQuery = await pool.query(
-      `SELECT id, "userId", items, amount, currency, status, "paymentMethod", "stripeSessionId", "createdAt", "updatedAt"
+      `SELECT id, "userId", items, amount, currency, status, "paymentMethod",
+              "stripeSessionId" AS "referenceId", "shippingAddress",
+              "customerEmail", "customerName", "createdAt", "updatedAt"
        FROM orders
-       WHERE "stripeSessionId" = $1 OR id::text = $1`,
-      [identifier]
+       WHERE (
+         LOWER("stripeSessionId") = LOWER($1)
+         OR LOWER("stripePaymentIntentId") = LOWER($1)
+         OR id::text = $1
+         OR ($2 <> '' AND UPPER(REPLACE(id::text, '-', '')) LIKE $2 || '%')
+       )
+       AND (
+         "paymentMethod" = 'cod'
+         OR status = ANY($3::text[])
+       )
+       ORDER BY "createdAt" DESC
+       LIMIT 1`,
+      [cleaned, isHexPrefixValid ? hexPrefix : '', CONFIRMED_ORDER_STATUSES]
     );
 
     if (orderQuery.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Order not found.' });
+      return res.status(404).json({
+        success: false,
+        message: `No confirmed order found matching "${rawIdentifier}". Check your Order ID and try again.`
+      });
     }
 
     const order = orderQuery.rows[0];
-    const items = safeParseJson(order.items, []);
-
     return res.status(200).json({
       success: true,
       order: {
         ...order,
-        items
+        orderCode: formatOrderCode(order),
+        amount: Number(order.amount || 0),
+        items: safeParseJson(order.items, []),
+        shippingAddress: safeParseJson(order.shippingAddress, {})
       }
     });
   } catch (error) {
@@ -1244,7 +1290,7 @@ exports.getOrderStatus = async (req, res) => {
 };
 
 /**
- * @desc    Get all store orders for the authenticated user (Safepay + COD)
+ * @desc    Get all confirmed store orders for the authenticated user (COD + Paid online orders only)
  * @route   GET /api/checkout/orders/user
  * @access  Private
  */
@@ -1262,20 +1308,39 @@ exports.getUserOrders = async (req, res) => {
       return res.status(200).json({ success: true, orders: [] });
     }
 
+    // Automatically purge abandoned unpaid online checkout attempts older than 30 minutes
+    try {
+      await pool.query(
+        `DELETE FROM orders
+         WHERE "paymentMethod" IN ('stripe', 'safepay')
+           AND status IN ('pending', 'pending_payment', 'failed', 'cancelled')
+           AND "createdAt" < NOW() - INTERVAL '30 minutes'`
+      );
+    } catch (purgeErr) {
+      console.warn('[checkoutController] Abandoned unpaid order cleanup warning:', purgeErr.message);
+    }
+
     const { rows } = await pool.query(
       `SELECT id, "userId", items, amount, currency, status, "paymentMethod",
               "stripeSessionId" AS "referenceId", "shippingAddress",
               "customerEmail", "customerName", "createdAt", "updatedAt"
        FROM orders
-       WHERE ($1 <> '' AND "userId"::text = $1)
-          OR ($2 <> '' AND LOWER("customerEmail") = LOWER($2))
+       WHERE (
+         ($1 <> '' AND "userId"::text = $1)
+         OR ($2 <> '' AND LOWER("customerEmail") = LOWER($2))
+       )
+       AND (
+         "paymentMethod" = 'cod'
+         OR status = ANY($3::text[])
+       )
        ORDER BY "createdAt" DESC
        LIMIT 50`,
-      [userId ? String(userId) : '', email]
+      [userId ? String(userId) : '', email, CONFIRMED_ORDER_STATUSES]
     );
 
     const mapped = rows.map((row) => ({
       ...row,
+      orderCode: formatOrderCode(row),
       amount: Number(row.amount || 0),
       items: safeParseJson(row.items, []),
       shippingAddress: safeParseJson(row.shippingAddress, {})

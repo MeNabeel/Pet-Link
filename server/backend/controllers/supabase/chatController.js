@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const dotenv = require('dotenv');
+const { createNotificationInternal } = require('./notificationController');
 
 dotenv.config();
 
@@ -40,9 +41,18 @@ const ensureTablesExist = async () => {
         "conversationId" UUID NOT NULL REFERENCES pet_conversations(id) ON DELETE CASCADE,
         "senderId" VARCHAR(255) NOT NULL,
         "text" TEXT NOT NULL,
+        "isRead" BOOLEAN DEFAULT FALSE,
         "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
     `);
+
+    // Ensure "isRead" column exists on existing deployments (older messages default to read so legacy inbox isn't flooded)
+    try {
+      await pool.query(`ALTER TABLE pet_messages ADD COLUMN IF NOT EXISTS "isRead" BOOLEAN DEFAULT TRUE;`);
+      await pool.query(`ALTER TABLE pet_messages ALTER COLUMN "isRead" SET DEFAULT FALSE;`);
+    } catch (colErr) {
+      console.warn('pet_messages isRead migration warning:', colErr.message);
+    }
 
     // Clean up any existing duplicate conversations in pet_conversations
     try {
@@ -242,21 +252,57 @@ exports.sendMessage = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Missing conversationId, senderId, or text' });
     }
 
-    // Insert message
+    // Insert message (unread for recipient)
     const msgResult = await pool.query(
-      `INSERT INTO pet_messages ("conversationId", "senderId", text) 
-       VALUES ($1, $2, $3) 
+      `INSERT INTO pet_messages ("conversationId", "senderId", text, "isRead") 
+       VALUES ($1, $2, $3, FALSE) 
        RETURNING *`,
       [conversationId, senderId, text]
     );
 
     // Update conversation lastMessage & updatedAt
-    await pool.query(
+    const convUpdate = await pool.query(
       `UPDATE pet_conversations 
        SET "lastMessage" = $1, "updatedAt" = NOW() 
-       WHERE id = $2`,
+       WHERE id = $2
+       RETURNING id, "senderId", "receiverId", "petId"`,
       [text, conversationId]
     );
+
+    // Create a real PetLink notification for the message recipient
+    try {
+      const convRow = convUpdate.rows[0];
+      if (convRow) {
+        const recipientId = String(convRow.senderId) === senderId
+          ? String(convRow.receiverId)
+          : String(convRow.senderId);
+
+        if (recipientId && recipientId !== senderId) {
+          let senderName = 'A PetLink user';
+          let petName = '';
+          try {
+            const uRes = await pool.query(`SELECT name FROM users WHERE id::text = $1 LIMIT 1`, [senderId]);
+            if (uRes.rows[0]?.name) senderName = uRes.rows[0].name;
+          } catch {}
+          try {
+            if (convRow.petId) {
+              const pRes = await pool.query(`SELECT name FROM pets WHERE id::text = $1 LIMIT 1`, [String(convRow.petId)]);
+              if (pRes.rows[0]?.name) petName = pRes.rows[0].name;
+            }
+          } catch {}
+
+          const preview = text.length > 110 ? `${text.slice(0, 107)}...` : text;
+          await createNotificationInternal(
+            recipientId,
+            `New message from ${senderName}`,
+            petName ? `About ${petName}: "${preview}"` : preview,
+            'ChatMessage'
+          );
+        }
+      }
+    } catch (notifErr) {
+      console.warn('Chat notification dispatch warning:', notifErr.message);
+    }
 
     return res.status(201).json({ success: true, message: msgResult.rows[0] });
   } catch (error) {
@@ -320,8 +366,24 @@ exports.getUserConversations = async (req, res) => {
           }
         } catch (e) {}
 
+        let unreadCount = 0;
+        let lastMessageSenderId = null;
+        try {
+          const unreadRes = await pool.query(
+            `SELECT COUNT(*) FILTER (WHERE "senderId" <> $2 AND COALESCE("isRead", FALSE) = FALSE)::int AS "unreadCount",
+                    (SELECT "senderId" FROM pet_messages WHERE "conversationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) AS "lastSenderId"
+             FROM pet_messages
+             WHERE "conversationId" = $1`,
+            [conv.id, String(userId)]
+          );
+          unreadCount = Number(unreadRes.rows[0]?.unreadCount) || 0;
+          lastMessageSenderId = unreadRes.rows[0]?.lastSenderId || null;
+        } catch {}
+
         return {
           ...conv,
+          unreadCount,
+          lastMessageSenderId,
           otherUser,
           pet
         };
@@ -332,6 +394,67 @@ exports.getUserConversations = async (req, res) => {
   } catch (error) {
     console.error('getUserConversations error:', error);
     return res.status(500).json({ success: false, message: 'Error fetching user conversations', error: error.message });
+  }
+};
+
+// @desc    Lightweight unread message count for navbar/sidebar red dot polling
+// @route   GET /api/chat/unread-count/:userId
+// @access  Public / Authenticated
+exports.getUnreadChatCount = async (req, res) => {
+  try {
+    await ensureTablesExist();
+    const userId = String(req.params.userId || req.headers['x-requester-id'] || '').trim();
+    if (!userId) {
+      return res.status(200).json({ success: true, unreadCount: 0, unreadConversations: 0 });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS "unreadCount",
+              COUNT(DISTINCT m."conversationId")::int AS "unreadConversations"
+       FROM pet_messages m
+       INNER JOIN pet_conversations c ON c.id = m."conversationId"
+       WHERE (c."senderId" = $1 OR c."receiverId" = $1)
+         AND m."senderId" <> $1
+         AND COALESCE(m."isRead", FALSE) = FALSE`,
+      [userId]
+    );
+
+    return res.status(200).json({
+      success: true,
+      unreadCount: Number(rows[0]?.unreadCount) || 0,
+      unreadConversations: Number(rows[0]?.unreadConversations) || 0
+    });
+  } catch (error) {
+    console.error('getUnreadChatCount error:', error);
+    return res.status(200).json({ success: true, unreadCount: 0, unreadConversations: 0 });
+  }
+};
+
+// @desc    Mark all incoming messages in a conversation as read for a user
+// @route   PUT /api/chat/conversation/:conversationId/read
+// @access  Public / Authenticated
+exports.markConversationRead = async (req, res) => {
+  try {
+    await ensureTablesExist();
+    const { conversationId } = req.params;
+    const readerId = String(req.body?.userId || req.headers['x-requester-id'] || '').trim();
+    if (!conversationId || !readerId) {
+      return res.status(400).json({ success: false, message: 'conversationId and userId are required.' });
+    }
+
+    const { rowCount } = await pool.query(
+      `UPDATE pet_messages
+       SET "isRead" = TRUE
+       WHERE "conversationId" = $1
+         AND "senderId" <> $2
+         AND COALESCE("isRead", FALSE) = FALSE`,
+      [conversationId, readerId]
+    );
+
+    return res.status(200).json({ success: true, markedRead: rowCount || 0 });
+  } catch (error) {
+    console.error('markConversationRead error:', error);
+    return res.status(500).json({ success: false, message: 'Error marking conversation read', error: error.message });
   }
 };
 

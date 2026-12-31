@@ -1,8 +1,8 @@
 import API_URL from '@/config';
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Mail, Lock, User, Phone, MapPin, Eye, EyeOff,
-  AlertCircle, CheckCircle2, ArrowLeft, Shield, ChevronDown
+  AlertCircle, CheckCircle2, ArrowLeft, Shield, ChevronDown, KeyRound, RefreshCw
 } from 'lucide-react';
 import { safeSetUserStorage } from '../utils/storage';
 import { validateStrongPassword } from '../utils/passwordPolicy';
@@ -28,6 +28,20 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Brevo Email OTP verification step
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleBrandMouseMove = (e) => {
     const el = brandPanelRef.current;
@@ -81,14 +95,58 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
     return null;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleRequestOtp = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
     setError('');
     setSuccess('');
 
     const validationError = validateForm();
     if (validationError) {
       setError(validationError);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${API_URL}/api/auth/send-signup-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          acceptedTerms: true
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (data.retryAfterSeconds) {
+          setResendCooldown(Number(data.retryAfterSeconds));
+        }
+        throw new Error(data.message || 'Could not send verification code.');
+      }
+
+      setMaskedEmail(data.maskedEmail || email.trim().toLowerCase());
+      setResendCooldown(Number(data.cooldownSeconds || 45));
+      setOtpStep(true);
+      setOtpCode('');
+      setSuccess(data.message || 'A 6-digit verification code has been sent to your email.');
+    } catch (err) {
+      setError(err.message || 'Could not send verification code. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyAndRegister = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const cleanedOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanedOtp.length !== 6) {
+      setError('Please enter the 6-digit verification code sent to your email.');
       return;
     }
 
@@ -104,23 +162,24 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
           address: address.trim(),
           role,
           password,
-          acceptedTerms: true
+          acceptedTerms: true,
+          otp: cleanedOtp
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         throw new Error(data.message || 'Registration failed');
       }
 
-      setSuccess('Account created successfully! Redirecting...');
+      setSuccess('Email verified & account created! Redirecting...');
       safeSetUserStorage(data);
 
       if (onSignupSuccess) {
         setTimeout(() => {
           onSignupSuccess(data);
-        }, 1200);
+        }, 1000);
       }
     } catch (err) {
       setError(err.message || 'Registration failed. Network error or server inactive.');
@@ -173,8 +232,12 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
               <span>Back to Home</span>
             </button>
           )}
-          <h2 className="signup-title-h2">Create Account</h2>
-          <p className="signup-desc">Join PetLink with a strong, protected account</p>
+          <h2 className="signup-title-h2">{otpStep ? 'Verify Your Email' : 'Create Account'}</h2>
+          <p className="signup-desc">
+            {otpStep
+              ? `Enter the 6-digit code sent via email to ${maskedEmail || email}`
+              : 'Join PetLink with a strong, email-verified account'}
+          </p>
 
           {error && (
             <div className="signup-alert-error">
@@ -190,7 +253,68 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="signup-form-compact" noValidate>
+          {otpStep ? (
+            <form onSubmit={handleVerifyAndRegister} className="signup-form-compact" noValidate>
+              <div className="form-group">
+                <label className="form-label" htmlFor="signup-otp">6-Digit Verification Code</label>
+                <div className="input-wrapper">
+                  <KeyRound className="input-icon-left" size={16} />
+                  <input
+                    id="signup-otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoFocus
+                    className="form-control signup-input"
+                    style={{ letterSpacing: '0.35em', fontWeight: 700, fontSize: '18px', textAlign: 'center', paddingLeft: '36px' }}
+                    placeholder="000000"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    disabled={submitting}
+                    required
+                  />
+                </div>
+                <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#64748B' }}>
+                  Check your inbox (and spam folder). Code expires in 10 minutes.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary signup-submit-btn"
+                disabled={submitting || otpCode.length !== 6}
+              >
+                {submitting ? 'Verifying & Creating Account...' : 'Verify Code & Create Account'}
+              </button>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpStep(false);
+                    setError('');
+                    setSuccess('');
+                  }}
+                  disabled={submitting}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'none', border: 'none', color: '#475569', fontSize: '13px', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                >
+                  <ArrowLeft size={14} />
+                  <span>Edit Details</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRequestOtp}
+                  disabled={submitting || resendCooldown > 0}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'none', border: 'none', color: resendCooldown > 0 ? '#94A3B8' : '#0066CC', fontSize: '13px', fontWeight: 700, cursor: resendCooldown > 0 ? 'not-allowed' : 'pointer', padding: 0 }}
+                >
+                  <RefreshCw size={13} />
+                  <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+          <form onSubmit={handleRequestOtp} className="signup-form-compact" noValidate>
             {/* Row 1: Full Name & Email */}
             <div className="signup-row-2">
               <div className="form-group">
@@ -374,9 +498,10 @@ export default function Signup({ initialRole = 'user', onNavigateToLogin, onBack
               className="btn btn-primary signup-submit-btn"
               disabled={submitting}
             >
-              {submitting ? 'Registering Account...' : 'Create Account'}
+              {submitting ? 'Sending Verification Code...' : 'Send Verification Code'}
             </button>
           </form>
+          )}
 
           <p className="signup-footer-link">
             Already have an account? 

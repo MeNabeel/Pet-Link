@@ -165,7 +165,24 @@ export default function PetChat({
     latestMsgAtRef.current = messages.length > 0 ? (messages[messages.length - 1]?.createdAt || '') : '';
   }, [messages]);
 
-  // 3. FETCH USER CONVERSATIONS INBOX (+ egress-friendly 30s background polling while tab visible)
+  // Helper: Mark conversation read on server + update local inbox state + notify Dashboard badge
+  const markConvRead = useCallback((convId) => {
+    if (!convId || !userId) return;
+    setUserConversations(prev =>
+      prev.map(c => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+    );
+    fetch(`${API_URL}/api/chat/conversation/${convId}/read`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-requester-id': String(userId) },
+      body: JSON.stringify({ userId: String(userId) })
+    })
+      .then(() => {
+        window.dispatchEvent(new CustomEvent('petlink_chat_unread_updated'));
+      })
+      .catch(() => {});
+  }, [userId]);
+
+  // 3. FETCH USER CONVERSATIONS INBOX (+ egress-friendly 15s background polling while tab visible)
   useEffect(() => {
     if (!userId) return;
     const loadInbox = () => {
@@ -174,6 +191,7 @@ export default function PetChat({
         .then(data => {
           if (data.conversations && Array.isArray(data.conversations)) {
             setUserConversations(data.conversations);
+            window.dispatchEvent(new CustomEvent('petlink_chat_unread_updated'));
           }
         })
         .catch(err => console.error('Error fetching user conversations:', err));
@@ -182,7 +200,7 @@ export default function PetChat({
     loadInbox();
     const inboxPoll = setInterval(() => {
       if (!document.hidden) loadInbox();
-    }, 30000);
+    }, 15000);
     return () => clearInterval(inboxPoll);
   }, [userId, conversation?.id]);
 
@@ -201,6 +219,9 @@ export default function PetChat({
             setMessages(prev => {
               const existingIds = new Set(prev.map(m => String(m.id)));
               const incoming = data.messages.filter(m => !existingIds.has(String(m.id)));
+              if (incoming.some(m => String(m.senderId) !== String(userId))) {
+                markConvRead(conversation.id);
+              }
               return incoming.length > 0 ? [...prev, ...incoming] : prev;
             });
           } else {
@@ -210,12 +231,15 @@ export default function PetChat({
         .catch(() => {});
     }, 6000);
     return () => clearInterval(msgPoll);
-  }, [conversation?.id]);
+  }, [conversation?.id, userId, markConvRead]);
 
   // 4. SWITCH ACTIVE CONVERSATION HANDLER (Explicit User Click Only)
   const handleSwitchConversation = (selectedConv) => {
     if (!selectedConv) return;
     setMobileShowChat(true);
+    if (selectedConv.unreadCount > 0) {
+      markConvRead(selectedConv.id);
+    }
     if (conversation && conversation.id === selectedConv.id) return;
 
     setConversation(selectedConv);
@@ -228,6 +252,7 @@ export default function PetChat({
       .then(res => res.json())
       .then(data => {
         setMessages(data.messages || []);
+        markConvRead(selectedConv.id);
       })
       .catch(err => console.error('Error loading messages for selected conversation:', err))
       .finally(() => {
@@ -557,11 +582,13 @@ export default function PetChat({
                 const petBreed = petInfo.breed ? `${petInfo.breed} • ${petInfo.species || 'Pet'}` : (petInfo.species || 'Pet');
                 const timeLabel = formatInboxTime(conv.updatedAt || conv.createdAt);
                 const online = isUserOnline(partner, conv);
+                const hasUnread = Number(conv.unreadCount || 0) > 0;
 
                 return (
                   <div
                     key={conv.id}
-                    className={`conversation-card ${isSelected ? 'selected' : ''}`}
+                    className={`conversation-card ${isSelected ? 'selected' : ''} ${hasUnread ? 'has-unread' : ''}`}
+                    style={hasUnread && !isSelected ? { backgroundColor: '#EFF6FF', borderLeft: '3px solid #EF4444' } : undefined}
                     onClick={() => handleSwitchConversation(conv)}
                   >
                     {/* OWNER AVATAR WITH ONLINE/OFFLINE DOT */}
@@ -582,12 +609,31 @@ export default function PetChat({
                     <div className="conv-card-body">
                       <div className="conv-card-header-row">
                         <div className="conv-name-status-group">
-                          <h4 className="conv-owner-name">{partnerName}</h4>
+                          <h4 className="conv-owner-name" style={hasUnread ? { fontWeight: 800, color: '#0F172A' } : undefined}>
+                            {partnerName}
+                          </h4>
+                          {hasUnread && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                color: '#FFFFFF',
+                                backgroundColor: '#EF4444',
+                                padding: '1px 6px',
+                                borderRadius: '999px',
+                                letterSpacing: '0.03em'
+                              }}
+                            >
+                              NEW
+                            </span>
+                          )}
                           <span className={`conv-status-pill ${online ? 'online' : 'offline'}`}>
                             {online ? 'Online' : 'Offline'}
                           </span>
                         </div>
-                        <span className="conv-time">{timeLabel}</span>
+                        <span className="conv-time" style={hasUnread ? { color: '#EF4444', fontWeight: 700 } : undefined}>
+                          {timeLabel}
+                        </span>
                       </div>
 
                       <div className="conv-pet-tag">
@@ -595,14 +641,31 @@ export default function PetChat({
                         <span>{petName} • {petBreed}</span>
                       </div>
 
-                      <p className="conv-last-msg">
+                      <p className="conv-last-msg" style={hasUnread ? { fontWeight: 700, color: '#0F172A' } : undefined}>
                         {conv.lastMessage || 'Click to view message history'}
                       </p>
                     </div>
 
                     <div className="conv-card-right-group">
-                      {conv.unreadCount > 0 && (
-                        <span className="conv-unread-badge">{conv.unreadCount}</span>
+                      {hasUnread && (
+                        <span
+                          className="conv-unread-badge"
+                          style={{
+                            backgroundColor: '#EF4444',
+                            color: '#FFFFFF',
+                            minWidth: '20px',
+                            height: '20px',
+                            padding: '0 6px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                        >
+                          {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
+                        </span>
                       )}
 
                       {/* THREE-DOT MENU BUTTON & DROPDOWN */}

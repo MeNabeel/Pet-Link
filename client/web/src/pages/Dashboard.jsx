@@ -217,6 +217,10 @@ export default function Dashboard({ onLogout }) {
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [checkoutNotification, setCheckoutNotification] = useState(null);
 
+  // Unread Pet Chat badge count & All Recent Activity modal
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [isAllActivityModalOpen, setIsAllActivityModalOpen] = useState(false);
+
   // Synchronized Store Wishlist State
   const [dashboardWishlist, setDashboardWishlist] = useState(() => {
     try {
@@ -492,7 +496,7 @@ export default function Dashboard({ onLogout }) {
     const userId = user?._id || user?.id;
     if (!userId) return;
 
-    // Egress-optimized polling: check tiny ~40-byte unread-count every 45s; fetch full list only on change
+    // Egress-optimized polling: check tiny ~40-byte unread-count every 20s; fetch full list only on change
     const notifTimer = setInterval(() => {
       if (document.hidden) return;
       const headers = getAuthHeaders(user);
@@ -506,9 +510,44 @@ export default function Dashboard({ onLogout }) {
           }
         })
         .catch(() => {});
-    }, 45000);
+    }, 20000);
 
     return () => clearInterval(notifTimer);
+  }, [user?._id || user?.id]);
+
+  // Lightweight unread Pet Chat count polling for red dot indicator on chat icons
+  useEffect(() => {
+    const userId = user?._id || user?.id;
+    if (!userId) {
+      setUnreadChatCount(0);
+      return undefined;
+    }
+
+    const fetchUnreadChats = () => {
+      fetch(`${API_URL}/api/chat/unread-count/${encodeURIComponent(userId)}`, {
+        headers: getAuthHeaders(user)
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data && data.success) {
+            setUnreadChatCount(Number(data.unreadCount) || 0);
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchUnreadChats();
+    const chatTimer = setInterval(() => {
+      if (!document.hidden) fetchUnreadChats();
+    }, 15000);
+
+    window.addEventListener('petlink_chat_unread_updated', fetchUnreadChats);
+    window.addEventListener('focus', fetchUnreadChats);
+    return () => {
+      clearInterval(chatTimer);
+      window.removeEventListener('petlink_chat_unread_updated', fetchUnreadChats);
+      window.removeEventListener('focus', fetchUnreadChats);
+    };
   }, [user?._id || user?.id]);
 
   // Fetch Pets dynamically when user, petSubView, or petlink_pets_updated event changes
@@ -860,6 +899,26 @@ export default function Dashboard({ onLogout }) {
         </div>
 
         <div className="dash-header-right">
+          {/* PET MESSAGES QUICK BUTTON WITH RED UNREAD DOT */}
+          <button
+            type="button"
+            className={`dash-cart-header-btn ${activeTab === 'chat' ? 'active' : ''}`}
+            onClick={() => setActiveTab('chat')}
+            aria-label={unreadChatCount > 0 ? `Pet Messages, ${unreadChatCount} unread` : 'Pet Messages'}
+            title={unreadChatCount > 0 ? `${unreadChatCount} unread message${unreadChatCount === 1 ? '' : 's'}` : 'Pet Messages'}
+          >
+            <MessageSquareCode size={18} />
+            {unreadChatCount > 0 && (
+              <span
+                className="dash-cart-badge"
+                style={{ backgroundColor: '#EF4444' }}
+                aria-label={`${unreadChatCount} unread messages`}
+              >
+                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+              </span>
+            )}
+          </button>
+
           {/* SHOPPING CART BUTTON WITH RED NOTIFICATION BADGE */}
           <button
             type="button"
@@ -1114,11 +1173,49 @@ export default function Dashboard({ onLogout }) {
             className={`dash-side-link ${activeTab === 'chat' ? 'active' : ''}`}
             onClick={() => { setActiveTab('chat'); setIsMobileOpen(false); }}
             tabIndex={0}
-            title="Pet Messages"
+            title={unreadChatCount > 0 ? `Pet Messages (${unreadChatCount} unread)` : 'Pet Messages'}
+            style={{ position: 'relative' }}
           >
-            <MessageSquareCode size={18} />
-            <span className="dash-side-link-text">Pet Messages</span>
-            <span className="dash-side-tooltip" role="tooltip">Pet Messages</span>
+            <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+              <MessageSquareCode size={18} />
+              {unreadChatCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    top: '-3px',
+                    right: '-4px',
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    backgroundColor: '#EF4444',
+                    border: '1.5px solid #FFFFFF'
+                  }}
+                />
+              )}
+            </span>
+            <span className="dash-side-link-text" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+              <span>Pet Messages</span>
+              {unreadChatCount > 0 && (
+                <span
+                  style={{
+                    marginLeft: 'auto',
+                    backgroundColor: '#EF4444',
+                    color: '#FFFFFF',
+                    fontSize: '10.5px',
+                    fontWeight: 800,
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    lineHeight: 1.4
+                  }}
+                >
+                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                </span>
+              )}
+            </span>
+            <span className="dash-side-tooltip" role="tooltip">
+              {unreadChatCount > 0 ? `Pet Messages (${unreadChatCount} new)` : 'Pet Messages'}
+            </span>
           </span>
 
           <span
@@ -1511,7 +1608,7 @@ export default function Dashboard({ onLogout }) {
                         <Clock size={18} color="var(--color-primary)" />
                         <span>Recent Activity</span>
                       </h3>
-                      <span className="dash-widget-link" onClick={() => setActiveTab('profile')}>
+                      <span className="dash-widget-link" onClick={() => setIsAllActivityModalOpen(true)}>
                         <span>View All</span>
                         <ChevronRight size={14} />
                       </span>
@@ -1984,6 +2081,109 @@ export default function Dashboard({ onLogout }) {
           setActiveTab('product-details');
         }}
       />
+
+      {/* All Recent Activity Modal */}
+      {isAllActivityModalOpen && (
+        <div
+          className="dash-modal-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10002,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setIsAllActivityModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '540px',
+              maxHeight: '80vh',
+              backgroundColor: '#FFFFFF',
+              borderRadius: '18px',
+              boxShadow: '0 24px 50px rgba(15, 23, 42, 0.2)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid #E2E8F0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Clock size={19} color="#0066CC" />
+                <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
+                  All Recent Activity ({recentActivitiesList.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAllActivityModalOpen(false)}
+                style={{ border: 'none', background: '#F1F5F9', color: '#475569', borderRadius: '8px', padding: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                aria-label="Close recent activity"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {recentActivitiesList.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '36px 16px', color: '#64748B' }}>
+                  <Clock size={28} color="#94A3B8" style={{ marginBottom: '8px' }} />
+                  <p style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#334155' }}>No recorded activity yet</p>
+                  <p style={{ margin: '4px 0 0', fontSize: '12.5px' }}>Your store orders, cart actions, pet updates, and shelter bookings will appear here.</p>
+                </div>
+              ) : (
+                recentActivitiesList.map((act) => {
+                  const iconMeta = getActivityIconMeta(act.type);
+                  const IconComp = iconMeta.icon;
+                  return (
+                    <div
+                      key={act.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '12px',
+                        padding: '10px 12px',
+                        borderRadius: '12px',
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0'
+                      }}
+                    >
+                      <div style={{ width: '34px', height: '34px', borderRadius: '10px', backgroundColor: iconMeta.bg, color: iconMeta.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <IconComp size={16} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '13.5px', color: '#1E293B', lineHeight: 1.4 }}>
+                          <span>{act.title} </span>
+                          {act.targetName && <strong style={{ color: '#0F172A' }}>{act.targetName}</strong>}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '3px' }}>
+                          {formatRelativeTime(act.timestamp)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div style={{ padding: '12px 20px', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setIsAllActivityModalOpen(false)}
+                style={{ padding: '8px 18px', borderRadius: '9px', border: 'none', backgroundColor: '#0066CC', color: '#FFFFFF', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Stripe Checkout Status Modal */}
       {checkoutNotification && (

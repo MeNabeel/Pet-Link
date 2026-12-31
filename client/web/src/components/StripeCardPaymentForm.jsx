@@ -173,6 +173,7 @@ export default function StripeCardPaymentForm({
       if (onSuccess) {
         onSuccess({
           orderId: verifyData.orderId || orderId,
+          orderCode: verifyData.orderCode || (verifyData.orderId ? `PL-${String(verifyData.orderId).replace(/-/g, '').slice(0, 8).toUpperCase()}` : ''),
           paymentIntentId: verifyId,
           order: verifyData.order || null
         });

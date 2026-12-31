@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X, ShoppingCart, Trash2, Plus, Minus, Check, ArrowRight, ArrowLeft, ShieldCheck,
-  Package, AlertCircle, Loader2, Sparkles, ExternalLink, CheckCircle2
+  Package, AlertCircle, Loader2, Sparkles, ExternalLink, CheckCircle2,
+  MapPin, Truck, CreditCard, Copy
 } from 'lucide-react';
 import API_URL from '@/config';
 import StripeCardPaymentForm from './StripeCardPaymentForm';
@@ -27,9 +28,71 @@ export default function CartDrawer({
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [showCheckoutSetup, setShowCheckoutSetup] = useState(false);
   const [showEmbeddedCheckout, setShowEmbeddedCheckout] = useState(false);
-  const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey, paymentIntentId, orderId, amount, itemKeys, itemCount }
-  const [completedOrder, setCompletedOrder] = useState(null); // { orderId, paymentIntentId, amount, itemCount }
+  const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey, paymentIntentId, orderId, orderCode, amount, itemKeys, itemCount }
+  const [completedOrder, setCompletedOrder] = useState(null); // { orderId, orderCode, paymentMethod, shippingAddress, paymentIntentId, amount, itemCount }
+  const [copiedOrderCode, setCopiedOrderCode] = useState(false);
+
+  // Saved Addresses & Payment Method Selection
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState('manual');
+  const [manualAddress, setManualAddress] = useState({
+    fullName: user?.name || '',
+    phone: user?.phone || '',
+    streetAddress: user?.address || '',
+    city: user?.city || 'Lahore'
+  });
+  const [paymentMethod, setPaymentMethod] = useState('cod'); // 'cod' | 'stripe'
+
+  // Keep manual address defaults synced with logged-in user
+  useEffect(() => {
+    setManualAddress(prev => ({
+      fullName: prev.fullName || user?.name || '',
+      phone: prev.phone || user?.phone || '',
+      streetAddress: prev.streetAddress || user?.address || '',
+      city: prev.city || user?.city || 'Lahore'
+    }));
+  }, [user]);
+
+  // Load saved addresses whenever checkout setup opens
+  useEffect(() => {
+    if (!showCheckoutSetup || !isOpen) return;
+    const userId = user?._id || user?.id || localStorage.getItem('userId');
+    if (!userId) return;
+
+    let cancelled = false;
+    setLoadingAddresses(true);
+    const headers = { 'x-requester-id': String(userId) };
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    fetch(`${API_URL}/api/addresses`, { headers })
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.addresses) ? data.addresses : []);
+        setSavedAddresses(list);
+        if (list.length > 0) {
+          const def = list.find(a => a.isDefault) || list[0];
+          setSelectedAddressId(def.id || def._id || 'manual');
+        } else {
+          setSelectedAddressId('manual');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSavedAddresses([]);
+          setSelectedAddressId('manual');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAddresses(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [showCheckoutSetup, isOpen, user]);
 
   // Sync with live cart changes
   useEffect(() => {
@@ -71,9 +134,11 @@ export default function CartDrawer({
 
   const handleClose = () => {
     setErrorMessage(null);
+    setShowCheckoutSetup(false);
     setShowEmbeddedCheckout(false);
     setEmbeddedSession(null);
     setCompletedOrder(null);
+    setCopiedOrderCode(false);
     setIsCheckingOut(false);
     if (onClose) {
       onClose();
@@ -133,10 +198,50 @@ export default function CartDrawer({
     }, 0);
   }, [selectedItems]);
 
-  // Handle proceeding to Embedded Card Checkout (Stripe in-drawer, or hosted fallback if Safepay/no PK)
-  const handleProceedToCheckout = async () => {
+  // Open Address & Payment Method step inside CartDrawer
+  const handleOpenCheckoutSetup = () => {
     if (selectedItems.length === 0) return;
     setErrorMessage(null);
+    setShowCheckoutSetup(true);
+  };
+
+  // Resolve chosen shipping address (saved address OR manual entry)
+  const resolveShippingAddress = () => {
+    if (selectedAddressId && selectedAddressId !== 'manual') {
+      const found = savedAddresses.find(a => (a.id || a._id) === selectedAddressId);
+      if (found) {
+        return {
+          fullName: found.fullName || user?.name || '',
+          phone: found.phone || user?.phone || '',
+          streetAddress: found.streetAddress || '',
+          apartment: found.apartment || '',
+          city: found.city || '',
+          province: found.province || '',
+          postalCode: found.postalCode || '',
+          addressType: found.addressType || 'Home'
+        };
+      }
+    }
+    return {
+      fullName: manualAddress.fullName.trim(),
+      phone: manualAddress.phone.trim(),
+      streetAddress: manualAddress.streetAddress.trim(),
+      city: manualAddress.city.trim()
+    };
+  };
+
+  // Confirm Checkout (COD directly OR initialize Stripe CardElement PaymentIntent)
+  const handleProceedToCheckout = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (selectedItems.length === 0) return;
+    setErrorMessage(null);
+
+    const shippingAddress = resolveShippingAddress();
+    if (!shippingAddress.fullName || !shippingAddress.phone || !shippingAddress.streetAddress || !shippingAddress.city) {
+      setErrorMessage('Please select a saved delivery address or fill in your full name, phone, street address, and city.');
+      return;
+    }
+
     setIsCheckingOut(true);
 
     try {
@@ -167,10 +272,11 @@ export default function CartDrawer({
         headers: authHeaders,
         body: JSON.stringify({
           items: payloadItems,
-          paymentMethod: 'stripe',
-          uiMode: 'embedded',
+          paymentMethod,
+          uiMode: paymentMethod === 'stripe' ? 'embedded' : 'hosted',
           customerEmail: user?.email || '',
-          customerName: user?.name || '',
+          customerName: shippingAddress.fullName || user?.name || '',
+          shippingAddress,
           successUrl: returnBaseUrl,
           cancelUrl: returnBaseUrl
         })
@@ -178,7 +284,26 @@ export default function CartDrawer({
 
       const json = await response.json().catch(() => ({}));
       if (!response.ok || json.success === false) {
-        throw new Error(json.message || 'Failed to initialize card payment session.');
+        throw new Error(json.message || 'Failed to place order. Please try again.');
+      }
+
+      // Cash on Delivery confirmed immediately!
+      if (paymentMethod === 'cod') {
+        clearCart(selectedItemKeys);
+        try { sessionStorage.removeItem('petlink_pending_checkout_items'); } catch {}
+        const generatedCode = json.orderCode || json.orderReference || (json.orderId ? `PL-${String(json.orderId).replace(/-/g, '').slice(0, 8).toUpperCase()}` : '');
+        setCompletedOrder({
+          orderId: json.orderId || generatedCode,
+          orderCode: generatedCode,
+          paymentMethod: 'cod',
+          shippingAddress,
+          amount: Number(json.amount || selectedSubtotal),
+          itemCount: selectedUnits
+        });
+        setShowCheckoutSetup(false);
+        setIsCheckingOut(false);
+        window.dispatchEvent(new CustomEvent('petlink_orders_updated'));
+        return;
       }
 
       const pubKey = json.publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
@@ -188,10 +313,13 @@ export default function CartDrawer({
           publishableKey: pubKey,
           paymentIntentId: json.paymentIntentId || json.tracker || json.sessionId || '',
           orderId: json.orderId || '',
+          orderCode: json.orderId ? `PL-${String(json.orderId).replace(/-/g, '').slice(0, 8).toUpperCase()}` : '',
+          shippingAddress,
           amount: Number(json.amount || selectedSubtotal),
           itemKeys: selectedItemKeys,
           itemCount: selectedUnits
         });
+        setShowCheckoutSetup(false);
         setShowEmbeddedCheckout(true);
         setIsCheckingOut(false);
         return;
@@ -211,7 +339,7 @@ export default function CartDrawer({
     }
   };
 
-  const handleCardPaymentSuccess = ({ orderId, paymentIntentId }) => {
+  const handleCardPaymentSuccess = ({ orderId, orderCode, paymentIntentId }) => {
     const keysToClear = embeddedSession?.itemKeys || [];
     if (keysToClear.length > 0) {
       clearCart(keysToClear);
@@ -220,8 +348,14 @@ export default function CartDrawer({
       sessionStorage.removeItem('petlink_pending_checkout_items');
     } catch {}
 
+    const finalOrderId = orderId || embeddedSession?.orderId || '';
+    const finalOrderCode = orderCode || embeddedSession?.orderCode || (finalOrderId ? `PL-${String(finalOrderId).replace(/-/g, '').slice(0, 8).toUpperCase()}` : '');
+
     setCompletedOrder({
-      orderId: orderId || embeddedSession?.orderId || '',
+      orderId: finalOrderId,
+      orderCode: finalOrderCode,
+      paymentMethod: 'stripe',
+      shippingAddress: embeddedSession?.shippingAddress || null,
       paymentIntentId: paymentIntentId || embeddedSession?.paymentIntentId || '',
       amount: embeddedSession?.amount || selectedSubtotal,
       itemCount: embeddedSession?.itemCount || selectedUnits
@@ -418,36 +552,65 @@ export default function CartDrawer({
 
         {/* Main Content Area */}
         {completedOrder ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, padding: '32px 24px', textAlign: 'center', gap: '16px' }}>
-            <div style={{ width: '68px', height: '68px', borderRadius: '50%', backgroundColor: '#DCFCE7', color: '#16A34A', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <CheckCircle2 size={38} />
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, padding: '28px 22px', textAlign: 'center', gap: '15px', overflowY: 'auto' }}>
+            <div style={{ width: '64px', height: '64px', borderRadius: '50%', backgroundColor: '#DCFCE7', color: '#16A34A', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <CheckCircle2 size={36} />
             </div>
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: 800, color: '#0F172A' }}>
-                Payment Successful!
+                {completedOrder.paymentMethod === 'cod' ? 'Order Confirmed (COD)!' : 'Payment Successful!'}
               </h3>
-              <p style={{ margin: 0, fontSize: '14px', color: '#475569', lineHeight: 1.5 }}>
-                Your order has been confirmed and your cart has been updated.
+              <p style={{ margin: 0, fontSize: '13.5px', color: '#475569', lineHeight: 1.5 }}>
+                Use your Order ID below anytime to track your delivery progress.
               </p>
             </div>
 
-            <div style={{ width: '100%', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#334155', textAlign: 'left' }}>
-              {completedOrder.orderId && (
+            {completedOrder.orderCode && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', width: '100%', padding: '10px 14px', borderRadius: '10px', backgroundColor: '#EFF6FF', border: '1.5px dashed #93C5FD' }}>
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#0066CC', textTransform: 'uppercase' }}>Generated Order ID</div>
+                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', fontFamily: 'monospace' }}>{completedOrder.orderCode}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      navigator.clipboard.writeText(completedOrder.orderCode);
+                      setCopiedOrderCode(true);
+                      setTimeout(() => setCopiedOrderCode(false), 2000);
+                    } catch {}
+                  }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #BFDBFE', backgroundColor: '#FFFFFF', color: '#0066CC', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  {copiedOrderCode ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedOrderCode ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
+
+            <div style={{ width: '100%', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '13px 15px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#334155', textAlign: 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ color: '#64748B' }}>Payment Method</span>
+                <strong style={{ color: '#0F172A' }}>
+                  {completedOrder.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Card (Stripe)'}
+                </strong>
+              </div>
+              {completedOrder.shippingAddress?.streetAddress && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                  <span style={{ color: '#64748B' }}>Order Reference</span>
-                  <strong style={{ color: '#0F172A', fontFamily: 'monospace' }}>
-                    #{String(completedOrder.orderId).slice(0, 8).toUpperCase()}
+                  <span style={{ color: '#64748B', flexShrink: 0 }}>Deliver To</span>
+                  <strong style={{ color: '#0F172A', textAlign: 'right' }}>
+                    {completedOrder.shippingAddress.streetAddress}, {completedOrder.shippingAddress.city}
                   </strong>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ color: '#64748B' }}>Items Paid</span>
+                <span style={{ color: '#64748B' }}>Items Ordered</span>
                 <strong style={{ color: '#0F172A' }}>
                   {completedOrder.itemCount} {completedOrder.itemCount === 1 ? 'item' : 'items'}
                 </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', borderTop: '1px solid #E2E8F0', paddingTop: '8px' }}>
-                <span style={{ color: '#64748B' }}>Total Paid</span>
+                <span style={{ color: '#64748B' }}>{completedOrder.paymentMethod === 'cod' ? 'Payable on Delivery' : 'Total Paid'}</span>
                 <strong style={{ color: '#16A34A', fontSize: '15px' }}>
                   PKR {Number(completedOrder.amount || 0).toLocaleString()}
                 </strong>
@@ -459,6 +622,10 @@ export default function CartDrawer({
                 type="button"
                 className="cart-drawer-checkout-btn"
                 onClick={() => {
+                  const trackCode = completedOrder.orderCode || completedOrder.orderId || '';
+                  try {
+                    if (trackCode) sessionStorage.setItem('petlink_track_order_id', trackCode);
+                  } catch {}
                   handleClose();
                   if (onViewOrders) {
                     onViewOrders();
@@ -468,7 +635,7 @@ export default function CartDrawer({
                 }}
               >
                 <Package size={17} />
-                <span>View My Orders</span>
+                <span>Track My Order</span>
               </button>
               <button
                 type="button"
@@ -487,12 +654,13 @@ export default function CartDrawer({
                 onClick={() => {
                   setShowEmbeddedCheckout(false);
                   setEmbeddedSession(null);
+                  setShowCheckoutSetup(true);
                   setIsCheckingOut(false);
                 }}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#0066CC', fontWeight: '600', cursor: 'pointer', fontSize: '14px', padding: 0 }}
               >
                 <ArrowLeft size={16} />
-                Back to Cart
+                Change Payment / Address
               </button>
               <span style={{ fontSize: '13px', color: '#64748B', fontWeight: '600' }}>
                 Card Checkout
@@ -506,11 +674,215 @@ export default function CartDrawer({
               orderId={embeddedSession.orderId}
               amount={embeddedSession.amount}
               itemCount={embeddedSession.itemCount}
-              defaultName={user?.name || ''}
+              defaultName={embeddedSession.shippingAddress?.fullName || user?.name || ''}
               defaultEmail={user?.email || ''}
               onSuccess={handleCardPaymentSuccess}
             />
           </div>
+        ) : showCheckoutSetup ? (
+          <form
+            onSubmit={handleProceedToCheckout}
+            style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto', padding: '16px 18px', gap: '16px' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', paddingBottom: '10px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCheckoutSetup(false);
+                  setErrorMessage(null);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#0066CC', fontWeight: 600, cursor: 'pointer', fontSize: '14px', padding: 0 }}
+              >
+                <ArrowLeft size={16} />
+                Back to Cart
+              </button>
+              <span style={{ fontSize: '13px', color: '#64748B', fontWeight: 700 }}>
+                {selectedSubtotal.toLocaleString()} PKR
+              </span>
+            </div>
+
+            {/* Section 1: Delivery Address Selection */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
+                  <MapPin size={15} color="#0066CC" />
+                  Delivery Address
+                </span>
+                {loadingAddresses && <Loader2 size={14} className="cart-drawer-spinner" color="#64748B" />}
+              </div>
+
+              {savedAddresses.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {savedAddresses.map((addr) => {
+                    const aid = addr.id || addr._id;
+                    const active = selectedAddressId === aid;
+                    return (
+                      <div
+                        key={aid}
+                        onClick={() => setSelectedAddressId(aid)}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          border: active ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                          backgroundColor: active ? '#EFF6FF' : '#FFFFFF',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+                            {addr.fullName}
+                            <span style={{ marginLeft: '6px', fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', backgroundColor: '#E2E8F0', color: '#334155' }}>
+                              {addr.addressType || 'Home'}
+                            </span>
+                            {addr.isDefault && (
+                              <span style={{ marginLeft: '4px', fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', backgroundColor: '#DBEAFE', color: '#0066CC' }}>
+                                Default
+                              </span>
+                            )}
+                          </span>
+                          <input type="radio" checked={active} onChange={() => setSelectedAddressId(aid)} style={{ accentColor: '#0066CC' }} />
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4 }}>
+                          {addr.streetAddress}{addr.apartment ? `, ${addr.apartment}` : ''}, {addr.city}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>{addr.phone}</div>
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAddressId('manual')}
+                    style={{
+                      textAlign: 'left',
+                      padding: '8px 12px',
+                      borderRadius: '9px',
+                      border: selectedAddressId === 'manual' ? '1.5px solid #0066CC' : '1px dashed #CBD5E1',
+                      backgroundColor: selectedAddressId === 'manual' ? '#EFF6FF' : '#F8FAFC',
+                      color: '#0066CC',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    + Use a different delivery address
+                  </button>
+                </div>
+              )}
+
+              {(selectedAddressId === 'manual' || savedAddresses.length === 0) && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Receiver Full Name"
+                    value={manualAddress.fullName}
+                    onChange={(e) => setManualAddress(prev => ({ ...prev, fullName: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 11px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="Phone Number (e.g. 03001234567)"
+                    value={manualAddress.phone}
+                    onChange={(e) => setManualAddress(prev => ({ ...prev, phone: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 11px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="House / Street / Sector / Area"
+                    value={manualAddress.streetAddress}
+                    onChange={(e) => setManualAddress(prev => ({ ...prev, streetAddress: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 11px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="City (e.g. Lahore)"
+                    value={manualAddress.city}
+                    onChange={(e) => setManualAddress(prev => ({ ...prev, city: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 11px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Section 2: Payment Method Selector (COD + Online Card) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Payment Method</span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('cod')}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '4px',
+                    padding: '12px',
+                    borderRadius: '10px',
+                    border: paymentMethod === 'cod' ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                    backgroundColor: paymentMethod === 'cod' ? '#EFF6FF' : '#FFFFFF',
+                    cursor: 'pointer',
+                    textAlign: 'left'
+                  }}
+                >
+                  <Truck size={18} color={paymentMethod === 'cod' ? '#0066CC' : '#64748B'} />
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>Cash on Delivery</span>
+                  <span style={{ fontSize: '11px', color: '#64748B' }}>Pay on doorstep</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('stripe')}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '4px',
+                    padding: '12px',
+                    borderRadius: '10px',
+                    border: paymentMethod === 'stripe' ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                    backgroundColor: paymentMethod === 'stripe' ? '#EFF6FF' : '#FFFFFF',
+                    cursor: 'pointer',
+                    textAlign: 'left'
+                  }}
+                >
+                  <CreditCard size={18} color={paymentMethod === 'stripe' ? '#0066CC' : '#64748B'} />
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>Debit / Credit Card</span>
+                  <span style={{ fontSize: '11px', color: '#64748B' }}>Visa &amp; Mastercard</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Order Total + Submit */}
+            <div style={{ marginTop: 'auto', borderTop: '1px solid #E2E8F0', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px' }}>
+                <span style={{ color: '#475569', fontWeight: 600 }}>Order Total ({selectedUnits} items)</span>
+                <strong style={{ color: '#0F172A', fontSize: '16px' }}>{selectedSubtotal.toLocaleString()} PKR</strong>
+              </div>
+              <button
+                type="submit"
+                className="cart-drawer-checkout-btn"
+                disabled={isCheckingOut}
+              >
+                {isCheckingOut ? (
+                  <>
+                    <Loader2 size={18} className="cart-drawer-spinner" />
+                    <span>{paymentMethod === 'cod' ? 'Placing COD Order...' : 'Opening Card Payment...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={18} />
+                    <span>{paymentMethod === 'cod' ? 'Confirm COD Order' : 'Continue to Card Payment'}</span>
+                    <ArrowRight size={16} />
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         ) : cartItems.length === 0 ? (
           <div className="cart-drawer-empty">
             <div className="cart-drawer-empty-icon-wrap">
@@ -687,20 +1059,11 @@ export default function CartDrawer({
                 type="button"
                 className="cart-drawer-checkout-btn"
                 disabled={selectedItems.length === 0 || isCheckingOut}
-                onClick={handleProceedToCheckout}
+                onClick={handleOpenCheckoutSetup}
               >
-                {isCheckingOut ? (
-                  <>
-                    <Loader2 size={18} className="cart-drawer-spinner" />
-                    <span>Preparing Secure Checkout...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck size={18} />
-                    <span>Checkout Selected ({selectedItems.length})</span>
-                    <ArrowRight size={16} />
-                  </>
-                )}
+                <ShieldCheck size={18} />
+                <span>Proceed to Checkout ({selectedItems.length})</span>
+                <ArrowRight size={16} />
               </button>
 
               <div className="cart-drawer-footer-actions">

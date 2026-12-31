@@ -1,5 +1,5 @@
 import API_URL from '../config';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   StyleSheet, Text, View, Image, TextInput, TouchableOpacity,
   ScrollView, ActivityIndicator, Modal
@@ -90,6 +90,20 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Brevo Email OTP verification step
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   const citySuggestions = useMemo(() => {
     const q = address.trim().toLowerCase();
     if (!q) return [];
@@ -134,13 +148,54 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
     return null;
   };
 
-  const handleSubmit = async () => {
+  const handleRequestOtp = async () => {
     setError('');
     setSuccess('');
 
     const validationError = validateForm();
     if (validationError) {
       setError(validationError);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${API_URL}/api/auth/send-signup-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          acceptedTerms: true,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (data.retryAfterSeconds) setResendCooldown(Number(data.retryAfterSeconds));
+        throw new Error(data.message || 'Could not send verification code.');
+      }
+
+      setMaskedEmail(data.maskedEmail || email.trim().toLowerCase());
+      setResendCooldown(Number(data.cooldownSeconds || 45));
+      setOtpStep(true);
+      setOtpCode('');
+      setSuccess(data.message || 'Verification code sent to your email.');
+    } catch (err) {
+      setError(err.message || 'Failed to send verification code. Check your connection.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    setError('');
+    setSuccess('');
+
+    const cleanedOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanedOtp.length !== 6) {
+      setError('Please enter the 6-digit verification code sent to your email.');
       return;
     }
 
@@ -157,16 +212,17 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
           role: 'user',
           password,
           acceptedTerms: true,
+          otp: cleanedOtp,
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         throw new Error(data.message || 'Registration failed');
       }
 
-      setSuccess('Account created! Signing you in...');
+      setSuccess('Email verified & account created! Signing you in...');
       if (onSignupSuccess) {
         setTimeout(() => {
           onSignupSuccess(data);
@@ -196,6 +252,67 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
 
         {success ? <FeedbackBanner type="success" text={success} style={{ marginBottom: 14 }} /> : null}
 
+        {otpStep ? (
+          <View>
+            <Text style={[styles.label, { color: tokens.text, fontSize: 15, fontWeight: '700', marginBottom: 4 }]}>
+              Verify Your Email
+            </Text>
+            <Text style={{ color: tokens.textSecondary, fontSize: 13, marginBottom: 16 }}>
+              Enter the 6-digit code sent to {maskedEmail || email}
+            </Text>
+
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: tokens.textSecondary }]}>6-Digit OTP Code</Text>
+              <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
+                <Feather name="key" size={15} color={tokens.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: tokens.text, letterSpacing: 6, fontSize: 18, fontWeight: '700' }]}
+                  placeholder="000000"
+                  placeholderTextColor={tokens.textMuted}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={otpCode}
+                  onChangeText={(t) => setOtpCode(t.replace(/\D/g, '').slice(0, 6))}
+                  editable={!submitting}
+                />
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.submitBtn, { backgroundColor: tokens.primary, opacity: otpCode.length === 6 ? 1 : 0.65 }]}
+              onPress={handleSubmit}
+              disabled={submitting || otpCode.length !== 6}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <Text style={styles.submitBtnText}>Verify &amp; Create Account</Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setOtpStep(false);
+                  setError('');
+                  setSuccess('');
+                }}
+                disabled={submitting}
+              >
+                <Text style={{ color: tokens.textSecondary, fontWeight: '600', fontSize: 13 }}>Edit Details</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleRequestOtp}
+                disabled={submitting || resendCooldown > 0}
+              >
+                <Text style={{ color: resendCooldown > 0 ? tokens.textMuted : tokens.primary, fontWeight: '700', fontSize: 13 }}>
+                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+        <>
         <View style={styles.formGroup}>
           <Text style={[styles.label, { color: tokens.textSecondary }]}>Full Name</Text>
           <View style={[styles.inputWrapper, { backgroundColor: tokens.surfaceSubtle, borderColor: tokens.borderStrong }]}>
@@ -385,15 +502,17 @@ export default function Signup({ onNavigateToLogin, onSignupSuccess }) {
 
         <TouchableOpacity
           style={[styles.submitBtn, { backgroundColor: tokens.primary }]}
-          onPress={handleSubmit}
+          onPress={handleRequestOtp}
           disabled={submitting}
         >
           {submitting ? (
             <ActivityIndicator size="small" color={COLORS.white} />
           ) : (
-            <Text style={styles.submitBtnText}>Create Account</Text>
+            <Text style={styles.submitBtnText}>Send Verification Code</Text>
           )}
         </TouchableOpacity>
+        </>
+        )}
 
         <TouchableOpacity style={styles.footerLink} onPress={onNavigateToLogin} disabled={submitting}>
           <Text style={[styles.footerLinkText, { color: tokens.textMuted }]}>

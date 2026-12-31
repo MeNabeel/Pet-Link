@@ -32,12 +32,43 @@ export default function CartPage({
   const [checkoutError, setCheckoutError] = useState('');
   const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey }
 
-  // Checkout Form State (pre-filled with current user profile if available)
+  // Checkout Form State (pre-filled with current user profile or selected saved address)
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedSavedAddrId, setSelectedSavedAddrId] = useState('');
   const [customerName, setCustomerName] = useState(user?.name || '');
   const [customerPhone, setCustomerPhone] = useState(user?.phone || '');
   const [customerAddress, setCustomerAddress] = useState(user?.address || '');
   const [customerCity, setCustomerCity] = useState(user?.city || 'Lahore');
   const [paymentMethod, setPaymentMethod] = useState('cod'); // 'cod' | 'card'
+
+  // Fetch saved addresses when Checkout Confirmation modal opens
+  useEffect(() => {
+    if (!isCheckoutOpen) return;
+    const userId = user?._id || user?.id || localStorage.getItem('userId');
+    if (!userId) return;
+    let cancelled = false;
+    const headers = { 'x-requester-id': String(userId) };
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    fetch(`${API_URL}/api/addresses`, { headers })
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.addresses) ? data.addresses : []);
+        setSavedAddresses(list);
+        if (list.length > 0 && !selectedSavedAddrId) {
+          const def = list.find(a => a.isDefault) || list[0];
+          setSelectedSavedAddrId(def.id || def._id || '');
+          setCustomerName(def.fullName || user?.name || '');
+          setCustomerPhone(def.phone || user?.phone || '');
+          setCustomerAddress(def.streetAddress || '');
+          setCustomerCity(def.city || 'Lahore');
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isCheckoutOpen, user]);
 
   // Reactive subscription to cart updates
   useEffect(() => {
@@ -198,10 +229,11 @@ export default function CartPage({
       }
 
       // Cash on Delivery confirmed
-      setOrderReference(data.orderReference || data.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
+      setOrderReference(data.orderCode || data.orderReference || data.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
       clearCart(selectedItemIds);
       setIsSubmitting(false);
       setIsOrderPlaced(true);
+      window.dispatchEvent(new CustomEvent('petlink_orders_updated'));
     } catch (err) {
       console.error('CartPage checkout error:', err);
       setCheckoutError(err.message || 'Network error during checkout.');
@@ -209,7 +241,7 @@ export default function CartPage({
     }
   };
 
-  const handleCardPaymentSuccess = ({ orderId }) => {
+  const handleCardPaymentSuccess = ({ orderId, orderCode }) => {
     const keysToClear = embeddedSession?.itemKeys || selectedItemIds;
     if (keysToClear.length > 0) {
       clearCart(keysToClear);
@@ -217,7 +249,7 @@ export default function CartPage({
     try {
       sessionStorage.removeItem('petlink_pending_checkout_items');
     } catch {}
-    setOrderReference(orderId || embeddedSession?.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
+    setOrderReference(orderCode || orderId || embeddedSession?.orderId || `PL-ORD-${Math.floor(100000 + Math.random() * 900000)}`);
     setEmbeddedSession(null);
     setIsSubmitting(false);
     setCheckoutError('');
@@ -544,6 +576,41 @@ export default function CartPage({
                       </div>
                     ))}
                   </div>
+
+                  {/* Quick Saved Address Picker */}
+                  {savedAddresses.length > 0 && (
+                    <div className="cart-checkout-form-group">
+                      <label className="cart-checkout-form-label">Select Saved Address</label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {savedAddresses.map(addr => {
+                          const aid = addr.id || addr._id;
+                          const isChosen = selectedSavedAddrId === aid;
+                          return (
+                            <div
+                              key={aid}
+                              onClick={() => {
+                                setSelectedSavedAddrId(aid);
+                                setCustomerName(addr.fullName || user?.name || '');
+                                setCustomerPhone(addr.phone || '');
+                                setCustomerAddress(addr.streetAddress || '');
+                                setCustomerCity(addr.city || '');
+                              }}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                border: isChosen ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                                backgroundColor: isChosen ? '#EFF6FF' : '#F8FAFC',
+                                cursor: 'pointer',
+                                fontSize: '12px'
+                              }}
+                            >
+                              <strong>{addr.fullName}</strong> ({addr.addressType || 'Home'}) — {addr.streetAddress}, {addr.city}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Customer Contact & Address Form */}
                   <div className="cart-checkout-form-group">

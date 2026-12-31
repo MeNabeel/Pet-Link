@@ -2035,7 +2035,7 @@ exports.createShelterSafepayPayment = async (req, res) => {
       };
 
       if (useEmbedded) {
-        sessionPayload.ui_mode = 'embedded';
+        sessionPayload.ui_mode = 'embedded_page';
         sessionPayload.return_url = successRedirect;
       } else {
         sessionPayload.success_url = successRedirect;

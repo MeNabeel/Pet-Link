@@ -144,6 +144,40 @@ export default function ServicesChooser({ onNavigate }) {
             </Box>
           </Card>
         </TouchableOpacity>
+
+        {/* Service 3: PetLink AI Assistant (RAG) */}
+        <TouchableOpacity activeOpacity={0.92} onPress={() => onNavigate('aiAssistant')}>
+          <Card p="lg">
+            <HStack justify="space-between" align="center" space="sm">
+              <HStack space="sm" align="center" style={{ flex: 1 }}>
+                <Box
+                  rounded="md"
+                  style={{
+                    width: 42,
+                    height: 42,
+                    backgroundColor: tokens.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Feather name="cpu" size={20} color={tokens.primary} />
+                </Box>
+                <View style={{ flex: 1 }}>
+                  <HStack space="xs" align="center">
+                    <UIText size="md" bold>PetLink AI Assistant</UIText>
+                    <Badge label="Gemini RAG" action="info" />
+                  </HStack>
+                  <UIText size="xs" tone="muted" style={{ marginTop: 2 }}>
+                    Ask about shelters, store items, vaccines &amp; pet care
+                  </UIText>
+                </View>
+              </HStack>
+              <View style={[styles.arrowCircle, { backgroundColor: tokens.primary }]}>
+                <Feather name="arrow-right" size={16} color="#FFFFFF" />
+              </View>
+            </HStack>
+          </Card>
+        </TouchableOpacity>
       </VStack>
     </ScrollView>
   );

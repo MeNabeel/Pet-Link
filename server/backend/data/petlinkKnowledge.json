@@ -1,0 +1,50 @@
+[
+  {
+    "id": "platform-overview",
+    "title": "About PetLink Platform",
+    "tags": ["petlink", "about", "what", "features", "modules", "app", "website", "pakistan", "help", "guide", "how"],
+    "content": "PetLink is an all-in-one pet care platform in Pakistan available on Web and Mobile (Android/iOS). Core modules include: (1) My Pets & Health Vault to store pet profiles, vaccination schedules, and medical records; (2) Pet Marketplace for pet adoption and verified sales with built-in Pet Messages chat; (3) Shelter Boarding with verified shelter hosts, daily meal/care logs, kennel photos, and a 5-step Road Pickup Tracker; (4) Find Nearby Clinics to discover veterinary clinics across Pakistan by GPS, city, or exact area/society with Google Maps directions and reviews; (5) Pet Store for wholesome food, grooming, toys, and accessories with Cash on Delivery (COD) and online card checkout; and (6) Notifications & Profile Order Tracking."
+  },
+  {
+    "id": "shelter-boarding",
+    "title": "Shelter Boarding & One-Pet Protection",
+    "tags": ["shelter", "boarding", "stay", "book", "booking", "in_shelter", "cancel", "pickup", "road", "tracker", "review", "rating", "meals", "care"],
+    "content": "How PetLink Shelter Boarding works: Pet parents browse verified shelters by city, animal species, pickup availability, and daily rate in PKR. When booking a stay, total cost is automatically calculated from nights x the shelter's daily PKR rate (plus pickup fee if Home Pickup is selected). PetLink enforces one-pet-at-a-time protection: once a pet is booked, its status locks to IN_SHELTER until check-out so the same pet cannot be double-booked. Users can track live care under 'My Sheltered Pets' — including daily meal logs, caretaker-uploaded photos, and the 5-step Road Pickup Tracker (Scheduled -> Dispatched -> On the Road -> Picked Up -> Arrived). Bookings can be cancelled before check-in, and verified reviews can be submitted after a completed stay to power real dynamic shelter ratings."
+  },
+  {
+    "id": "store-checkout-tracking",
+    "title": "Pet Store, Checkout & Order Tracking",
+    "tags": ["store", "shop", "product", "cart", "checkout", "cod", "cash on delivery", "card", "stripe", "safepay", "order", "track", "tracking", "address", "delivery"],
+    "content": "How PetLink Store & Order Tracking works: Users can add pet food, toys, grooming supplies, and accessories to their cart, adjust quantities inline, save items to Wishlist, and select a saved delivery address (or enter a custom one) at checkout. PetLink supports both Cash on Delivery (COD) and secure online Debit/Credit Card payment in PKR. Every confirmed order generates a unique Order ID (such as PL-COD-XXXXXX or PL-XXXXXXXX). Users can view confirmed COD and paid orders in My Profile -> My Orders, click any order card to inspect live progress stages (Placed -> Confirmed -> Shipped -> Delivered), or enter their Order ID in the 'Track Order' search bar."
+  },
+  {
+    "id": "marketplace-chat",
+    "title": "Pet Marketplace & Pet Messages",
+    "tags": ["marketplace", "adopt", "adoption", "buy", "sell", "sale", "chat", "message", "messages", "owner", "listing", "favorite", "saved"],
+    "content": "How PetLink Marketplace & Chat works: Registered pets can be listed for Free Adoption (FOR_ADOPTION) or For Sale (FOR_SALE) with optional price and negotiability. Buyers and adopters can filter by species, city, and listing type, favorite/save listings, and start direct conversations with pet owners via Pet Messages. Unread incoming messages trigger notifications and display a red unread badge on Pet Messages."
+  },
+  {
+    "id": "find-vets-clinics",
+    "title": "Find Nearby Veterinary Clinics",
+    "tags": ["vet", "vets", "clinic", "clinics", "doctor", "emergency", "gps", "location", "bahria", "lahore", "karachi", "islamabad", "directions", "map"],
+    "content": "How Find Nearby Clinics works: Users can locate veterinary clinics anywhere in Pakistan using live GPS, selecting a major city, or entering an exact neighborhood/society (such as Bahria Town, DHA, Johar Town, Gulberg, Clifton, or F-7). Users can toggle between Cards View and an interactive Red-Pin Map View, filter by search radius and 24/7 Emergency Care, and open Google Maps directly for turn-by-turn directions and reviews."
+  },
+  {
+    "id": "health-vault-vaccinations",
+    "title": "My Pets, Vaccinations & Health Vault",
+    "tags": ["pet", "pets", "vaccine", "vaccination", "booster", "rabies", "dhpp", "fvrcp", "health", "medical", "records", "vault", "age", "breed"],
+    "content": "How My Pets & Health Vault works: Pet parents can register each companion's species, breed, age, gender, photo, and vaccination status. Inside Pet Details, users can log vaccinations with next-due booster dates and medical visits (medicine, doctor, next visit, and attachments). Upcoming vaccination dates automatically surface on the Dashboard reminder card."
+  },
+  {
+    "id": "account-security",
+    "title": "Account Security, OTP & Profile Deletion",
+    "tags": ["account", "signup", "login", "otp", "email", "password", "forgot", "reset", "delete", "profile", "privacy", "security"],
+    "content": "PetLink Account Security: New signups require a strong password (8+ characters with uppercase, lowercase, number, and special character) and 6-digit email OTP verification via Brevo. Password recovery uses SHA-256 hashed 6-digit email OTPs with a 10-minute expiry. Users can update their profile, manage saved addresses, configure notification & privacy preferences, or permanently delete their profile from My Profile -> Delete Profile."
+  },
+  {
+    "id": "pet-care-safety",
+    "title": "General Pet Care & Emergency Triage Guidance",
+    "tags": ["sick", "vomit", "vomiting", "diarrhea", "fever", "bleeding", "seizure", "poison", "chocolate", "grapes", "onion", "garlic", "breathing", "lethargic", "diet", "food", "feeding", "grooming", "heat", "summer", "pakistan", "care", "puppy", "kitten"],
+    "content": "General Pet Care & Safety Principles: Always keep fresh clean water available, especially during hot Pakistani summers (avoid mid-day walks on hot asphalt; watch for heatstroke signs like heavy panting, drooling, or collapse). Common toxic foods for dogs and cats include chocolate, grapes/raisins, onions, garlic, xylitol, and cooked splintering bones. Core preventive care includes timely core vaccinations (DHPP & Rabies for dogs; FVRCP & Rabies for cats), regular deworming, and tick/flea prevention. Urgent veterinary red flags requiring immediate clinic care: trouble breathing, uncontrolled bleeding, seizures, suspected poisoning, collapse, repeated vomiting/diarrhea, pale gums, or inability to urinate."
+  }
+]

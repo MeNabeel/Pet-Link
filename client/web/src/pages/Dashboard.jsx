@@ -41,6 +41,7 @@ import ClinicsServices from './ClinicsServices';
 import ClinicDetails from './ClinicDetails';
 import PetChat from './PetChat';
 import NotificationsPage from './NotificationsPage';
+import AiAssistant from './AiAssistant';
 
 class ShelterErrorBoundary extends React.Component {
   constructor(props) {
@@ -757,6 +758,7 @@ export default function Dashboard({ onLogout }) {
       case 'shelter-details':
       case 'shelters': return 'Shelter Boarding';
       case 'notifications': return 'Notifications';
+      case 'ai': return 'AI Assistant';
       case 'chat':
       case 'messages': return 'Messages & Communication';
       case 'support': return 'Support Desk';
@@ -1252,7 +1254,7 @@ export default function Dashboard({ onLogout }) {
 
           <span
             className={`dash-side-link ${activeTab === 'ai' ? 'active' : ''}`}
-            onClick={() => { handleActionClick('AI Chatbot Advisor'); setIsMobileOpen(false); }}
+            onClick={() => { setActiveTab('ai'); setIsMobileOpen(false); }}
             tabIndex={0}
             title="AI Assistant"
           >
@@ -1485,7 +1487,7 @@ export default function Dashboard({ onLogout }) {
                       } else if (dest === 'marketplace') {
                         setActiveTab('marketplace');
                       } else if (dest === 'ai') {
-                        handleActionClick('AI Chatbot Advisor');
+                        setActiveTab('ai');
                       }
                     }}
                   />
@@ -1989,6 +1991,29 @@ export default function Dashboard({ onLogout }) {
               onNavigateToAddPet={() => {
                 setActiveTab('pets');
                 setPetSubView('form');
+              }}
+            />
+          )}
+
+          {activeTab === 'ai' && (
+            <AiAssistant
+              user={user}
+              onNavigateTarget={(target) => {
+                if (target === 'shelter-stays') {
+                  setShelterInitialTab('my-stays');
+                  setActiveTab('shelter');
+                } else if (target === 'shelter') {
+                  setShelterInitialTab('explore');
+                  setActiveTab('shelter');
+                } else if (target === 'shop') {
+                  window.location.hash = '#/shop';
+                  setActiveTab('shop');
+                } else if (target === 'pets') {
+                  setPetSubView('list');
+                  setActiveTab('pets');
+                } else if (target === 'clinics' || target === 'marketplace' || target === 'profile' || target === 'chat') {
+                  setActiveTab(target);
+                }
               }}
             />
           )}

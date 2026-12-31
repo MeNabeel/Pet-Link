@@ -37,6 +37,7 @@ import FindClinics from './src/screens/FindClinics';
 import ClinicDetails from './src/screens/ClinicDetails';
 import Notifications from './src/screens/Notifications';
 import PetChat from './src/screens/PetChat';
+import AiAssistant from './src/screens/AiAssistant';
 import { UIThemeProvider, useUITheme } from './src/components/ui';
 import { saveAuthSession, loadAuthSession, clearAuthSession } from './src/utils/storage';
 import { COLORS } from './src/constants/theme';
@@ -292,6 +293,7 @@ function AppContent() {
     'clinicDetails',
     'notifications',
     'petChat',
+    'aiAssistant',
   ].includes(screen);
 
   const handleTabPress = (tabName) => {
@@ -321,7 +323,8 @@ function AppContent() {
       screen === 'shelterDetails' ||
       screen === 'services' ||
       screen === 'findClinics' ||
-      screen === 'clinicDetails'
+      screen === 'clinicDetails' ||
+      screen === 'aiAssistant'
     ) {
       return 'services';
     }
@@ -431,6 +434,38 @@ function AppContent() {
               onBack={() => {
                 setChatTargetPet(null);
                 setScreen(chatReturnScreen || 'dashboard');
+              }}
+            />
+          )}
+
+          {screen === 'aiAssistant' && (
+            <AiAssistant
+              user={user}
+              onBack={() => setScreen('services')}
+              onNavigateTarget={(target) => {
+                if (target === 'clinics') {
+                  setScreen('findClinics');
+                } else if (target === 'shelter-stays') {
+                  setShelterInitialTab('my_pets');
+                  setScreen('findShelters');
+                } else if (target === 'shelter') {
+                  setShelterInitialTab('explore');
+                  setScreen('findShelters');
+                } else if (target === 'shop') {
+                  setStoreInitialMode('products');
+                  setScreen('store');
+                } else if (target === 'marketplace') {
+                  setStoreInitialMode('marketplace');
+                  setScreen('store');
+                } else if (target === 'pets') {
+                  setPetSubView('list');
+                  setScreen('mypets');
+                } else if (target === 'profile') {
+                  setProfileInitialSubView('orders');
+                  setScreen('profile');
+                } else if (target === 'chat') {
+                  setScreen('petChat');
+                }
               }}
             />
           )}

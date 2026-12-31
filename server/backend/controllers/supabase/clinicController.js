@@ -990,7 +990,10 @@ exports.getNearbyClinics = async (req, res) => {
       // Determine search center: exact location / city takes priority over GPS coordinates
       let centerLat = null;
       let centerLng = null;
-      let fallbackCityLabel = effectiveLocationQuery || '';
+      // NEVER stamp the user's typed neighborhood (e.g. "Bahria") onto clinics whose real address lacks a city tag.
+      // Only use the real city name (e.g. "Lahore") as a safe fallback city label!
+      const toTitleCase = (s) => String(s || '').replace(/\b\w/g, (ch) => ch.toUpperCase());
+      let fallbackCityLabel = cityText ? toTitleCase(cityText) : '';
       const userLatNum = lat ? parseFloat(lat) : null;
       const userLngNum = lng ? parseFloat(lng) : null;
 
@@ -1006,11 +1009,17 @@ exports.getNearbyClinics = async (req, res) => {
           if (!targetCityKey && resolved.city) {
             targetCityKey = resolved.city;
           }
+          if (!fallbackCityLabel && resolved.city) {
+            fallbackCityLabel = toTitleCase(resolved.city);
+          }
         }
       } else if (userLatNum !== null && userLngNum !== null && isPointInPakistan(userLatNum, userLngNum)) {
         centerLat = userLatNum;
         centerLng = userLngNum;
         targetCityKey = detectNearestMajorCity(centerLat, centerLng);
+        if (!fallbackCityLabel && targetCityKey) {
+          fallbackCityLabel = toTitleCase(targetCityKey);
+        }
       } else {
         // Default to Lahore if neither valid PK GPS nor city/location is supplied
         centerLat = CITY_COORDINATES.lahore.lat;

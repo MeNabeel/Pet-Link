@@ -648,26 +648,26 @@
   font-size: 12px;
 }
 
-/* Segmented Toggle in ShelterServices Top Banner */
+/* Segmented Toggle in ShelterServices Top Banner (PetLink Clean Blue Theme) */
 .shelter-mode-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: #EFF6FF;
+  border: 1px solid #DBEAFE;
 }
 
 .shelter-mode-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 13px;
-  border-radius: 8px;
+  padding: 7px 14px;
+  border-radius: 9px;
   border: none;
   background: transparent;
-  color: #CBD5E1;
+  color: #475569;
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
@@ -675,13 +675,14 @@
 }
 
 .shelter-mode-tab:hover {
-  color: #FFFFFF;
+  color: #0066CC;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .shelter-mode-tab.active {
-  background: #FFFFFF;
-  color: #0F172A;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  background: #0066CC;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.25);
 }
 
 .shelter-mode-badge {

@@ -89,10 +89,24 @@ const getClinicInitials = (name) => {
 };
 
 const buildDirectionsUrl = (clinic) => {
+  const name = String(clinic?.name || '').trim();
+  const addr = String(clinic?.formattedAddress || '').trim();
+  const hasRealAddress =
+    addr &&
+    !/^(address not available|address available on map|local area, pakistan)$/i.test(addr);
+
+  // Prefer clinic name + real address so Google Maps routes to the verified clinic entrance
+  // instead of an approximate OSM/TomTom road coordinate
+  if (name && hasRealAddress) {
+    const query = /pakistan/i.test(addr) ? `${name}, ${addr}` : `${name}, ${addr}, Pakistan`;
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`;
+  }
+
   if (clinic?.latitude !== null && clinic?.latitude !== undefined && clinic?.longitude !== null && clinic?.longitude !== undefined) {
     return `https://www.google.com/maps/dir/?api=1&destination=${clinic.latitude},${clinic.longitude}`;
   }
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${clinic?.name || ''} ${clinic?.formattedAddress || ''}`.trim())}`;
+
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${name} ${addr} Pakistan`.trim())}`;
 };
 
 const buildGoogleReviewsUrl = (clinic) => {

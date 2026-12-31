@@ -899,26 +899,6 @@ export default function Dashboard({ onLogout }) {
         </div>
 
         <div className="dash-header-right">
-          {/* PET MESSAGES QUICK BUTTON WITH RED UNREAD DOT */}
-          <button
-            type="button"
-            className={`dash-cart-header-btn ${activeTab === 'chat' ? 'active' : ''}`}
-            onClick={() => setActiveTab('chat')}
-            aria-label={unreadChatCount > 0 ? `Pet Messages, ${unreadChatCount} unread` : 'Pet Messages'}
-            title={unreadChatCount > 0 ? `${unreadChatCount} unread message${unreadChatCount === 1 ? '' : 's'}` : 'Pet Messages'}
-          >
-            <MessageSquareCode size={18} />
-            {unreadChatCount > 0 && (
-              <span
-                className="dash-cart-badge"
-                style={{ backgroundColor: '#EF4444' }}
-                aria-label={`${unreadChatCount} unread messages`}
-              >
-                {unreadChatCount > 99 ? '99+' : unreadChatCount}
-              </span>
-            )}
-          </button>
-
           {/* SHOPPING CART BUTTON WITH RED NOTIFICATION BADGE */}
           <button
             type="button"
@@ -1133,17 +1113,6 @@ export default function Dashboard({ onLogout }) {
           </span>
 
           <span
-            className={`dash-side-link ${['profile', 'settings', 'addresses', 'notification-preferences', 'privacy-security'].includes(activeTab) ? 'active' : ''}`}
-            onClick={() => { setActiveTab('profile'); setIsMobileOpen(false); }}
-            tabIndex={0}
-            title="My Profile"
-          >
-            <User size={18} />
-            <span className="dash-side-link-text">My Profile</span>
-            <span className="dash-side-tooltip" role="tooltip">My Profile</span>
-          </span>
-
-          <span
             className={`dash-side-link ${activeTab === 'pets' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('pets');
@@ -1264,26 +1233,21 @@ export default function Dashboard({ onLogout }) {
             className={`dash-side-link ${activeTab === 'notifications' ? 'active' : ''}`}
             onClick={() => { setActiveTab('notifications'); setIsMobileOpen(false); }}
             tabIndex={0}
-            title="Notifications"
+            title={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
           >
-            <Bell size={18} />
+            <span className="dash-side-icon-wrap">
+              <Bell size={18} />
+              {unreadCount > 0 && <span className="dash-side-unread-dot" aria-hidden="true" />}
+            </span>
             <span className="dash-side-link-text">Notifications</span>
             {unreadCount > 0 && (
-              <span
-                style={{
-                  marginLeft: 'auto',
-                  backgroundColor: '#EF4444',
-                  color: '#FFFFFF',
-                  fontSize: '10.5px',
-                  fontWeight: 800,
-                  padding: '1px 6px',
-                  borderRadius: '999px'
-                }}
-              >
+              <span className="dash-side-unread-pill" aria-label={`${unreadCount} unread notifications`}>
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
-            <span className="dash-side-tooltip" role="tooltip">Notifications</span>
+            <span className="dash-side-tooltip" role="tooltip">
+              {unreadCount > 0 ? `Notifications (${unreadCount} new)` : 'Notifications'}
+            </span>
           </span>
 
           <span
@@ -1296,6 +1260,34 @@ export default function Dashboard({ onLogout }) {
             <span className="dash-side-link-text">AI Assistant</span>
             <span className="dash-side-tooltip" role="tooltip">AI Assistant</span>
           </span>
+
+          {/* Pinned Sidebar Footer: Profile & Logout */}
+          <div className="dash-sidebar-footer">
+            <span
+              className={`dash-side-link ${['profile', 'settings', 'addresses', 'notification-preferences', 'privacy-security'].includes(activeTab) ? 'active' : ''}`}
+              onClick={() => { setActiveTab('profile'); setIsMobileOpen(false); }}
+              tabIndex={0}
+              title="My Profile"
+            >
+              <User size={18} />
+              <span className="dash-side-link-text">My Profile</span>
+              <span className="dash-side-tooltip" role="tooltip">My Profile</span>
+            </span>
+
+            <span
+              className="dash-side-link logout"
+              onClick={() => {
+                setIsMobileOpen(false);
+                setIsSignoutOpen(true);
+              }}
+              tabIndex={0}
+              title="Log Out"
+            >
+              <LogOut size={18} />
+              <span className="dash-side-link-text">Log Out</span>
+              <span className="dash-side-tooltip" role="tooltip">Log Out</span>
+            </span>
+          </div>
         </aside>
 
         {/* Content Area */}

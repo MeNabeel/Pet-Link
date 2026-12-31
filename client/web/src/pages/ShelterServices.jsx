@@ -89,12 +89,38 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
 
   return (
     <div className="marketplace-container">
-      {/* Unified Top Banner with Mode Tabs & Embedded Search/Filters */}
-      <div className="market-hero-banner" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '14px 18px', color: '#FFFFFF', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Unified Top Card with Mode Tabs & Embedded Search/Filters */}
+      <div
+        className="market-hero-banner"
+        style={{
+          background: 'linear-gradient(135deg, #FFFFFF 0%, #F0F7FF 100%)',
+          border: '1px solid #DBEAFE',
+          boxShadow: '0 4px 16px rgba(0, 102, 204, 0.06)',
+          borderRadius: '16px',
+          padding: '16px 20px',
+          color: '#0F172A',
+          flexShrink: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px'
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-          <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.7vw, 21px)', fontWeight: '800', margin: 0, color: '#FFFFFF' }}>
-            {activeMode === 'my-stays' ? 'My Sheltered Pets & Live Care Tracker' : 'Find Temporary Care For Your Pets'}
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ width: '40px', height: '40px', borderRadius: '12px', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              {activeMode === 'my-stays' ? <PawPrint size={19} /> : <Building2 size={19} />}
+            </div>
+            <div>
+              <h2 className="market-hero-title" style={{ fontSize: 'clamp(17px, 1.65vw, 20px)', fontWeight: '800', margin: 0, color: '#0F172A', lineHeight: 1.2 }}>
+                {activeMode === 'my-stays' ? 'My Sheltered Pets & Live Care Tracker' : 'Find Temporary Care For Your Pets'}
+              </h2>
+              <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B', fontWeight: 500 }}>
+                {activeMode === 'my-stays'
+                  ? 'Monitor daily meals, care updates, and home pickup status in real time'
+                  : 'Verified pet boarding shelters across Pakistan with live availability'}
+              </p>
+            </div>
+          </div>
 
           <div className="shelter-mode-tabs" role="tablist" aria-label="Shelter views">
             <button
@@ -125,7 +151,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
 
         {/* Embedded Horizontal Filter Toolbar (only in Explore Shelters mode) */}
         {activeMode === 'explore' && (
-        <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
+        <div className="shelter-filter-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', width: '100%', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
           {/* Search */}
           <div className="market-search-box" style={{ flex: '1 1 220px', minWidth: '180px', position: 'relative' }}>
             <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
@@ -134,7 +160,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
               value={searchTerm} 
               onChange={(e) => setSearchTerm(e.target.value)} 
               placeholder="Search by shelter name or location..." 
-              style={{ width: '100%', padding: '9px 14px 9px 36px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '13px', outline: 'none', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+              style={{ width: '100%', padding: '9px 14px 9px 36px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13px', outline: 'none', backgroundColor: '#FFFFFF', color: '#0F172A' }}
             />
           </div>
 
@@ -142,7 +168,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           <select 
             value={cityFilter} 
             onChange={(e) => setCityFilter(e.target.value)}
-            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
+            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
           >
             <option value="">All Cities</option>
             <option value="Lahore">Lahore</option>
@@ -157,7 +183,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           <select 
             value={speciesFilter} 
             onChange={(e) => setSpeciesFilter(e.target.value)}
-            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
+            style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: '600', backgroundColor: '#FFFFFF', color: '#0F172A', outline: 'none', cursor: 'pointer' }}
           >
             <option value="">All Animals</option>
             <option value="Dog">Dogs</option>
@@ -167,7 +193,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           </select>
 
           {/* Pickup checkbox */}
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', cursor: 'pointer', fontSize: '12.5px', fontWeight: '600', color: '#0F172A', userSelect: 'none', padding: '8px 12px', backgroundColor: '#FFFFFF', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '10px' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', cursor: 'pointer', fontSize: '12.5px', fontWeight: '600', color: '#0F172A', userSelect: 'none', padding: '8px 12px', backgroundColor: pickupFilter ? '#EFF6FF' : '#FFFFFF', border: pickupFilter ? '1px solid #93C5FD' : '1px solid #CBD5E1', borderRadius: '10px' }}>
             <input 
               type="checkbox" 
               checked={pickupFilter} 
@@ -178,7 +204,7 @@ export default function ShelterServices({ user, onViewDetails, onOpenChat, initi
           </label>
 
           {/* Price filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#334155', backgroundColor: '#FFFFFF', padding: '8px 12px', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#334155', backgroundColor: '#FFFFFF', padding: '8px 12px', border: '1px solid #CBD5E1', borderRadius: '10px' }}>
             <span style={{ fontWeight: '600' }}>Max Price:</span>
             <input 
               type="range" 

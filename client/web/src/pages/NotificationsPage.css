@@ -12,15 +12,17 @@
   overflow: hidden;
 }
 
-/* Header Card */
+/* Header Card (PetLink Clean Blue & White Elevated Surface) */
 .notif-page-header-card {
-  background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
-  border-radius: 14px;
-  padding: 14px 18px;
-  color: #FFFFFF;
+  background: linear-gradient(135deg, #FFFFFF 0%, #F0F7FF 100%);
+  border: 1px solid #DBEAFE;
+  box-shadow: 0 4px 16px rgba(0, 102, 204, 0.06);
+  border-radius: 16px;
+  padding: 16px 20px;
+  color: #0F172A;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   flex-shrink: 0;
 }
 
@@ -35,16 +37,16 @@
 .notif-title-group {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
 }
 
 .notif-title-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: rgba(59, 130, 246, 0.22);
-  border: 1px solid rgba(147, 197, 253, 0.35);
-  color: #93C5FD;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #0066CC;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -53,16 +55,16 @@
 
 .notif-page-title {
   margin: 0;
-  font-size: clamp(17px, 1.6vw, 20px);
+  font-size: clamp(17px, 1.65vw, 20px);
   font-weight: 800;
-  color: #FFFFFF;
+  color: #0F172A;
   line-height: 1.2;
 }
 
 .notif-page-stats {
   margin: 2px 0 0 0;
   font-size: 12px;
-  color: #CBD5E1;
+  color: #64748B;
   font-weight: 500;
 }
 
@@ -78,10 +80,10 @@
   align-items: center;
   gap: 6px;
   padding: 8px 13px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.1);
-  color: #FFFFFF;
+  border-radius: 10px;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -89,17 +91,21 @@
 }
 
 .notif-action-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.35);
+  background: #F8FAFC;
+  border-color: #94A3B8;
+  color: #0F172A;
 }
 
 .notif-action-btn.primary {
   background: #0066CC;
-  border-color: #3B82F6;
+  border-color: #0066CC;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.22);
 }
 
 .notif-action-btn.primary:hover:not(:disabled) {
   background: #0052A3;
+  border-color: #0052A3;
 }
 
 .notif-action-btn:disabled {
@@ -114,16 +120,18 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid #E2E8F0;
 }
 
 .notif-filter-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 4px;
+  border-radius: 11px;
+  background: #EFF6FF;
+  border: 1px solid #DBEAFE;
 }
 
 .notif-filter-tab {
@@ -131,10 +139,10 @@
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: none;
   background: transparent;
-  color: #CBD5E1;
+  color: #475569;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -142,13 +150,14 @@
 }
 
 .notif-filter-tab:hover {
-  color: #FFFFFF;
+  color: #0066CC;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .notif-filter-tab.active {
-  background: #FFFFFF;
-  color: #0F172A;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  background: #0066CC;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.22);
 }
 
 .notif-tab-count {
@@ -156,12 +165,17 @@
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 800;
-  background: rgba(15, 23, 42, 0.1);
+  background: rgba(15, 23, 42, 0.08);
   color: inherit;
 }
 
+.notif-filter-tab.active .notif-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
 .notif-filter-tab.active .notif-tab-count.unread {
-  background: #EFF6FF;
+  background: #FFFFFF;
   color: #0066CC;
 }
 
@@ -189,8 +203,8 @@
 .notif-search-input {
   width: 100%;
   padding: 8px 12px 8px 34px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  border: 1px solid #CBD5E1;
   background: #FFFFFF;
   color: #0F172A;
   font-size: 12.5px;

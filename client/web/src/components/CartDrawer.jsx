@@ -26,6 +26,7 @@ export default function CartDrawer({
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [showEmbeddedCheckout, setShowEmbeddedCheckout] = useState(false);
+  const [embeddedSession, setEmbeddedSession] = useState(null); // { clientSecret, publishableKey }
   const [isSdkLoading, setIsSdkLoading] = useState(false);
 
   // Sync with live cart changes
@@ -69,6 +70,7 @@ export default function CartDrawer({
   const handleClose = () => {
     setErrorMessage(null);
     setShowEmbeddedCheckout(false);
+    setEmbeddedSession(null);
     setIsCheckingOut(false);
     if (onClose) {
       onClose();
@@ -128,7 +130,7 @@ export default function CartDrawer({
     }, 0);
   }, [selectedItems]);
 
-  // Handle proceeding to Safepay Hosted Checkout (Pakistan - PKR Visa/Mastercard/Raast)
+  // Handle proceeding to Embedded Card Checkout (Stripe in-drawer, or hosted fallback if Safepay/no PK)
   const handleProceedToCheckout = async () => {
     if (selectedItems.length === 0) return;
     setErrorMessage(null);
@@ -162,7 +164,8 @@ export default function CartDrawer({
         headers: authHeaders,
         body: JSON.stringify({
           items: payloadItems,
-          paymentMethod: 'safepay',
+          paymentMethod: 'stripe',
+          uiMode: 'embedded',
           customerEmail: user?.email || '',
           customerName: user?.name || '',
           successUrl: returnBaseUrl,
@@ -171,18 +174,88 @@ export default function CartDrawer({
       });
 
       const json = await response.json().catch(() => ({}));
-      if (!response.ok || !json.url) {
-        throw new Error(json.message || 'Failed to initialize Safepay payment session.');
+      if (!response.ok || json.success === false) {
+        throw new Error(json.message || 'Failed to initialize card payment session.');
       }
 
-      // Redirect to Safepay Hosted Checkout page
-      window.location.href = json.url;
+      const pubKey = json.publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '';
+      if (json.clientSecret && pubKey && typeof window.Stripe === 'function') {
+        setEmbeddedSession({ clientSecret: json.clientSecret, publishableKey: pubKey });
+        setShowEmbeddedCheckout(true);
+        setIsCheckingOut(false);
+        return;
+      }
+
+      if (json.url) {
+        // Fallback when publishable key isn't configured yet or Safepay hosted mode is active
+        window.location.href = json.url;
+        return;
+      }
+
+      throw new Error('Payment checkout could not be initialized. Please try again.');
     } catch (err) {
-      console.error('Safepay checkout error:', err);
+      console.error('Checkout error:', err);
       setIsCheckingOut(false);
-      setErrorMessage(err.message || 'Connection error while communicating with Safepay checkout server.');
+      setErrorMessage(err.message || 'Connection error while communicating with checkout server.');
     }
   };
+
+  // Mount Stripe Embedded Checkout directly inside PetLink Web drawer (stays on our site)
+  useEffect(() => {
+    if (!showEmbeddedCheckout || !embeddedSession?.clientSecret || !embeddedSession?.publishableKey) {
+      return undefined;
+    }
+
+    let isCancelled = false;
+    let checkoutInstance = null;
+
+    const mountEmbedded = async () => {
+      setIsSdkLoading(true);
+      setErrorMessage(null);
+      try {
+        if (typeof window.Stripe !== 'function') {
+          throw new Error('Stripe.js failed to load. Please refresh the page and try again.');
+        }
+        const stripe = window.Stripe(embeddedSession.publishableKey);
+        checkoutInstance = await stripe.initEmbeddedCheckout({
+          fetchClientSecret: async () => embeddedSession.clientSecret
+        });
+
+        if (isCancelled) {
+          if (checkoutInstance && typeof checkoutInstance.destroy === 'function') {
+            checkoutInstance.destroy();
+          }
+          return;
+        }
+
+        const mountEl = document.getElementById('checkout-form');
+        if (mountEl) {
+          mountEl.innerHTML = '';
+          checkoutInstance.mount('#checkout-form');
+        }
+        setIsSdkLoading(false);
+      } catch (err) {
+        if (!isCancelled) {
+          console.error('Embedded checkout mount error:', err);
+          setIsSdkLoading(false);
+          setShowEmbeddedCheckout(false);
+          setEmbeddedSession(null);
+          setErrorMessage(err.message || 'Unable to display embedded card form.');
+        }
+      }
+    };
+
+    mountEmbedded();
+
+    return () => {
+      isCancelled = true;
+      if (checkoutInstance && typeof checkoutInstance.destroy === 'function') {
+        try {
+          checkoutInstance.destroy();
+        } catch {}
+      }
+    };
+  }, [showEmbeddedCheckout, embeddedSession]);
 
   /*
   // =========================================================================
@@ -375,6 +448,7 @@ export default function CartDrawer({
                 type="button"
                 onClick={() => {
                   setShowEmbeddedCheckout(false);
+                  setEmbeddedSession(null);
                   setIsCheckingOut(false);
                 }}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#0066CC', fontWeight: '600', cursor: 'pointer', fontSize: '14px', padding: 0 }}
@@ -600,7 +674,7 @@ export default function CartDrawer({
 
               <div className="cart-drawer-trust-badge">
                 <ShieldCheck size={14} />
-                <span>Powered by Safepay Pakistan • Visa, Mastercard &amp; Raast</span>
+                <span>Powered by Stripe • Encrypted Visa &amp; Mastercard Checkout</span>
               </div>
             </footer>
           </>

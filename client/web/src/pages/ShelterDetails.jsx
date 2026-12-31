@@ -370,9 +370,9 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
         await Promise.all([fetchDetails(), fetchUserPetsAndBookings()]);
         window.dispatchEvent(new CustomEvent('petlink_pets_updated'));
 
-        // If user chose Safepay online payment, redirect straight to Safepay checkout
+        // If user chose online card payment, open checkout
         if (paymentMethod === 'Safepay' && responseData.id) {
-          toast.info('Booking created! Redirecting to Safepay Pakistan checkout...', 'Payment');
+          toast.info('Booking created! Opening secure card checkout...', 'Payment');
           try {
             const payRes = await fetch(`${API_URL}/api/shelter/user/bookings/${responseData.id}/pay-safepay`, {
               method: 'POST',
@@ -382,13 +382,13 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
               })
             });
             const payJson = await payRes.json().catch(() => ({}));
-            if (payRes.ok && payJson.checkoutUrl) {
-              window.location.href = payJson.checkoutUrl;
+            if (payRes.ok && (payJson.checkoutUrl || payJson.url)) {
+              window.location.href = payJson.checkoutUrl || payJson.url;
               return;
             }
-            toast.warning(payJson.message || 'Booking saved, but Safepay redirect could not start. You can pay later from My Sheltered Pets.');
+            toast.warning(payJson.message || 'Booking saved, but online payment could not start. You can pay later from My Sheltered Pets.');
           } catch (payErr) {
-            toast.warning('Booking saved! You can complete Safepay payment from My Sheltered Pets.');
+            toast.warning('Booking saved! You can complete online payment from My Sheltered Pets.');
           }
         } else {
           toast.success(`Boarding request for ${selectedPet.name} submitted!`, 'Booking Confirmed');
@@ -1423,9 +1423,9 @@ export default function ShelterDetails({ user, shelterId, onBack, onOpenChat, on
                           >
                             <span className="sb-pickup-title">
                               <CreditCard size={14} color={paymentMethod === 'Safepay' ? '#0066CC' : '#64748B'} />
-                              <span>Safepay Online</span>
+                              <span>Online Card Payment</span>
                             </span>
-                            <span className="sb-pickup-sub">Card / Bank / Pakistan Wallet</span>
+                            <span className="sb-pickup-sub">Visa / Mastercard • Powered by Stripe</span>
                           </button>
                         </div>
                       </div>

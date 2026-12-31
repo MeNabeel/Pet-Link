@@ -215,7 +215,8 @@ exports.createCheckoutSession = async (req, res) => {
       shippingAddress,
       successUrl,
       cancelUrl,
-      paymentMethod
+      paymentMethod,
+      uiMode
     } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -508,7 +509,10 @@ exports.createCheckoutSession = async (req, res) => {
         }
       );
 
-      const session = await stripe.checkout.sessions.create({
+      const stripePubKey = cleanEnvVal(process.env.STRIPE_PUBLISHABLE_KEY);
+      const useEmbedded = String(uiMode || '').toLowerCase() === 'embedded' && Boolean(stripePubKey);
+
+      const sessionPayload = {
         mode: 'payment',
         line_items: lineItems,
         ...(customerEmail && customerEmail.includes('@') ? { customer_email: customerEmail.trim() } : {}),
@@ -516,10 +520,18 @@ exports.createCheckoutSession = async (req, res) => {
         metadata: {
           orderId: String(orderId),
           userId: userId ? String(userId) : ''
-        },
-        success_url: stripeSuccessUrl,
-        cancel_url: stripeCancelUrl
-      });
+        }
+      };
+
+      if (useEmbedded) {
+        sessionPayload.ui_mode = 'embedded';
+        sessionPayload.return_url = stripeSuccessUrl;
+      } else {
+        sessionPayload.success_url = stripeSuccessUrl;
+        sessionPayload.cancel_url = stripeCancelUrl;
+      }
+
+      const session = await stripe.checkout.sessions.create(sessionPayload);
 
       // Attach Stripe session ID to the pending order row
       try {
@@ -538,7 +550,10 @@ exports.createCheckoutSession = async (req, res) => {
         success: true,
         provider: 'stripe',
         environment: isTestKey ? 'test' : 'live',
-        url: session.url,
+        uiMode: useEmbedded ? 'embedded' : 'hosted',
+        clientSecret: session.client_secret || null,
+        publishableKey: useEmbedded ? stripePubKey : null,
+        url: session.url || null,
         tracker: session.id,
         sessionId: session.id,
         orderId,

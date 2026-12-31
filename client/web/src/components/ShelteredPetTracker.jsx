@@ -260,11 +260,11 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
         })
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.checkoutUrl) {
-        toast.info('Redirecting to Safepay Pakistan checkout...', 'Safepay');
-        window.location.href = data.checkoutUrl;
+      if (res.ok && (data.checkoutUrl || data.url)) {
+        toast.info('Opening secure card checkout...', 'Payment');
+        window.location.href = data.checkoutUrl || data.url;
       } else {
-        toast.error(data.message || 'Unable to launch Safepay checkout.');
+        toast.error(data.message || 'Unable to launch online checkout.');
       }
     } catch (err) {
       toast.error('Payment error: ' + err.message);
@@ -437,7 +437,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
                     </span>
                     <span className={`spt-payment-pill ${(selectedBooking.paymentStatus || '').toLowerCase() === 'paid' ? 'paid' : 'unpaid'}`}>
                       {(selectedBooking.paymentStatus || '').toLowerCase() === 'paid'
-                        ? `Paid • ${selectedBooking.paymentMethod || 'Safepay'}`
+                        ? `Paid • ${selectedBooking.paymentMethod || 'Card'}`
                         : `Unpaid • ${selectedBooking.paymentMethod || 'Cash at Shelter'}`}
                     </span>
                   </div>
@@ -459,7 +459,7 @@ export default function ShelteredPetTracker({ user, onBrowseShelters, onOpenChat
                       disabled={payingBookingId === selectedBooking.id}
                     >
                       <CreditCard size={13} />
-                      <span>{payingBookingId === selectedBooking.id ? 'Opening Safepay...' : 'Pay with Safepay'}</span>
+                      <span>{payingBookingId === selectedBooking.id ? 'Opening Checkout...' : 'Pay Online'}</span>
                     </button>
                   )}
 

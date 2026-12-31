@@ -692,7 +692,7 @@ export default function Profile({
                       <Package size={24} />
                     </div>
                     <h4>No store orders yet</h4>
-                    <p>Orders you place via Safepay or Cash on Delivery will appear here with live tracking.</p>
+                    <p>Orders you place via Online Card or Cash on Delivery will appear here with live tracking.</p>
                   </div>
                 ) : (
                   <div className="profile-orders-list">
@@ -712,7 +712,13 @@ export default function Profile({
                                 <Clock size={11} />
                                 {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
                                 {' • '}
-                                {order.paymentMethod === 'cod' ? 'Cash on Delivery' : (order.paymentMethod === 'safepay' ? 'Safepay Pakistan' : 'Online Card')}
+                                {order.paymentMethod === 'cod'
+                                  ? 'Cash on Delivery'
+                                  : order.paymentMethod === 'stripe'
+                                  ? 'Stripe Card'
+                                  : order.paymentMethod === 'safepay'
+                                  ? 'Safepay Pakistan'
+                                  : 'Online Card'}
                               </span>
                             </div>
                             <span

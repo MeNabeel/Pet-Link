@@ -2,12 +2,19 @@ import API_URL from '@/config';
 import React, { useState, useEffect } from 'react';
 import { 
   Search, Heart, ShoppingCart, Eye, Star, SlidersHorizontal, 
-  Package, Check, XCircle
+  Package, Check, XCircle, Plus, Minus
 } from 'lucide-react';
 import ProductDetails from './ProductDetails';
 import AddToCartPopup from '../components/AddToCartPopup';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { addToCart, getCart, subscribeToCart, openCartDrawer } from '../utils/cartManager';
+import {
+  addToCart,
+  getCart,
+  subscribeToCart,
+  openCartDrawer,
+  updateCartQuantity,
+  removeFromCart
+} from '../utils/cartManager';
 import { logUserActivity } from '../utils/activityTracker';
 import './StorePage.css';
 
@@ -59,9 +66,10 @@ export default function StorePage({
   useEffect(() => {
     const unsub = subscribeToCart((updated) => {
       setLocalCart(updated);
+      if (propSetCart) propSetCart(updated);
     });
     return () => unsub();
-  }, []);
+  }, [propSetCart]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -446,6 +454,12 @@ export default function StorePage({
                   const prodId = prod._id || prod.id;
                   const isWishlisted = safeWishlist.includes(prodId);
                   const isJustAdded = justAddedId === prodId;
+                  const cartEntry = (Array.isArray(cart) ? cart : []).find(
+                    (c) => String(c._id || c.id) === String(prodId)
+                  );
+                  const qtyInCart = cartEntry
+                    ? Number(cartEntry.selectedQuantity || cartEntry.quantity || 1)
+                    : 0;
 
                   const stockStatus = (prod.stockStatus || 'In Stock').toString().toLowerCase();
                   const stockQty = Number(prod.stock ?? prod.stockQuantity ?? 10);
@@ -540,32 +554,71 @@ export default function StorePage({
                           </span>
                         </div>
 
-                        {/* DIRECT ADD TO CART BUTTON ON CARD */}
+                        {/* DIRECT ADD TO CART OR INLINE - QTY + STEPPER ON CARD */}
                         <div className="card-cart-action-row" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className={`card-add-to-cart-btn ${isOutOfStock ? 'out-of-stock' : ''} ${isJustAdded ? 'just-added' : ''}`}
-                            onClick={(e) => handleQuickAddToCart(prod, e)}
-                            disabled={isOutOfStock}
-                            title={isOutOfStock ? 'This product is out of stock' : 'Add to Shopping Cart'}
-                          >
-                            {isOutOfStock ? (
-                              <>
-                                <XCircle size={15} />
-                                <span>Out of Stock</span>
-                              </>
-                            ) : isJustAdded ? (
-                              <>
-                                <Check size={15} strokeWidth={2.5} />
-                                <span>Added!</span>
-                              </>
-                            ) : (
-                              <>
-                                <ShoppingCart size={15} />
-                                <span>Add to Cart</span>
-                              </>
-                            )}
-                          </button>
+                          {isOutOfStock ? (
+                            <button
+                              type="button"
+                              className="card-add-to-cart-btn out-of-stock"
+                              disabled
+                              title="This product is out of stock"
+                            >
+                              <XCircle size={15} />
+                              <span>Out of Stock</span>
+                            </button>
+                          ) : qtyInCart > 0 ? (
+                            <div className="card-qty-stepper" aria-label={`Quantity in cart for ${prod.name}`}>
+                              <button
+                                type="button"
+                                className="card-qty-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const key = cartEntry.cartItemId || prodId;
+                                  if (qtyInCart <= 1) {
+                                    removeFromCart(key);
+                                  } else {
+                                    updateCartQuantity(key, qtyInCart - 1);
+                                  }
+                                }}
+                                aria-label="Decrease quantity"
+                              >
+                                <Minus size={14} strokeWidth={2.5} />
+                              </button>
+                              <span className="card-qty-count">{qtyInCart}</span>
+                              <button
+                                type="button"
+                                className="card-qty-btn"
+                                disabled={qtyInCart >= stockQty}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const key = cartEntry.cartItemId || prodId;
+                                  updateCartQuantity(key, Math.min(stockQty, qtyInCart + 1));
+                                }}
+                                aria-label="Increase quantity"
+                              >
+                                <Plus size={14} strokeWidth={2.5} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`card-add-to-cart-btn ${isJustAdded ? 'just-added' : ''}`}
+                              onClick={(e) => handleQuickAddToCart(prod, e)}
+                              title="Add to Shopping Cart"
+                            >
+                              {isJustAdded ? (
+                                <>
+                                  <Check size={15} strokeWidth={2.5} />
+                                  <span>Added!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingCart size={15} />
+                                  <span>Add to Cart</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
 
                       </div>

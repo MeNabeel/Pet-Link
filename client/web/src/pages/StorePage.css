@@ -795,6 +795,55 @@
   transform: none !important;
 }
 
+.card-qty-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  padding: 3px;
+  border-radius: 10px;
+  background-color: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  box-sizing: border-box;
+}
+
+.card-qty-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background-color: var(--color-primary, #0066CC);
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.card-qty-btn:hover:not(:disabled) {
+  background-color: var(--color-primary-hover, #0052A3);
+}
+
+.card-qty-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.card-qty-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.card-qty-count {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--color-primary, #0066CC);
+  min-width: 28px;
+  text-align: center;
+  user-select: none;
+}
+
 /* FLOATING SUCCESS TOAST NOTIFICATION */
 .store-floating-toast {
   position: fixed;

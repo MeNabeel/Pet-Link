@@ -1960,7 +1960,7 @@ exports.createShelterSafepayPayment = async (req, res) => {
     }
 
     const { id } = req.params;
-    const { returnUrl } = req.body || {};
+    const { returnUrl, uiMode } = req.body || {};
 
     const { rows } = await pool.query(
       `SELECT b.*, s.name AS "shelterName", p.name AS "petName"
@@ -2009,7 +2009,10 @@ exports.createShelterSafepayPayment = async (req, res) => {
         booking_id: booking.id
       });
 
-      const session = await stripe.checkout.sessions.create({
+      const stripePubKey = cleanEnvVal(process.env.STRIPE_PUBLISHABLE_KEY);
+      const useEmbedded = String(uiMode || '').toLowerCase() === 'embedded' && Boolean(stripePubKey);
+
+      const sessionPayload = {
         mode: 'payment',
         line_items: [
           {
@@ -2028,10 +2031,18 @@ exports.createShelterSafepayPayment = async (req, res) => {
         metadata: {
           bookingId: String(booking.id),
           ownerId: String(requesterId)
-        },
-        success_url: successRedirect,
-        cancel_url: cancelRedirect
-      });
+        }
+      };
+
+      if (useEmbedded) {
+        sessionPayload.ui_mode = 'embedded';
+        sessionPayload.return_url = successRedirect;
+      } else {
+        sessionPayload.success_url = successRedirect;
+        sessionPayload.cancel_url = cancelRedirect;
+      }
+
+      const session = await stripe.checkout.sessions.create(sessionPayload);
 
       await pool.query(
         `UPDATE shelter_bookings
@@ -2046,8 +2057,11 @@ exports.createShelterSafepayPayment = async (req, res) => {
       return res.status(200).json({
         success: true,
         provider: 'stripe',
-        checkoutUrl: session.url,
-        url: session.url,
+        uiMode: useEmbedded ? 'embedded' : 'hosted',
+        clientSecret: session.client_secret || null,
+        publishableKey: useEmbedded ? stripePubKey : null,
+        checkoutUrl: session.url || null,
+        url: session.url || null,
         tracker: session.id,
         sessionId: session.id,
         amount: amountPKR,

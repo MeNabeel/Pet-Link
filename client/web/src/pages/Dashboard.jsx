@@ -223,7 +223,7 @@ export default function Dashboard({ onLogout }) {
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isAllActivityModalOpen, setIsAllActivityModalOpen] = useState(false);
 
-  // Synchronized Store Wishlist State
+  // Synchronized Store Wishlist State (synced with backend PostgreSQL across Web & Mobile)
   const [dashboardWishlist, setDashboardWishlist] = useState(() => {
     try {
       const stored = localStorage.getItem('petlink_store_wishlist');
@@ -232,6 +232,40 @@ export default function Dashboard({ onLogout }) {
       return [];
     }
   });
+
+  useEffect(() => {
+    const uid = user?._id || user?.id;
+    if (!uid) return undefined;
+
+    const syncProductWishlist = () => {
+      fetch(`${API_URL}/api/wishlist/products/owner/${encodeURIComponent(uid)}`, {
+        headers: getAuthHeaders(user)
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data?.success && Array.isArray(data.productIds)) {
+            setDashboardWishlist(data.productIds);
+            try {
+              localStorage.setItem('petlink_store_wishlist', JSON.stringify(data.productIds));
+            } catch {}
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncProductWishlist();
+    const handleVis = () => {
+      if (!document.hidden) syncProductWishlist();
+    };
+    window.addEventListener('focus', syncProductWishlist);
+    window.addEventListener('petlink_wishlist_updated', syncProductWishlist);
+    document.addEventListener('visibilitychange', handleVis);
+    return () => {
+      window.removeEventListener('focus', syncProductWishlist);
+      window.removeEventListener('petlink_wishlist_updated', syncProductWishlist);
+      document.removeEventListener('visibilitychange', handleVis);
+    };
+  }, [user?._id || user?.id]);
 
   // Sidebar & Pet/Vet main tab switcher
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);

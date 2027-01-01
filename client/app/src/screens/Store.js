@@ -11,6 +11,7 @@ import {
   Modal,
   Linking,
   Alert,
+  AppState,
 } from 'react-native';
 import { Feather, FontAwesome } from '@expo/vector-icons';
 import PetImage from '../components/PetImage';
@@ -169,9 +170,39 @@ export default function Store({
     }
   }, [userId, user?.token]);
 
+  // Sync Store product wishlist from backend /api/wishlist/products/owner/:userId (Web <-> Mobile live sync)
+  const fetchProductWishlist = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const headers = { 'x-requester-id': String(userId) };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+      const res = await fetch(`${API_URL}/api/wishlist/products/owner/${encodeURIComponent(userId)}`, {
+        headers,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.productIds)) {
+        const uniqueIds = Array.from(new Set(data.productIds.map(String).filter(Boolean)));
+        setWishlist(uniqueIds);
+        saveProductWishlist(userId, uniqueIds);
+      }
+    } catch (err) {
+      console.log('Mobile product wishlist fetch error:', err);
+    }
+  }, [userId, user?.token]);
+
   useEffect(() => {
     fetchPetWishlist();
-  }, [fetchPetWishlist]);
+    fetchProductWishlist();
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        fetchPetWishlist();
+        fetchProductWishlist();
+      }
+    });
+    return () => sub?.remove?.();
+  }, [fetchPetWishlist, fetchProductWishlist]);
 
   const fetchData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -234,7 +265,7 @@ export default function Store({
         setPets(petList);
       }
       if (isRefresh) {
-        await fetchPetWishlist();
+        await Promise.all([fetchPetWishlist(), fetchProductWishlist()]);
       }
     } catch (err) {
       console.log('Mobile store/marketplace fetch error:', err);
@@ -242,19 +273,44 @@ export default function Store({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [fetchPetWishlist, showToast]);
+  }, [fetchPetWishlist, fetchProductWishlist, showToast]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  const toggleWishlist = (id) => {
+  const toggleWishlist = async (id) => {
     const sid = String(id);
-    setWishlist((prev) => {
-      const next = prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid];
-      saveProductWishlist(userId, next);
-      return next;
-    });
+    const alreadySaved = wishlist.includes(sid);
+    const optimisticNext = alreadySaved
+      ? wishlist.filter((x) => x !== sid)
+      : Array.from(new Set([...wishlist, sid]));
+
+    setWishlist(optimisticNext);
+    saveProductWishlist(userId, optimisticNext);
+
+    if (!userId) return;
+    try {
+      const endpoint = alreadySaved ? '/api/wishlist/products/remove' : '/api/wishlist/products/add';
+      const headers = { 'Content-Type': 'application/json', 'x-requester-id': String(userId) };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+      const res = await fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId: String(userId), productId: sid }),
+      });
+      if (!res.ok) {
+        throw new Error('Could not sync product favorite.');
+      }
+      showToast('success', alreadySaved ? 'Removed from favorites.' : 'Saved product to favorites.');
+    } catch (err) {
+      const rollback = alreadySaved
+        ? Array.from(new Set([...optimisticNext, sid]))
+        : optimisticNext.filter((x) => x !== sid);
+      setWishlist(rollback);
+      saveProductWishlist(userId, rollback);
+      showToast('error', err.message || 'Favorite sync failed.');
+    }
   };
 
   const togglePetWishlist = async (pet) => {
@@ -436,9 +492,9 @@ export default function Store({
         return;
       }
 
-      // CASH ON DELIVERY FLOW: Show complete Order Confirmation Receipt with real Order ID & tracking link
+      // CASH ON DELIVERY FLOW: Show complete Order Confirmation Receipt with real generated Order ID & tracking link
       const confirmedRef = String(
-        data.orderReference || data.orderId || `PL-COD-${Date.now().toString().slice(-6)}`
+        data.orderCode || data.orderReference || data.orderId || `PL-COD-${Date.now().toString().slice(-6)}`
       );
       setCart([]);
       await clearCartItems(userId);
@@ -467,7 +523,7 @@ export default function Store({
     setCart([]);
     await clearCartItems(userId);
     setOrderReceipt({
-      orderId: String(verifyData?.orderId || safepayPending.orderId),
+      orderId: String(verifyData?.orderCode || verifyData?.orderId || safepayPending.orderId),
       paymentMethod: providerLabel,
       status: 'Paid • Preparing Dispatch',
       amount: safepayPending.amount,

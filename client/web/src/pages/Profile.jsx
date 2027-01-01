@@ -27,6 +27,7 @@ export default function Profile({
   // Favorites, Saved, Registered Pets & Orders Data State
   const [favoritesList, setFavoritesList] = useState([]);
   const [savedList, setSavedList] = useState([]);
+  const [savedProductsList, setSavedProductsList] = useState([]);
   const [registeredPetsList, setRegisteredPetsList] = useState([]);
   const [ordersList, setOrdersList] = useState([]);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -70,6 +71,20 @@ export default function Profile({
       } catch (e) {
         console.error('Error fetching favorites:', e);
         setFavoritesList([]);
+      }
+
+      // 1B. Fetch Synced Store Product Favorites (Web + Mobile)
+      try {
+        const prodWishRes = await fetch(`${API_URL}/api/wishlist/products/owner/${encodeURIComponent(userId)}`);
+        if (prodWishRes.ok) {
+          const prodWishData = await prodWishRes.json();
+          setSavedProductsList(Array.isArray(prodWishData.products) ? prodWishData.products : []);
+        } else {
+          setSavedProductsList([]);
+        }
+      } catch (e) {
+        console.error('Error fetching saved store products:', e);
+        setSavedProductsList([]);
       }
 
       // 2. Load Saved Pet IDs from localStorage
@@ -151,12 +166,16 @@ export default function Profile({
     const handleSync = () => {
       loadUserData();
     };
+    const handleVisibility = () => {
+      if (!document.hidden) loadUserData();
+    };
 
     window.addEventListener('storage', handleSync);
     window.addEventListener('focus', handleSync);
     window.addEventListener('petlink_saved_pets_updated', handleSync);
     window.addEventListener('petlink_wishlist_updated', handleSync);
     window.addEventListener('petlink_orders_updated', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('storage', handleSync);
@@ -164,6 +183,7 @@ export default function Profile({
       window.removeEventListener('petlink_saved_pets_updated', handleSync);
       window.removeEventListener('petlink_wishlist_updated', handleSync);
       window.removeEventListener('petlink_orders_updated', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [loadUserData]);
 
@@ -278,7 +298,27 @@ export default function Profile({
     }
   };
 
-  // Remove Saved
+  // Remove Saved Store Product (synced across Web + Mobile)
+  const handleRemoveSavedProduct = async (e, productId) => {
+    e.stopPropagation();
+    if (!userId || !productId) return;
+    setSavedProductsList(prev => prev.filter(p => String(p._id || p.id) !== String(productId)));
+    try {
+      const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+      const headers = { 'Content-Type': 'application/json', 'x-requester-id': String(userId) };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      await fetch(`${API_URL}/api/wishlist/products/remove`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId: String(userId), productId: String(productId) })
+      });
+      window.dispatchEvent(new Event('petlink_wishlist_updated'));
+    } catch (err) {
+      console.error('Error removing saved product:', err);
+    }
+  };
+
+  // Remove Saved Pet
   const handleRemoveSaved = (e, petId) => {
     e.stopPropagation();
     if (!userId) return;
@@ -529,7 +569,7 @@ export default function Profile({
             </div>
             <div className="profile-stat-info">
               <span className="profile-stat-label">SAVED ITEMS</span>
-              <span className="profile-stat-value">{savedList.length}</span>
+              <span className="profile-stat-value">{savedList.length + savedProductsList.length}</span>
             </div>
           </div>
         </div>
@@ -645,7 +685,7 @@ export default function Profile({
                 </div>
                 <div className="profile-quick-text-group">
                   <span className="profile-quick-title">Saved</span>
-                  <span className="profile-quick-desc">View saved items ({savedList.length})</span>
+                  <span className="profile-quick-desc">View saved items ({savedList.length + savedProductsList.length})</span>
                 </div>
               </div>
             </div>
@@ -767,7 +807,7 @@ export default function Profile({
                 ) : activeModal === 'saved' ? (
                   <>
                     <Bookmark size={20} color="#8B5CF6" fill="#8B5CF6" />
-                    <span>My Saved Items ({savedList.length})</span>
+                    <span>My Saved Items ({savedList.length + savedProductsList.length})</span>
                   </>
                 ) : (
                   <>
@@ -1057,7 +1097,112 @@ export default function Profile({
                     </div>
                   ))}
                 </div>
-              ) : (activeModal === 'favorites' ? favoritesList : activeModal === 'saved' ? savedList : registeredPetsList).length === 0 ? (
+              ) : activeModal === 'saved' ? (
+                savedList.length === 0 && savedProductsList.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '40px 20px', color: '#64748B' }}>
+                    <p style={{ fontSize: '14px', fontWeight: '600' }}>No saved pets or products yet.</p>
+                    <span style={{ fontSize: '12px' }}>
+                      Heart any product in the Pet Store or bookmark pets in the Marketplace to sync them across Web and Mobile.
+                    </span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    {savedProductsList.length > 0 && (
+                      <div>
+                        <h4 style={{ margin: '0 0 10px', fontSize: '13px', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          Saved Store Products ({savedProductsList.length})
+                        </h4>
+                        <div className="profile-pets-grid">
+                          {savedProductsList.map((prod) => {
+                            const prodId = prod._id || prod.id;
+                            const price = Number(prod.salePrice || prod.regularPrice || prod.price || 0);
+                            const img = Array.isArray(prod.images) && prod.images[0] ? prod.images[0] : null;
+                            return (
+                              <div key={prodId} className="profile-mini-pet-card">
+                                <div className="profile-mini-pet-img-box" style={{ backgroundColor: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                  {img ? (
+                                    <img src={img} alt={prod.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  ) : (
+                                    <Package size={32} color="#94A3B8" />
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="profile-mini-remove-btn"
+                                    onClick={(e) => handleRemoveSavedProduct(e, prodId)}
+                                    title="Remove from saved products"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div className="profile-mini-pet-info">
+                                  <h4 className="profile-mini-pet-name">{prod.name}</h4>
+                                  <span className="profile-mini-pet-sub">{prod.brand || prod.category || 'Pet Store'}</span>
+                                  <div className="profile-mini-pet-price-row">
+                                    <span className="profile-mini-price" style={{ color: '#0066CC' }}>
+                                      PKR {price.toLocaleString()}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {savedList.length > 0 && (
+                      <div>
+                        <h4 style={{ margin: '0 0 10px', fontSize: '13px', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          Saved Marketplace Pets ({savedList.length})
+                        </h4>
+                        <div className="profile-pets-grid">
+                          {savedList.map((pet) => {
+                            const petId = pet._id || pet.id;
+                            return (
+                              <div key={petId} className="profile-mini-pet-card">
+                                <div className="profile-mini-pet-img-box">
+                                  <PetImage src={pet.image} imageSettings={pet.imageSettings} type="card" style={{ height: '100%' }} />
+                                  <button
+                                    type="button"
+                                    className="profile-mini-remove-btn"
+                                    onClick={(e) => handleRemoveSaved(e, petId)}
+                                    title="Remove saved pet"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div className="profile-mini-pet-info">
+                                  <h4 className="profile-mini-pet-name">{pet.name}</h4>
+                                  <span className="profile-mini-pet-sub">{pet.breed} • {pet.species}</span>
+                                  <div className="profile-mini-pet-price-row">
+                                    <span className="profile-mini-price">
+                                      {pet.activeStatus === 'FOR_SALE'
+                                        ? (pet.price ? `${pet.price.toLocaleString()} PKR` : 'Call for Price')
+                                        : pet.activeStatus === 'FOR_ADOPTION'
+                                        ? 'Free Adoption'
+                                        : (pet.gender || 'Registered')}
+                                    </span>
+                                    <div className="profile-mini-actions">
+                                      <button
+                                        type="button"
+                                        className="profile-mini-action-icon"
+                                        onClick={() => setQuickViewPet(pet)}
+                                        title="Quick View"
+                                      >
+                                        <Eye size={13} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              ) : (activeModal === 'favorites' ? favoritesList : registeredPetsList).length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '40px 20px', color: '#64748B' }}>
                   <p style={{ fontSize: '14px', fontWeight: '600' }}>
                     {activeModal === 'favorites' 

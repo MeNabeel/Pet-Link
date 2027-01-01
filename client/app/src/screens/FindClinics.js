@@ -95,6 +95,8 @@ export default function FindClinics({ user, onNavigate }) {
   const [fetchError, setFetchError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [cityFilter, setCityFilter] = useState('');
+  const [exactAreaInput, setExactAreaInput] = useState('');
+  const [exactAreaFilter, setExactAreaFilter] = useState('');
   const [emergencyFilter, setEmergencyFilter] = useState(false);
 
   // Foreground GPS + manual fallback location state
@@ -225,6 +227,8 @@ export default function FindClinics({ user, onNavigate }) {
   const handleSelectCity = (city) => {
     if (!city) {
       setCityFilter('');
+      setExactAreaFilter('');
+      setExactAreaInput('');
       detectDeviceLocation();
       return;
     }
@@ -234,10 +238,41 @@ export default function FindClinics({ user, onNavigate }) {
       status: 'manual',
       lat: preset.lat,
       lng: preset.lng,
-      label: `Manual Location: ${city}`,
-      detail: 'Showing clinics around selected city center.',
+      label: exactAreaFilter ? `Area: ${exactAreaFilter}, ${city}` : `Manual Location: ${city}`,
+      detail: 'Showing clinics around selected area/city.',
       canOpenSettings: false,
     });
+  };
+
+  const handleApplyExactArea = () => {
+    const trimmed = exactAreaInput.trim();
+    if (!trimmed) return;
+    setExactAreaFilter(trimmed);
+    setLocationState((prev) => ({
+      ...prev,
+      status: 'manual',
+      label: cityFilter ? `Near: ${trimmed}, ${cityFilter}` : `Near: ${trimmed}`,
+      detail: 'Searching verified Pakistan veterinary clinics around this area.',
+      canOpenSettings: false,
+    }));
+  };
+
+  const handleClearExactArea = () => {
+    setExactAreaFilter('');
+    setExactAreaInput('');
+    if (cityFilter) {
+      const preset = CITY_COORDS[cityFilter] || DEFAULT_FALLBACK;
+      setLocationState({
+        status: 'manual',
+        lat: preset.lat,
+        lng: preset.lng,
+        label: `Manual Location: ${cityFilter}`,
+        detail: 'Showing clinics around selected city center.',
+        canOpenSettings: false,
+      });
+    } else {
+      detectDeviceLocation();
+    }
   };
 
   const fetchClinics = useCallback(
@@ -250,6 +285,7 @@ export default function FindClinics({ user, onNavigate }) {
       try {
         let url = `${API_URL}/api/clinics/nearby?lat=${encodeURIComponent(locationState.lat)}&lng=${encodeURIComponent(locationState.lng)}&`;
         if (cityFilter) url += `city=${encodeURIComponent(cityFilter)}&`;
+        if (exactAreaFilter) url += `location=${encodeURIComponent(exactAreaFilter)}&`;
         if (emergencyFilter) url += `providesEmergency=true&`;
 
         const res = await fetch(url);
@@ -293,7 +329,7 @@ export default function FindClinics({ user, onNavigate }) {
         }
       }
     },
-    [locationState.status, locationState.lat, locationState.lng, cityFilter, emergencyFilter]
+    [locationState.status, locationState.lat, locationState.lng, cityFilter, exactAreaFilter, emergencyFilter]
   );
 
   const visibleClinics = useMemo(() => {
@@ -312,6 +348,19 @@ export default function FindClinics({ user, onNavigate }) {
   }, [fetchClinics]);
 
   const openDirections = (item) => {
+    const name = String(item?.name || '').trim();
+    const addr = String(item?.formattedAddress || item?.address || '').trim();
+    const hasRealAddress =
+      addr && !/^(address not available|address available on map|local area, pakistan)$/i.test(addr);
+
+    if (name && hasRealAddress) {
+      const dest = /pakistan/i.test(addr) ? `${name}, ${addr}` : `${name}, ${addr}, Pakistan`;
+      Linking.openURL(
+        `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`
+      ).catch(() => {});
+      return;
+    }
+
     const coords = extractClinicCoords(item);
     if (coords) {
       Linking.openURL(
@@ -319,7 +368,7 @@ export default function FindClinics({ user, onNavigate }) {
       ).catch(() => {});
       return;
     }
-    const query = encodeURIComponent(`${item.name} ${item.formattedAddress || item.address || ''}`);
+    const query = encodeURIComponent(`${name} ${addr} Pakistan`.trim());
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`).catch(() => {});
   };
 
@@ -421,8 +470,37 @@ export default function FindClinics({ user, onNavigate }) {
             icon="search"
             value={searchTerm}
             onChangeText={setSearchTerm}
-            placeholder="Search clinics by name or area..."
+            placeholder="Filter loaded clinics by name..."
           />
+
+          {/* Exact Location / Area Search (Geoapify + Pakistan-locked) */}
+          <HStack space="sm" align="center">
+            <View style={{ flex: 1 }}>
+              <UIInput
+                icon="map-pin"
+                value={exactAreaInput}
+                onChangeText={setExactAreaInput}
+                placeholder="Exact area (e.g. Bahria Town, DHA, F-7)"
+                returnKeyType="search"
+                onSubmitEditing={handleApplyExactArea}
+              />
+            </View>
+            <UIButton
+              title="Find"
+              size="sm"
+              onPress={handleApplyExactArea}
+              disabled={!exactAreaInput.trim()}
+            />
+          </HStack>
+
+          {exactAreaFilter ? (
+            <HStack align="center" space="xs">
+              <Badge label={`Near: ${exactAreaFilter}`} action="info" icon="map-pin" />
+              <TouchableOpacity onPress={handleClearExactArea} accessibilityLabel="Clear exact area">
+                <UIText size="xs" bold tone="primary">Clear</UIText>
+              </TouchableOpacity>
+            </HStack>
+          ) : null}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             <TouchableOpacity

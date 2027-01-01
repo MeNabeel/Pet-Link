@@ -8,6 +8,7 @@ import {
   Image,
   ActivityIndicator,
   Alert,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -38,6 +39,7 @@ import ClinicDetails from './src/screens/ClinicDetails';
 import Notifications from './src/screens/Notifications';
 import PetChat from './src/screens/PetChat';
 import AiAssistant from './src/screens/AiAssistant';
+import FloatingAiButton from './src/components/FloatingAiButton';
 import { UIThemeProvider, useUITheme } from './src/components/ui';
 import { saveAuthSession, loadAuthSession, clearAuthSession } from './src/utils/storage';
 import { COLORS } from './src/constants/theme';
@@ -90,6 +92,19 @@ function AppContent() {
   const [chatTargetPet, setChatTargetPet] = useState(null);
   const [chatReturnScreen, setChatReturnScreen] = useState('dashboard');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [unreadChats, setUnreadChats] = useState(0);
+  const [aiReturnScreen, setAiReturnScreen] = useState('services');
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  // Hide Bottom Tab Bar & Floating AI widget whenever the soft keyboard is open so chat composers stay 100% visible
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub?.remove?.();
+      hideSub?.remove?.();
+    };
+  }, []);
 
   const [fontsLoaded] = useFonts({
     'Outfit-Regular': Outfit_400Regular,
@@ -181,6 +196,7 @@ function AppContent() {
     await clearAuthSession();
     setUser(null);
     setUnreadNotifications(0);
+    setUnreadChats(0);
     setChatTargetPet(null);
     setScreen('login');
   };
@@ -266,8 +282,36 @@ function AppContent() {
           if (typeof countVal === 'number') setUnreadNotifications(countVal);
         })
         .catch(() => {});
+
+      fetch(`${API_URL}/api/chat/unread-count/${encodeURIComponent(uid)}`, { headers })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (typeof data?.unreadCount === 'number') setUnreadChats(data.unreadCount);
+        })
+        .catch(() => {});
     }
   }, [screen, user?._id, user?.id, user?.token]);
+
+  // Keep unread chat count fresh across tabs
+  useEffect(() => {
+    const uid = user?._id || user?.id;
+    if (!uid) return undefined;
+    const headers = { 'x-requester-id': String(uid) };
+    if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+
+    const fetchChatUnread = () => {
+      fetch(`${API_URL}/api/chat/unread-count/${encodeURIComponent(uid)}`, { headers })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (typeof data?.unreadCount === 'number') setUnreadChats(data.unreadCount);
+        })
+        .catch(() => {});
+    };
+
+    fetchChatUnread();
+    const timer = setInterval(fetchChatUnread, 20000);
+    return () => clearInterval(timer);
+  }, [user?._id, user?.id, user?.token]);
 
   if (!fontsLoaded || booting || !themeReady) {
     return (
@@ -356,6 +400,13 @@ function AppContent() {
                 accessibilityLabel="Pet Messages"
               >
                 <Feather name="message-circle" size={17} color={tokens.text} />
+                {unreadChats > 0 && (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>
+                      {unreadChats > 9 ? '9+' : unreadChats}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -431,6 +482,7 @@ function AppContent() {
               user={user}
               initialPet={chatTargetPet}
               initialOwner={chatTargetPet?.owner || null}
+              onUnreadChatChange={setUnreadChats}
               onBack={() => {
                 setChatTargetPet(null);
                 setScreen(chatReturnScreen || 'dashboard');
@@ -441,7 +493,7 @@ function AppContent() {
           {screen === 'aiAssistant' && (
             <AiAssistant
               user={user}
-              onBack={() => setScreen('services')}
+              onBack={() => setScreen(aiReturnScreen || 'services')}
               onNavigateTarget={(target) => {
                 if (target === 'clinics') {
                   setScreen('findClinics');
@@ -618,8 +670,17 @@ function AppContent() {
           )}
         </View>
 
-        {/* Bottom Navigation Tab Bar — Light & Dark Mode Ready */}
-        {showNav && user && (
+        {/* Draggable Floating PetLink AI Assistant Button across all mobile tabs */}
+        <FloatingAiButton
+          visible={Boolean(showNav && user && !keyboardVisible && screen !== 'aiAssistant' && screen !== 'petChat')}
+          onPress={() => {
+            setAiReturnScreen(screen);
+            setScreen('aiAssistant');
+          }}
+        />
+
+        {/* Bottom Navigation Tab Bar — hidden automatically while keyboard is open */}
+        {showNav && user && !keyboardVisible && (
           <View style={[styles.bottomTabBar, { backgroundColor: tokens.surface, borderTopColor: tokens.border }]}>
             <TouchableOpacity
               style={[styles.tabItem, activeTab === 'home' && [styles.tabItemActive, { backgroundColor: tokens.primary }]]}

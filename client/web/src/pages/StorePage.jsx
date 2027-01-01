@@ -103,34 +103,52 @@ export default function StorePage({
     fetchData();
   }, []);
 
-  const toggleWishlist = (id) => {
+  const toggleWishlist = async (id) => {
     if (!id) return;
-    const currentList = Array.isArray(safeWishlist) ? safeWishlist : [];
-    if (currentList.includes(id)) {
-      const updated = currentList.filter(item => item !== id);
-      if (setWishlist) {
-        setWishlist(updated);
-      }
-      try {
-        localStorage.setItem('petlink_store_wishlist', JSON.stringify(updated));
-      } catch {}
-    } else {
-      const updated = [...currentList, id];
-      if (setWishlist) {
-        setWishlist(updated);
-      }
-      try {
-        localStorage.setItem('petlink_store_wishlist', JSON.stringify(updated));
-      } catch {}
-      const targetProd = (products || []).find(p => (p._id || p.id) === id);
-      const uid = user?._id || user?.id;
-      if (uid && targetProd) {
+    const pid = String(id);
+    const currentList = Array.isArray(safeWishlist) ? safeWishlist.map(String) : [];
+    const alreadySaved = currentList.includes(pid);
+    const updated = alreadySaved
+      ? currentList.filter(item => item !== pid)
+      : Array.from(new Set([...currentList, pid]));
+
+    if (setWishlist) {
+      setWishlist(updated);
+    }
+    try {
+      localStorage.setItem('petlink_store_wishlist', JSON.stringify(updated));
+    } catch {}
+
+    const uid = user?._id || user?.id;
+    if (!alreadySaved && uid) {
+      const targetProd = (products || []).find(p => String(p._id || p.id) === pid);
+      if (targetProd) {
         logUserActivity(uid, {
           type: 'favorite',
           title: 'Saved product to favorites:',
           targetName: targetProd.name || 'Pet product',
           timestamp: Date.now()
         });
+      }
+    }
+
+    if (uid) {
+      try {
+        const token = localStorage.getItem('token') || localStorage.getItem('authToken');
+        const headers = { 'Content-Type': 'application/json', 'x-requester-id': String(uid) };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const endpoint = alreadySaved ? '/api/wishlist/products/remove' : '/api/wishlist/products/add';
+        const res = await fetch(`${API_URL}${endpoint}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ userId: String(uid), productId: pid })
+        });
+        if (!res.ok) {
+          throw new Error('Failed to sync product favorite');
+        }
+        window.dispatchEvent(new Event('petlink_wishlist_updated'));
+      } catch (err) {
+        console.warn('Product wishlist sync warning:', err.message);
       }
     }
   };

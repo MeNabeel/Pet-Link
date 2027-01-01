@@ -7,6 +7,7 @@ import {
   FlatList,
   TextInput,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   RefreshControl,
@@ -69,9 +70,23 @@ function ConversationRow({ conv, onPress }) {
   const { tokens } = useUITheme();
   const partner = conv.otherUser || {};
   const pet = conv.pet || {};
+  const unreadCount = Number(conv.unreadCount || 0);
+  const hasUnread = unreadCount > 0;
+
   return (
     <TouchableOpacity activeOpacity={0.85} onPress={onPress}>
-      <Card p="md">
+      <Card
+        p="md"
+        style={
+          hasUnread
+            ? {
+                backgroundColor: tokens.primarySoft,
+                borderColor: tokens.danger,
+                borderLeftWidth: 3,
+              }
+            : undefined
+        }
+      >
         <HStack space="md" align="center">
           <UserAvatar
             src={partner.profilePic}
@@ -80,11 +95,18 @@ function ConversationRow({ conv, onPress }) {
             size={44}
           />
           <View style={{ flex: 1 }}>
-            <HStack justify="space-between" align="center">
-              <Heading size="xs" numberOfLines={1} style={{ flex: 1 }}>
-                {partner.name || 'Pet Owner'}
-              </Heading>
-              <UIText size="2xs" tone="muted">
+            <HStack justify="space-between" align="center" space="xs">
+              <HStack align="center" space="xs" style={{ flex: 1 }}>
+                <Heading size="xs" numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {partner.name || 'Pet Owner'}
+                </Heading>
+                {hasUnread && <Badge label="NEW" action="error" />}
+              </HStack>
+              <UIText
+                size="2xs"
+                bold={hasUnread}
+                tone={hasUnread ? 'danger' : 'muted'}
+              >
                 {formatTime(conv.updatedAt || conv.lastMessageAt)}
               </UIText>
             </HStack>
@@ -93,11 +115,35 @@ function ConversationRow({ conv, onPress }) {
                 Regarding: {pet.name} ({pet.breed || pet.species || 'Pet'})
               </UIText>
             ) : null}
-            <UIText size="xs" tone="muted" numberOfLines={1} style={{ marginTop: 2 }}>
+            <UIText
+              size="xs"
+              bold={hasUnread}
+              tone={hasUnread ? 'default' : 'muted'}
+              numberOfLines={1}
+              style={{ marginTop: 2 }}
+            >
               {conv.lastMessage || 'Tap to open conversation'}
             </UIText>
           </View>
-          <Feather name="chevron-right" size={16} color={tokens.textMuted} />
+          {hasUnread ? (
+            <View
+              style={{
+                minWidth: 22,
+                height: 22,
+                borderRadius: 11,
+                paddingHorizontal: 6,
+                backgroundColor: tokens.danger,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <UIText size="2xs" bold style={{ color: '#FFFFFF' }}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </UIText>
+            </View>
+          ) : (
+            <Feather name="chevron-right" size={16} color={tokens.textMuted} />
+          )}
         </HStack>
       </Card>
     </TouchableOpacity>
@@ -108,7 +154,7 @@ function ConversationRow({ conv, onPress }) {
  * Marketplace Pet Chat Screen
  * Uses existing backend `/api/chat/*` endpoints with `?since=` delta polling.
  */
-export default function PetChat({ user, initialPet, initialOwner, onBack }) {
+export default function PetChat({ user, initialPet, initialOwner, onBack, onUnreadChatChange }) {
   const { tokens } = useUITheme();
   const listRef = useRef(null);
   const latestMsgAtRef = useRef('');
@@ -139,6 +185,26 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
     latestMsgAtRef.current = messages.length > 0 ? (messages[messages.length - 1]?.createdAt || '') : '';
   }, [messages]);
 
+  const markConversationRead = useCallback(
+    (convId) => {
+      if (!convId || !userId) return;
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c));
+        if (onUnreadChatChange) {
+          const totalUnread = next.reduce((acc, c) => acc + Number(c.unreadCount || 0), 0);
+          onUnreadChatChange(totalUnread);
+        }
+        return next;
+      });
+      fetch(`${API_URL}/api/chat/conversation/${encodeURIComponent(convId)}/read`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ userId: String(userId) }),
+      }).catch(() => {});
+    },
+    [userId, authHeaders, onUnreadChatChange]
+  );
+
   const loadInbox = useCallback(async (isRefresh = false) => {
     if (!userId) return;
     if (isRefresh) setRefreshingInbox(true);
@@ -150,6 +216,13 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(data.conversations)) {
         setConversations(data.conversations);
+        if (onUnreadChatChange) {
+          const totalUnread = data.conversations.reduce(
+            (acc, c) => acc + Number(c.unreadCount || 0),
+            0
+          );
+          onUnreadChatChange(totalUnread);
+        }
       }
     } catch (err) {
       setError('Could not load your conversations.');
@@ -157,7 +230,7 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
       setLoadingInbox(false);
       setRefreshingInbox(false);
     }
-  }, [userId, authHeaders]);
+  }, [userId, authHeaders, onUnreadChatChange]);
 
   const loadConversationMessages = useCallback(async (convId) => {
     if (!convId) return;
@@ -170,6 +243,7 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(data.messages)) {
         setMessages(data.messages);
+        markConversationRead(convId);
         setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 80);
       }
     } catch (err) {
@@ -177,7 +251,7 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
     } finally {
       setLoadingMsgs(false);
     }
-  }, [authHeaders]);
+  }, [authHeaders, markConversationRead]);
 
   // Initialize explicit conversation if opened from Marketplace Pet Details
   useEffect(() => {
@@ -253,6 +327,9 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
             const seen = new Set(prev.map((m) => String(m.id)));
             const incoming = data.messages.filter((m) => !seen.has(String(m.id)));
             if (incoming.length === 0) return prev;
+            if (incoming.some((m) => String(m.senderId) !== String(userId))) {
+              markConversationRead(activeConv.id);
+            }
             setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 60);
             return [...prev, ...incoming];
           });
@@ -264,7 +341,7 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
       }
     }, 6000);
     return () => clearInterval(interval);
-  }, [activeConv?.id, authHeaders]);
+  }, [activeConv?.id, authHeaders, userId, markConversationRead]);
 
   const handleSendMessage = async () => {
     const trimmed = inputText.trim();
@@ -309,6 +386,15 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
     }
   };
 
+  // Auto-scroll to latest message whenever the mobile keyboard opens so messages never sit hidden behind the typepad
+  useEffect(() => {
+    if (!activeConv?.id) return undefined;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
+    });
+    return () => sub?.remove?.();
+  }, [activeConv?.id]);
+
   // ACTIVE CONVERSATION THREAD VIEW
   if (activeConv) {
     const partner = activeOwner || activeConv.otherUser || {};
@@ -317,8 +403,8 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
     return (
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: tokens.bg }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 70}
       >
         {/* Chat Thread Header */}
         <Box px="lg" py="md" bg="surface" style={{ borderBottomWidth: 1, borderBottomColor: tokens.border }}>
@@ -375,6 +461,8 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
             keyExtractor={(item, idx) => String(item.id || idx)}
             contentContainerStyle={styles.messagesList}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
             ListEmptyComponent={
               <Card p="xl" variant="outline" style={{ marginTop: 28 }}>
                 <VStack space="xs" align="center">
@@ -502,6 +590,9 @@ export default function PetChat({ user, initialPet, initialOwner, onBack }) {
                 setActiveConv(item);
                 setActivePet(item.pet || null);
                 setActiveOwner(item.otherUser || null);
+                if (Number(item.unreadCount || 0) > 0) {
+                  markConversationRead(item.id);
+                }
                 loadConversationMessages(item.id);
               }}
             />

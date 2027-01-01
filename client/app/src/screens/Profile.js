@@ -101,6 +101,19 @@ export default function Profile({
   const [orders, setOrders] = useState([]);
   const [staysCount, setStaysCount] = useState(0);
 
+  // Order ID Tracking & Expandable Order Detail State
+  const [trackOrderInput, setTrackOrderInput] = useState('');
+  const [trackedOrder, setTrackedOrder] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingError, setTrackingError] = useState('');
+  const [expandedOrderId, setExpandedOrderId] = useState(null);
+
+  // Delete Profile Modal State (with mandatory confirmation checkbox)
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deleteConfirmedCheck, setDeleteConfirmedCheck] = useState(false);
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const [deleteProfileError, setDeleteProfileError] = useState('');
+
   // Saved Addresses state (Full CRUD: view, add, edit, delete, set default)
   const [addresses, setAddresses] = useState([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
@@ -245,8 +258,9 @@ export default function Profile({
     setLoadingWishlist(true);
     setWishlistError('');
     try {
-      const [petWishRes, prodIds, prodRes] = await Promise.all([
+      const [petWishRes, prodWishRes, cachedProdIds, prodRes] = await Promise.all([
         fetch(`${API_URL}/api/wishlist/owner/${encodeURIComponent(userId)}`, { headers: authHeaders() }).catch(() => null),
+        fetch(`${API_URL}/api/wishlist/products/owner/${encodeURIComponent(userId)}`, { headers: authHeaders() }).catch(() => null),
         loadProductWishlist(userId),
         fetch(`${API_URL}/api/products?status=Published&visibility=Public`).catch(() => null),
       ]);
@@ -256,9 +270,17 @@ export default function Profile({
         setSavedPets(Array.isArray(data?.wishlist) ? data.wishlist : []);
       }
 
-      if (prodRes && prodRes.ok && Array.isArray(prodIds) && prodIds.length > 0) {
+      if (prodWishRes && prodWishRes.ok) {
+        const prodWishData = await prodWishRes.json();
+        const syncedProducts = Array.isArray(prodWishData?.products) ? prodWishData.products : [];
+        const syncedIds = Array.isArray(prodWishData?.productIds)
+          ? prodWishData.productIds.map(String)
+          : syncedProducts.map((p) => String(p._id || p.id));
+        setSavedProducts(syncedProducts);
+        saveProductWishlist(userId, syncedIds);
+      } else if (prodRes && prodRes.ok && Array.isArray(cachedProdIds) && cachedProdIds.length > 0) {
         const allProds = await prodRes.json();
-        const idSet = new Set(prodIds.map(String));
+        const idSet = new Set(cachedProdIds.map(String));
         const matched = (Array.isArray(allProds) ? allProds : []).filter((p) =>
           idSet.has(String(p._id || p.id))
         );
@@ -267,7 +289,7 @@ export default function Profile({
         setSavedProducts([]);
       }
 
-      if (!petWishRes && !prodRes) {
+      if (!petWishRes && !prodWishRes && !prodRes) {
         setWishlistError('Unable to sync your saved wishlist right now.');
       }
     } catch (err) {
@@ -444,6 +466,58 @@ export default function Profile({
     }
   };
 
+  const handleTrackOrderLookup = async () => {
+    const query = trackOrderInput.trim();
+    if (!query) {
+      setTrackingError('Enter your generated Order ID (e.g. PL-COD-123456).');
+      setTrackedOrder(null);
+      return;
+    }
+    setTrackingLoading(true);
+    setTrackingError('');
+    try {
+      const res = await fetch(`${API_URL}/api/checkout/status/${encodeURIComponent(query)}`, {
+        headers: authHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.order) {
+        setTrackedOrder(null);
+        setTrackingError(data.message || `No confirmed order found for "${query}".`);
+      } else {
+        setTrackedOrder(data.order);
+        setExpandedOrderId(data.order.id || data.order._id || null);
+      }
+    } catch {
+      setTrackedOrder(null);
+      setTrackingError('Unable to track order right now. Check your connection.');
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
+
+  const handleConfirmDeleteProfile = async () => {
+    if (!deleteConfirmedCheck || deletingProfile) return;
+    setDeletingProfile(true);
+    setDeleteProfileError('');
+    try {
+      const res = await fetch(`${API_URL}/api/auth/delete-account`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+        body: JSON.stringify({ confirmDelete: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || 'Unable to delete your profile right now.');
+      }
+      setDeleteModalVisible(false);
+      if (onLogout) onLogout();
+    } catch (err) {
+      setDeleteProfileError(err.message || 'Failed to delete profile.');
+    } finally {
+      setDeletingProfile(false);
+    }
+  };
+
   const handleToggleNotifPref = async (key, nextVal) => {
     const prev = notifPrefs;
     const updated = { ...prev, [key]: nextVal };
@@ -492,6 +566,13 @@ export default function Profile({
       userId,
       next.map((p) => String(p._id || p.id))
     );
+    try {
+      await fetch(`${API_URL}/api/wishlist/products/remove`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ userId: String(userId), productId: String(productId) }),
+      });
+    } catch {}
     showBanner('success', 'Removed product from wishlist.');
   };
 
@@ -577,60 +658,69 @@ export default function Profile({
                 </Card>
               ))}
             </VStack>
-          ) : orders.length === 0 ? (
-            <StatusStateCard
-              icon="shopping-bag"
-              tone="primary"
-              title="No Orders Yet"
-              description="Store orders placed with Safepay Pakistan or Cash on Delivery will appear here with live tracking."
-              actionLabel={onNavigateToStore ? 'Browse Pet Store' : undefined}
-              onAction={onNavigateToStore ? () => onNavigateToStore('products') : undefined}
-            />
           ) : (
             <VStack space="md">
-              {orders.map((ord, idx) => {
-                const status = ord.orderStatus || ord.status || 'Pending';
-                const stepIdx = getOrderStepIndex(status);
-                const total = Number(ord.amount || ord.totalAmount || ord.total || 0);
-                const payMethod = String(ord.paymentMethod || 'COD').toUpperCase();
-                let itemsArr = [];
-                if (Array.isArray(ord.items)) itemsArr = ord.items;
-                else if (typeof ord.items === 'string') {
-                  try {
-                    itemsArr = JSON.parse(ord.items) || [];
-                  } catch {
-                    itemsArr = [];
-                  }
-                }
-                const orderCode = ord.orderReference || ord.referenceId || ord.id || ord._id || String(idx + 1);
-                const itemNames = itemsArr.map((it) => `${it.name || 'Item'} ×${it.quantity || 1}`).join(', ');
-                return (
-                  <Card key={ord.id || ord._id || idx} p="lg">
-                    <VStack space="md">
-                      <HStack justify="space-between" align="center">
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Heading size="sm" numberOfLines={1}>
-                            Order #{String(orderCode).slice(-8).toUpperCase()}
-                          </Heading>
-                          <UIText size="xs" tone="muted">
-                            {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : 'Recent'} •{' '}
-                            {itemsArr.length || 1} item{itemsArr.length === 1 ? '' : 's'}
+              {/* Track Order by Generated Order ID */}
+              <Card p="md">
+                <VStack space="sm">
+                  <UIText size="xs" bold tone="secondary">
+                    TRACK ORDER BY ORDER ID
+                  </UIText>
+                  <HStack space="sm" align="center">
+                    <View style={{ flex: 1 }}>
+                      <UIInput
+                        icon="search"
+                        value={trackOrderInput}
+                        onChangeText={setTrackOrderInput}
+                        placeholder="e.g. PL-COD-123456 or PL-A1B2C3D4"
+                        autoCapitalize="characters"
+                      />
+                    </View>
+                    <UIButton
+                      title={trackingLoading ? '...' : 'Track'}
+                      size="sm"
+                      onPress={handleTrackOrderLookup}
+                      disabled={trackingLoading}
+                    />
+                  </HStack>
+
+                  {trackingError ? (
+                    <FeedbackBanner type="error" text={trackingError} />
+                  ) : null}
+
+                  {trackedOrder ? (
+                    <Box
+                      p="md"
+                      rounded="md"
+                      style={{
+                        backgroundColor: tokens.primarySoft,
+                        borderWidth: 1,
+                        borderColor: tokens.primaryBorder || tokens.primary,
+                      }}
+                    >
+                      <VStack space="sm">
+                        <HStack justify="space-between" align="center">
+                          <UIText size="xs" bold tone="primary">
+                            {trackedOrder.orderCode ||
+                              `PL-${String(trackedOrder.id || '').replace(/-/g, '').slice(0, 8).toUpperCase()}`}
                           </UIText>
-                        </View>
-                        <Badge
-                          label={status}
-                          action={stepIdx === 3 ? 'success' : stepIdx >= 1 ? 'info' : 'warning'}
-                        />
-                      </HStack>
+                          <HStack space="xs" align="center">
+                            <Badge
+                              label={trackedOrder.status || 'Confirmed'}
+                              action={getOrderStepIndex(trackedOrder.status) === 3 ? 'success' : 'info'}
+                            />
+                            <TouchableOpacity
+                              onPress={() => {
+                                setTrackedOrder(null);
+                                setTrackOrderInput('');
+                                setTrackingError('');
+                              }}
+                            >
+                              <Feather name="x" size={14} color={tokens.textMuted} />
+                            </TouchableOpacity>
+                          </HStack>
+                        </HStack>
 
-                      {itemNames ? (
-                        <UIText size="xs" tone="secondary" numberOfLines={2}>
-                          {itemNames}
-                        </UIText>
-                      ) : null}
-
-                      {/* 4-Step Delivery Progress */}
-                      <VStack space="xs">
                         <HStack space="xs">
                           {ORDER_STEPS.map((st, i) => (
                             <View
@@ -639,7 +729,10 @@ export default function Profile({
                                 flex: 1,
                                 height: 5,
                                 borderRadius: 99,
-                                backgroundColor: i <= stepIdx ? tokens.primary : tokens.surfaceSubtle,
+                                backgroundColor:
+                                  i <= getOrderStepIndex(trackedOrder.status)
+                                    ? tokens.primary
+                                    : tokens.surface,
                               }}
                             />
                           ))}
@@ -649,31 +742,188 @@ export default function Profile({
                             <UIText
                               key={st}
                               size="2xs"
-                              bold={i === stepIdx}
-                              tone={i <= stepIdx ? 'primary' : 'muted'}
+                              bold={i === getOrderStepIndex(trackedOrder.status)}
+                              tone={i <= getOrderStepIndex(trackedOrder.status) ? 'primary' : 'muted'}
                             >
                               {st}
                             </UIText>
                           ))}
                         </HStack>
+                        <UIText size="xs" tone="secondary">
+                          {trackedOrder.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Card'} • PKR{' '}
+                          {Number(trackedOrder.amount || 0).toLocaleString()}
+                        </UIText>
+                        {trackedOrder.shippingAddress?.streetAddress ? (
+                          <UIText size="2xs" tone="muted">
+                            Deliver To: {trackedOrder.shippingAddress.streetAddress},{' '}
+                            {trackedOrder.shippingAddress.city || 'Pakistan'}
+                          </UIText>
+                        ) : null}
                       </VStack>
+                    </Box>
+                  ) : null}
+                </VStack>
+              </Card>
 
-                      <Divider />
+              {orders.length === 0 ? (
+                <StatusStateCard
+                  icon="shopping-bag"
+                  tone="primary"
+                  title="No Confirmed Orders Yet"
+                  description="Confirmed Cash on Delivery and Paid online card orders appear here with live tracking."
+                  actionLabel={onNavigateToStore ? 'Browse Pet Store' : undefined}
+                  onAction={onNavigateToStore ? () => onNavigateToStore('products') : undefined}
+                />
+              ) : (
+                orders.map((ord, idx) => {
+                  const status = ord.orderStatus || ord.status || 'Confirmed';
+                  const stepIdx = getOrderStepIndex(status);
+                  const stepDesc = [
+                    'Order received and queued.',
+                    'Order confirmed and being prepared for dispatch.',
+                    'Order shipped and on the way to your address.',
+                    'Order delivered successfully.',
+                  ][stepIdx];
+                  const total = Number(ord.amount || ord.totalAmount || ord.total || 0);
+                  const payMethod = String(ord.paymentMethod || 'COD').toUpperCase();
+                  let itemsArr = [];
+                  if (Array.isArray(ord.items)) itemsArr = ord.items;
+                  else if (typeof ord.items === 'string') {
+                    try {
+                      itemsArr = JSON.parse(ord.items) || [];
+                    } catch {
+                      itemsArr = [];
+                    }
+                  }
+                  const displayCode =
+                    ord.orderCode ||
+                    (String(ord.referenceId || '').startsWith('PL-')
+                      ? String(ord.referenceId).toUpperCase()
+                      : `PL-${String(ord.id || ord._id || idx + 1)
+                          .replace(/-/g, '')
+                          .slice(0, 8)
+                          .toUpperCase()}`);
+                  const itemNames = itemsArr.map((it) => `${it.name || 'Item'} ×${it.quantity || 1}`).join(', ');
+                  const ordKey = ord.id || ord._id || idx;
+                  const isExpanded = expandedOrderId === ordKey;
 
-                      <HStack justify="space-between" align="center">
-                        <Badge
-                          label={payMethod.includes('SAFE') ? 'Safepay' : payMethod}
-                          action={payMethod.includes('SAFE') ? 'success' : 'muted'}
-                          icon="credit-card"
-                        />
-                        <Heading size="sm" tone="primary">
-                          PKR {total.toLocaleString()}
-                        </Heading>
-                      </HStack>
-                    </VStack>
-                  </Card>
-                );
-              })}
+                  return (
+                    <TouchableOpacity
+                      key={ordKey}
+                      activeOpacity={0.9}
+                      onPress={() => setExpandedOrderId(isExpanded ? null : ordKey)}
+                    >
+                      <Card
+                        p="lg"
+                        style={isExpanded ? { borderColor: tokens.primary, borderWidth: 1.5 } : undefined}
+                      >
+                        <VStack space="md">
+                          <HStack justify="space-between" align="center">
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Heading size="sm" numberOfLines={1}>
+                                {displayCode}
+                              </Heading>
+                              <UIText size="xs" tone="muted">
+                                {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : 'Recent'} •{' '}
+                                {itemsArr.length || 1} item{itemsArr.length === 1 ? '' : 's'}
+                              </UIText>
+                            </View>
+                            <Badge
+                              label={status === 'confirmed_cod' ? 'Confirmed (COD)' : status}
+                              action={stepIdx === 3 ? 'success' : stepIdx >= 1 ? 'info' : 'warning'}
+                            />
+                          </HStack>
+
+                          {itemNames ? (
+                            <UIText size="xs" tone="secondary" numberOfLines={isExpanded ? 6 : 2}>
+                              {itemNames}
+                            </UIText>
+                          ) : null}
+
+                          {/* 4-Step Delivery Progress */}
+                          <VStack space="xs">
+                            <HStack space="xs">
+                              {ORDER_STEPS.map((st, i) => (
+                                <View
+                                  key={st}
+                                  style={{
+                                    flex: 1,
+                                    height: 5,
+                                    borderRadius: 99,
+                                    backgroundColor: i <= stepIdx ? tokens.primary : tokens.surfaceSubtle,
+                                  }}
+                                />
+                              ))}
+                            </HStack>
+                            <HStack justify="space-between">
+                              {ORDER_STEPS.map((st, i) => (
+                                <UIText
+                                  key={st}
+                                  size="2xs"
+                                  bold={i === stepIdx}
+                                  tone={i <= stepIdx ? 'primary' : 'muted'}
+                                >
+                                  {st}
+                                </UIText>
+                              ))}
+                            </HStack>
+                          </VStack>
+
+                          <HStack justify="space-between" align="center">
+                            <UIText size="2xs" semibold tone="primary" style={{ flex: 1 }}>
+                              {stepDesc}
+                            </UIText>
+                            <Feather
+                              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                              size={15}
+                              color={tokens.textMuted}
+                            />
+                          </HStack>
+
+                          {isExpanded ? (
+                            <Box p="sm" rounded="md" bg="surfaceSubtle">
+                              <VStack space="xs">
+                                <UIText size="2xs" tone="secondary">
+                                  Order ID: {displayCode}
+                                </UIText>
+                                <UIText size="2xs" tone="secondary">
+                                  Stage: {ORDER_STEPS[stepIdx]} ({stepIdx + 1} of 4)
+                                </UIText>
+                                {ord.shippingAddress?.streetAddress ? (
+                                  <UIText size="2xs" tone="secondary">
+                                    Address: {ord.shippingAddress.fullName ? `${ord.shippingAddress.fullName}, ` : ''}
+                                    {ord.shippingAddress.streetAddress}
+                                    {ord.shippingAddress.city ? `, ${ord.shippingAddress.city}` : ''}
+                                  </UIText>
+                                ) : null}
+                              </VStack>
+                            </Box>
+                          ) : null}
+
+                          <Divider />
+
+                          <HStack justify="space-between" align="center">
+                            <Badge
+                              label={
+                                payMethod.includes('STRIPE')
+                                  ? 'Online Card'
+                                  : payMethod.includes('SAFE')
+                                  ? 'Safepay'
+                                  : 'Cash on Delivery'
+                              }
+                              action={payMethod === 'COD' ? 'muted' : 'success'}
+                              icon="credit-card"
+                            />
+                            <Heading size="sm" tone="primary">
+                              PKR {total.toLocaleString()}
+                            </Heading>
+                          </HStack>
+                        </VStack>
+                      </Card>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
             </VStack>
           )}
         </ScrollView>
@@ -1530,8 +1780,19 @@ export default function Profile({
           </Card>
         </VStack>
 
-        {/* Session Card */}
+        {/* Session & Danger Zone Card */}
         <Card p="none">
+          <MenuListItem
+            icon="trash-2"
+            title="Delete Profile"
+            subtitle="Permanently delete your PetLink account and data"
+            destructive
+            onPress={() => {
+              setDeleteConfirmedCheck(false);
+              setDeleteProfileError('');
+              setDeleteModalVisible(true);
+            }}
+          />
           <MenuListItem
             icon="log-out"
             title="Sign Out"
@@ -1542,6 +1803,114 @@ export default function Profile({
           />
         </Card>
       </VStack>
+
+      {/* Delete Profile Confirmation Modal with Mandatory Checkbox */}
+      <Modal
+        visible={deleteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !deletingProfile && setDeleteModalVisible(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: tokens.overlay,
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <Card p="xl">
+            <VStack space="md">
+              <HStack justify="space-between" align="center">
+                <HStack space="sm" align="center">
+                  <Box
+                    rounded="md"
+                    style={{
+                      width: 38,
+                      height: 38,
+                      backgroundColor: tokens.dangerSoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Feather name="alert-triangle" size={18} color={tokens.danger} />
+                  </Box>
+                  <View>
+                    <Heading size="md">Delete Your Profile?</Heading>
+                    <UIText size="2xs" tone="muted">This action cannot be undone</UIText>
+                  </View>
+                </HStack>
+                <TouchableOpacity
+                  onPress={() => !deletingProfile && setDeleteModalVisible(false)}
+                  disabled={deletingProfile}
+                >
+                  <Feather name="x" size={18} color={tokens.textMuted} />
+                </TouchableOpacity>
+              </HStack>
+
+              <UIText size="xs" tone="secondary" style={{ lineHeight: 18 }}>
+                Deleting your PetLink account permanently removes your profile, registered pets, saved addresses, messages, and notifications.
+              </UIText>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setDeleteConfirmedCheck((prev) => !prev)}
+                disabled={deletingProfile}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: tokens.dangerSoft,
+                  borderWidth: 1,
+                  borderColor: tokens.dangerBorder || tokens.danger,
+                }}
+              >
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 5,
+                    borderWidth: 1.5,
+                    borderColor: tokens.danger,
+                    backgroundColor: deleteConfirmedCheck ? tokens.danger : tokens.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginTop: 1,
+                  }}
+                >
+                  {deleteConfirmedCheck && <Feather name="check" size={12} color="#FFFFFF" />}
+                </View>
+                <UIText size="xs" bold tone="danger" style={{ flex: 1, lineHeight: 17 }}>
+                  I understand that deleting my PetLink profile is permanent and cannot be undone.
+                </UIText>
+              </TouchableOpacity>
+
+              {deleteProfileError ? (
+                <FeedbackBanner type="error" text={deleteProfileError} />
+              ) : null}
+
+              <HStack space="sm" justify="flex-end">
+                <UIButton
+                  title="Cancel"
+                  size="sm"
+                  action="outline"
+                  onPress={() => setDeleteModalVisible(false)}
+                  disabled={deletingProfile}
+                />
+                <UIButton
+                  title={deletingProfile ? 'Deleting...' : 'Delete Profile'}
+                  size="sm"
+                  action="danger"
+                  onPress={handleConfirmDeleteProfile}
+                  disabled={!deleteConfirmedCheck || deletingProfile}
+                />
+              </HStack>
+            </VStack>
+          </Card>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

@@ -186,19 +186,26 @@ export default function Marketplace({ user, onViewDetails, onOpenChat, onEditPet
     fetchMarketplace();
   }, [fetchMarketplace]);
 
-  // Trigger favorites sync on mount and cross-component/storage events
+  // Trigger favorites sync on mount, focus, tab visibility, and cross-component events
   useEffect(() => {
     fetchFavorites();
 
     const handleFavSync = () => {
       fetchFavorites();
     };
+    const handleVisibility = () => {
+      if (!document.hidden) fetchFavorites();
+    };
 
     window.addEventListener('storage', handleFavSync);
+    window.addEventListener('focus', handleFavSync);
     window.addEventListener('petlink_wishlist_updated', handleFavSync);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('storage', handleFavSync);
+      window.removeEventListener('focus', handleFavSync);
       window.removeEventListener('petlink_wishlist_updated', handleFavSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [fetchFavorites]);
 

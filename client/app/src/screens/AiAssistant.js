@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
 } from 'react-native';
@@ -162,6 +163,13 @@ export default function AiAssistant({ user, onBack, onNavigateTarget }) {
     }
   };
 
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
+    });
+    return () => sub?.remove?.();
+  }, []);
+
   const renderMessage = ({ item }) => {
     const isUser = item.role === 'user';
     const sources = Array.isArray(item.sources) ? item.sources : [];
@@ -262,8 +270,8 @@ export default function AiAssistant({ user, onBack, onNavigateTarget }) {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: tokens.bg }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 70}
     >
       {/* Top Bar */}
       <Box
@@ -389,6 +397,7 @@ export default function AiAssistant({ user, onBack, onNavigateTarget }) {
           keyExtractor={(item, idx) => String(item.id || idx)}
           renderItem={renderMessage}
           contentContainerStyle={styles.messagesList}
+          keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           ListFooterComponent={
             sending ? (
